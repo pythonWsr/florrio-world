@@ -149,7 +149,8 @@ void rarity_thresholds_and_rank_limits() {
     threshold.squad({2, 3});
     const auto target = threshold.mob();
     threshold.world.profile(target)->rarity = rarity;
-    const double minimum = rarity < w::Rarity::super ? 5 : 1;
+    const double minimum = rarity == w::Rarity::eternal ? (1.0 / 3.0)
+                                                        : (rarity < w::Rarity::super ? 5.0 : 1.0);
     threshold.damage(1, target, minimum - .001);
     threshold.damage(2, target, minimum);
     threshold.world.profile(target)->health = 0;
@@ -157,48 +158,50 @@ void rarity_thresholds_and_rank_limits() {
     require(threshold.rewarded() == std::set<std::uint64_t>({2, 3}),
             "The exact rarity damage threshold must qualify and share with the squad");
   }
-  Fixture low{1, 2, 3, 4, 5, 6};
-  low.squad({1, 6});
+  Fixture low{1, 2, 3, 4, 5, 6, 7, 8, 9, 10};
+  low.squad({1, 10});
   const auto target = low.mob();
-  for (std::uint64_t account = 1; account <= 5; ++account)
-    low.damage(account, target, 35 - static_cast<double>(account) * 5);
-  require(low.rewarded() == std::set<std::uint64_t>({1, 2, 3, 4, 6}),
-          "Below Super only the top four individuals qualify before squad expansion");
+  for (std::uint64_t account = 1; account <= 9; ++account)
+    low.damage(account, target, 14.5 - static_cast<double>(account));
+  low.world.profile(target)->health = 0;
+  low.world.step(.05);
+  require(low.rewarded() == std::set<std::uint64_t>({1, 2, 3, 4, 5, 6, 7, 8, 10}),
+          "Below Super the top eight individuals qualify before squad expansion");
 
   Fixture high{};
-  for (std::uint64_t account = 1; account <= 17; ++account) {
+  for (std::uint64_t account = 1; account <= 32; ++account) {
     high.world.enqueue_loadout(core::AccountId(account), {});
     high.world.enqueue_join(core::AccountId(account), core::ConnectionId(account));
   }
   high.world.step(.05);
-  high.squad({15, 17});
+  high.squad({30, 32});
   const auto boss = high.mob();
   high.world.profile(boss)->rarity = w::Rarity::super;
-  for (std::uint64_t account = 1; account <= 16; ++account) high.damage(account, boss, 1);
+  for (std::uint64_t account = 1; account <= 31; ++account) high.damage(account, boss, 1);
   high.world.profile(boss)->health = 0;
   high.world.step(.05);
-  std::set<std::uint64_t> expected{17};
-  for (std::uint64_t account = 1; account <= 15; ++account) expected.insert(account);
+  std::set<std::uint64_t> expected{32};
+  for (std::uint64_t account = 1; account <= 30; ++account) expected.insert(account);
   require(high.rewarded() == expected && high.defeats.size() == expected.size(),
-          "Super must take fifteen individual places, break ties consistently and share once");
+          "Super must take thirty individual places, break ties consistently and share once");
 
   Fixture eternal{};
-  for (std::uint64_t account = 1; account <= 17; ++account) {
+  for (std::uint64_t account = 1; account <= 33; ++account) {
     eternal.world.enqueue_loadout(core::AccountId(account), {});
     eternal.world.enqueue_join(core::AccountId(account), core::ConnectionId(account));
   }
   eternal.world.step(.05);
   const auto eternal_boss = eternal.mob();
   eternal.world.profile(eternal_boss)->rarity = w::Rarity::eternal;
-  for (std::uint64_t account = 1; account <= 17; ++account)
-    eternal.damage(account, eternal_boss, 1);
+  for (std::uint64_t account = 1; account <= 33; ++account)
+    eternal.damage(account, eternal_boss, 0.35);
   eternal.world.profile(eternal_boss)->health = 0;
   eternal.world.step(.05);
   std::set<std::uint64_t> all_contributors;
-  for (std::uint64_t account = 1; account <= 17; ++account) all_contributors.insert(account);
+  for (std::uint64_t account = 1; account <= 33; ++account) all_contributors.insert(account);
   require(eternal.rewarded() == all_contributors &&
               eternal.defeats.size() == all_contributors.size(),
-          "Eternal must reward every contributor meeting the threshold without a top-15 cap");
+          "Eternal must reward every contributor meeting its lowered threshold without a top-30 cap");
 }
 void current_active_world_members() {
   Fixture fixture{1, 2, 3, 4, 5};

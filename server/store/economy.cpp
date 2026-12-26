@@ -970,7 +970,8 @@ EconomyResult Guests::craft(const std::string& token, const std::string& key, st
   static constexpr std::array<double, 8> craft_chances{
       0.64, 0.32, 0.16, 0.08, 0.04, 0.02, 0.01, 0.001};
   static_assert(craft_chances.size() == limits::maximum_droppable_rarity + 1);
-  const auto chance = craft_chances[static_cast<std::size_t>(rarity)];
+  // Square (type 4) crafts with a guaranteed 100% success rate across all rarities.
+  const auto chance = type == 4 ? 1.0 : craft_chances[static_cast<std::size_t>(rarity)];
   while (selected - result.consumed >= 5) {
     const auto roll = next_roll();
     if (!std::isfinite(roll.value) || roll.value < 0 || roll.value >= 1 || roll.failure_loss < 1 ||

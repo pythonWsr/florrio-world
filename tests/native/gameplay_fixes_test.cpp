@@ -1047,6 +1047,28 @@ void honey_attracts_mobs_across_range_and_pursuits() {
                    : prof->knockback.length() > 1000),
           "throwable petal launches radially outward once A+B activation delay finishes");
   }
+
+  // Verify Web, Electric Web, Monstera, Uranium, and Honey drop in place on Defend
+  // instead of launching outward with the radial throw impulse.
+  for (const auto kind : {w::Petal::web, w::Petal::electric_web, w::Petal::monstera,
+                          w::Petal::uranium, w::Petal::honey}) {
+    w::Loadout defend_eq{};
+    defend_eq[0] = {kind, w::Rarity::common};
+    auto w_defend = world(defend_eq);
+    const auto entity = w_defend->petal_states().front().entity;
+    w_defend->enqueue_input(
+        core::ConnectionId(1), player(*w_defend).life,
+        {1, static_cast<std::uint8_t>(sim::input_baseline_bit | sim::input_defend_bit), 0, 0, 255, 1});
+    steps(*w_defend, kind == w::Petal::uranium ? 32 : 12);
+    const auto* prof = w_defend->profile(entity);
+    if (kind == w::Petal::web || kind == w::Petal::electric_web) {
+      check(!prof || (!prof->orbit && prof->velocity.length() < 800),
+            "defending with Web or Electric Web drops gently in place without outward fling");
+    } else {
+      check(prof && !prof->orbit && prof->knockback.length() < 800,
+            "defending with Monstera, Uranium, or Honey drops gently in place without outward fling");
+    }
+  }
 }
 
 void carrot_radial_launch_range_and_bounces() {
