@@ -707,6 +707,8 @@ class WorldInstance {
   double pyramid_next_shift_{limits::pyramid_shift_interval};
   double pyramid_reset_at_{};
   double pyramid_next_map_{limits::pyramid_map_spawn_interval};
+  bool pyramid_maps_seeded_{false};
+  bool try_spawn_pyramid_map();
   // Discoveries belong to this maze generation, across lives and visits.
   std::set<core::AccountId> pyramid_maps_;
   struct PyramidLight {

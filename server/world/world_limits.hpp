@@ -33,8 +33,10 @@ inline constexpr double drop_action_cooldown_seconds = 0.3;
 // Pyramid lifecycle and lighting.
 inline constexpr double pyramid_shift_interval = 7200;
 inline constexpr double pyramid_shift_warning = 10;
-inline constexpr double pyramid_map_spawn_interval = 300;
-inline constexpr std::size_t pyramid_map_limit = 5;
+inline constexpr double pyramid_map_spawn_interval = 60;
+inline constexpr double pyramid_map_retry_seconds = 5;
+inline constexpr std::size_t pyramid_initial_maps = 8;
+inline constexpr std::size_t pyramid_map_limit = 20;
 inline constexpr double pyramid_flower_light = 200;
 inline constexpr double pyramid_summon_light = 150;
 inline constexpr double pyramid_drop_light = 25;

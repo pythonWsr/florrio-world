@@ -91,12 +91,16 @@ void light_sources_and_bulb() {
   check(world.pyramid_light_radius(summon) > 0 &&
             world.pyramid_illuminated({5000, 5000}),
         "Summons must illuminate their own location");
-  const auto map = world.spawn_map_pickup({6000, 5000});
-  check(world.pyramid_light_radius(map) > 0 && world.pyramid_illuminated({6000, 5000}),
-        "A Map drop must be visible by its own light");
-  world.erase_entity(map);
+  const auto petal_drop = world.spawn_drop(w::Petal::basic, w::Rarity::common, {6000, 5000});
+  check(world.pyramid_light_radius(petal_drop) > 0 && world.pyramid_illuminated({6000, 5000}),
+        "Ordinary petal drops must emit their own Pyramid light");
+  world.erase_entity(petal_drop);
   check(!world.pyramid_illuminated({6000, 5000}),
         "Erasing a light source must invalidate the illumination index");
+  const auto map = world.spawn_map_pickup({6000, 5000});
+  check(world.pyramid_light_radius(map) == 0 && !world.pyramid_illuminated({6000, 5000}),
+        "Map pickups must not emit light (matching native f2421/f2371)");
+  world.erase_entity(map);
   w::WorldInstance garden(core::WorldInstanceId(2), fixture("garden"), 19, catalog());
   check(garden.pyramid_light_radius({}) == 0 && garden.pyramid_illuminated({6000, 5000}),
         "Pyramid darkness must not change other maps");
@@ -222,6 +226,42 @@ void sand_shift_disarms_return_portal() {
   check(player(world).life == life && router.operations().empty(),
         "The new entrance must not transfer returned players straight out of Pyramid");
 }
+void pyramid_maps_seed_and_replenish_in_rooms() {
+  auto generated = w::GardenMap::generate_pyramid(42);
+  w::WorldInstance world(core::WorldInstanceId(2), std::move(generated), 42, catalog());
+  const auto map_pickups = [&] {
+    std::vector<core::Vec2> positions;
+    for (const auto& entity : world.visible_entities()) {
+      if (entity.kind == w::EntityKind::drop && entity.map_pickup) {
+        positions.push_back(entity.position);
+      }
+    }
+    return positions;
+  };
+  world.step(.05);
+  const auto initial = map_pickups();
+  check(initial.size() == w::limits::pyramid_initial_maps,
+        "Generated Pyramid must immediately seed the initial batch of Map pickups");
+  for (const auto pos : initial) {
+    check(!world.map().blocked(pos, 35), "Every seeded Map pickup must sit in walkable space");
+  }
+  // Advance past enough spawn windows to fill up to pyramid_map_limit without exceeding it.
+  advance(world, w::limits::pyramid_map_spawn_interval * 25.0);
+  const auto replenished = map_pickups();
+  check(replenished.size() == w::limits::pyramid_map_limit,
+        "Pyramid Map pickups must reliably replenish up to pyramid_map_limit");
+  // Sand shift clears old maps and seeds fresh ones into the new maze.
+  world.begin_pyramid_shift();
+  advance(world, 12.0);
+  const auto after_shift = map_pickups();
+  check(after_shift.size() >= w::limits::pyramid_initial_maps &&
+            after_shift.size() <= w::limits::pyramid_map_limit,
+        "Sand shift must seed fresh Map pickups in the newly generated maze");
+  for (const auto pos : after_shift) {
+    check(!world.map().blocked(pos, 35),
+          "Post-shift Map pickups must sit in walkable rooms of the new maze");
+  }
+}
 }
 
 int main() {
@@ -231,6 +271,7 @@ int main() {
     sand_shift_preserves_lives_and_resets_world();
     sand_shift_keeps_wild_supers();
     sand_shift_disarms_return_portal();
+    pyramid_maps_seed_and_replenish_in_rooms();
     std::cout << "Pyramid lifecycle passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
