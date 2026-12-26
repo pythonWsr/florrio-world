@@ -133,6 +133,10 @@ struct LogicalSession {
   std::optional<std::uint64_t> join_requested_at;
   core::AccountId account;
   std::uint64_t control_connection{};
+  // The physical socket currently elected to publish this logical group's
+  // ordered world stream. Starts at the oldest socket and transfers either on
+  // disconnect or when a fresh resume replaces a silent/stale publisher.
+  std::uint64_t active_publisher_connection{};
   // The socket that last established the ordered world projection stream.
   // A replacement publisher must replay/rebuild before committing new ticks.
   std::uint64_t publisher_connection{};
@@ -280,6 +284,7 @@ struct LogicalSession {
   std::vector<PendingProjection> pending;
   float entity_x{}, entity_y{};
   std::set<std::uint64_t> connections, unsupported;
+  std::map<std::uint64_t, std::chrono::steady_clock::time_point> connection_activity;
   std::string last_unsupported_payload;
   std::uint64_t accepted_requests{}, input_requests{}, renderer_state_requests{},
       scale_telemetry_requests{}, duplicate_requests{}, gap_requests{}, stale_frames{}, receipts{};
@@ -328,6 +333,9 @@ class Sessions {
   void configure_rewards(world::WorldInstance& instance);
   void prune_operations();
   void expire_disconnected();
+  void set_stale_publisher_timeout(std::chrono::milliseconds timeout) {
+    stale_publisher_timeout_ = timeout;
+  }
   void prepare_squads();
   void publish(std::span<Publication> batch, const PublishOptions& options = {});
   [[nodiscard]] world::WorldRead read_world(const world::WorldInstance* instance) const {
@@ -425,6 +433,7 @@ class Sessions {
   std::optional<SquadCandidates> publication_candidates_;
   const std::shared_ptr<const GuildRoster>& guild_roster(const store::Guild& guild);
   std::uint64_t next_connection_{1}, next_group_{1};
+  std::chrono::milliseconds stale_publisher_timeout_{limits::stale_publisher_timeout};
   struct Squad {
     std::uint64_t id{};
     std::vector<std::string> members;
@@ -488,6 +497,7 @@ class Session {
   Result receive(std::span<const std::uint8_t> bytes);
   Result tick();
   bool publishes() const;
+  bool evicted() const;
   Result notice(std::string message);
   void disconnect();
   std::string diagnostic() const;

@@ -668,7 +668,14 @@ void Connection::start() {
             (self->host.origin.empty() || request[http::field::origin] == self->host.origin)) {
           self->latency = latency;
           beast::get_lowest_layer(self->ws).expires_never();
-          self->ws.set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
+          // Enable WebSocket keepalive pings with a short idle timeout so
+          // half-open mobile/background sockets close promptly instead of
+          // occupying the publisher slot for Beast's 300s default.
+          self->ws.set_option(websocket::stream_base::timeout{
+              std::chrono::seconds(15),
+              std::chrono::seconds(15),
+              true,
+          });
           self->ws.read_message_max(florr::app::limits::maximum_websocket_frame_bytes);
           self->ws.binary(true);
           // HTTP may have consumed the first WebSocket frame into buffer. Feed

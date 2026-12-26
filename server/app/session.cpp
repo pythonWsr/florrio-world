@@ -84,8 +84,31 @@ std::shared_ptr<LogicalSession> Sessions::resume(const std::string& connection_t
   if (!current(found->second)) {
     throw std::runtime_error("Account control was replaced by a newer document");
   }
-  if (found->second->connections.size() >= limits::maximum_physical_connections) {
-    throw std::runtime_error("Too many physical session connections");
+  auto& state = *found->second;
+  if (state.connections.size() >= limits::maximum_physical_connections) {
+    // Half-open mobile/background sockets can stay open until transport PING
+    // closes them. Evict the stalest silent socket before rejecting a live
+    // reconnect, while still enforcing the 5-socket cap on active pools.
+    const auto now = std::chrono::steady_clock::now();
+    std::uint64_t stalest{};
+    std::chrono::steady_clock::time_point oldest_activity = std::chrono::steady_clock::time_point::max();
+    for (const auto id : state.connections) {
+      const auto activity_it = state.connection_activity.find(id);
+      const auto last = activity_it != state.connection_activity.end() ? activity_it->second
+                                                                       : state.last_seen;
+      if (now - last >= stale_publisher_timeout_ && last < oldest_activity) {
+        oldest_activity = last;
+        stalest = id;
+      }
+    }
+    if (!stalest) {
+      throw std::runtime_error("Too many physical session connections");
+    }
+    state.connections.erase(stalest);
+    state.connection_activity.erase(stalest);
+    if (state.active_publisher_connection == stalest) {
+      state.active_publisher_connection = 0;
+    }
   }
   return found->second;
 }
@@ -95,20 +118,27 @@ void Session::disconnect() {
     const auto connection = connection_;
     const auto owner = sessions_.by_identity_.find(state_->identity);
     const bool current = owner != sessions_.by_identity_.end() && owner->second.lock() == state_;
-    state_->connections.erase(connection_);
-    state_->last_seen = std::chrono::steady_clock::now();
-    if (state_->connections.empty()) {
-      sessions_.session_expiries_.emplace(state_->last_seen + limits::session_expiry,
-                                          state_->connection_token);
+    const bool was_member = state_->connections.erase(connection_) > 0;
+    state_->connection_activity.erase(connection_);
+    if (state_->active_publisher_connection == connection_) {
+      state_->active_publisher_connection =
+          state_->connections.empty() ? 0 : *state_->connections.begin();
     }
-    if (current && state_->account.valid()) {
-      auto* world = sessions_.router_ ? sessions_.router_->world_for(state_->account) : state_->world;
-      if (world) {
-        world->enqueue_leave(core::ConnectionId(connection), sim::LeaveKind::disconnected);
-        if (state_->playing && !state_->connections.empty() && !state_->access.revoked()) {
-          if (state_->control_connection == connection) {
-            state_->control_connection = *state_->connections.begin();
-            world->enqueue_join(state_->account, core::ConnectionId(state_->control_connection));
+    if (was_member) {
+      state_->last_seen = std::chrono::steady_clock::now();
+      if (state_->connections.empty()) {
+        sessions_.session_expiries_.emplace(state_->last_seen + limits::session_expiry,
+                                            state_->connection_token);
+      }
+      if (current && state_->account.valid()) {
+        auto* world = sessions_.router_ ? sessions_.router_->world_for(state_->account) : state_->world;
+        if (world) {
+          world->enqueue_leave(core::ConnectionId(connection), sim::LeaveKind::disconnected);
+          if (state_->playing && !state_->connections.empty() && !state_->access.revoked()) {
+            if (state_->control_connection == connection) {
+              state_->control_connection = *state_->connections.begin();
+              world->enqueue_join(state_->account, core::ConnectionId(state_->control_connection));
+            }
           }
         }
       }
@@ -211,7 +241,14 @@ Result Session::receive(std::span<const std::uint8_t> bytes) {
       }
       return identify(frame);
     }
-    state_->last_seen = std::chrono::steady_clock::now();
+    if (evicted()) {
+      connection_ = 0;
+      closed_ = true;
+      return {{}, true, "Evicted stale session connection"};
+    }
+    const auto now = std::chrono::steady_clock::now();
+    state_->last_seen = now;
+    state_->connection_activity[connection_] = now;
     if (state_->access.revoked()) {
       throw std::runtime_error("Account token was reset");
     }
@@ -255,13 +292,29 @@ Result Session::identify(const Bytes& frame) {
     }
   }
   const bool was_disconnected = resuming && state_->connections.empty();
+  const auto now = std::chrono::steady_clock::now();
   connection_ = sessions_.next_connection_++;
   state_->connections.insert(connection_);
+  state_->connection_activity[connection_] = now;
+  if (state_->active_publisher_connection == 0 ||
+      !state_->connections.contains(state_->active_publisher_connection)) {
+    state_->active_publisher_connection = connection_;
+  } else if (resuming) {
+    // If the existing publisher has gone silent (e.g. a mobile app switch left
+    // a half-open TCP socket behind), immediately hand publishing to this live
+    // resumed socket instead of leaving the client waiting on tick-0 handshakes.
+    const auto pub_it = state_->connection_activity.find(state_->active_publisher_connection);
+    const auto pub_last =
+        pub_it != state_->connection_activity.end() ? pub_it->second : state_->last_seen;
+    if (now - pub_last >= sessions_.stale_publisher_timeout_) {
+      state_->active_publisher_connection = connection_;
+    }
+  }
   if (was_disconnected) {
     sessions_.session_expiries_.erase(
         {state_->last_seen + limits::session_expiry, state_->connection_token});
   }
-  state_->last_seen = std::chrono::steady_clock::now();
+  state_->last_seen = now;
   sync_world();
   if (state_->account.valid()) {
     // A newly identified physical socket is the current controller. This

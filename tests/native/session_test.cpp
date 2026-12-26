@@ -14,6 +14,7 @@
 #include <iostream>
 #include <map>
 #include <stdexcept>
+#include <thread>
 
 namespace wire = florr::wire;
 namespace client_command = wire::protocol::client_command;
@@ -823,6 +824,47 @@ void physical_resume(florr::app::Sessions& sessions) {
               unknown.consume(missing) == std::vector<Bytes>({{transport::disconnect, 4}}),
           "An unknown connection token created an independent logical world");
 }
+void stale_publisher_recovery(const std::filesystem::path& path) {
+  florr::store::Guests guests(path);
+  auto world = florr::test::empty_world();
+  florr::app::Sessions sessions(guests, &world);
+  sessions.set_stale_publisher_timeout(std::chrono::milliseconds(25));
+  Client zombie(sessions);
+  zombie.identify();
+  const auto token = zombie.connection_token;
+  zombie.consume(zombie.send(batch(0, {{1, client_command::initialize, {}}})));
+  require(zombie.tick_ack() == 1, "Initial publisher did not ACK request");
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  const auto resume = wire::Writer{}.u8(transport::resume_hello).cstring(token).bytes;
+  Client recovered(sessions);
+  const auto resumed = recovered.send(resume);
+  require(!resumed.close && !resumed.frames.empty() && recovered.session.publishes() &&
+              !zombie.session.publishes(),
+          "Silent half-open publisher did not yield to a fresh resumed socket");
+  const auto logical = recovered.consume(resumed);
+  wire::Reader snap(logical.back());
+  require(snap.u8() == transport::world_snapshot && snap.varuint() == 0 && snap.varuint() > 1 &&
+              snap.varuint() == 1,
+          "Promoted resumed socket did not immediately publish an ordered world tick");
+  require(zombie.session.tick().frames.empty(),
+          "Demoted silent socket must not emit duplicate snapshots");
+  // Fill all 5 physical slots, let them go silent, and verify a 6th live
+  // reconnect evicts the stalest zombie socket instead of entering a reject loop.
+  std::vector<std::unique_ptr<Client>> extras;
+  for (unsigned i = 0; i < 3; ++i) {
+    auto extra = std::make_unique<Client>(sessions);
+    require(!extra->send(resume).close, "Pooled socket failed to join");
+    extras.push_back(std::move(extra));
+  }
+  std::this_thread::sleep_for(std::chrono::milliseconds(40));
+  Client sixth(sessions);
+  const auto recovered_sixth = sixth.send(resume);
+  require(!recovered_sixth.close && sixth.session.publishes(),
+          "Stale physical pool must evict a silent zombie so a live mobile reconnect succeeds");
+  const auto zombie_tick = zombie.session.tick();
+  require(zombie_tick.close && zombie_tick.frames.empty(),
+          "Evicted silent socket must close cleanly on the next publish tick");
+}
 void world_receipts(florr::app::Sessions& sessions) {
   Client client(sessions);
   client.identify();
@@ -997,6 +1039,7 @@ int main() {
     reliable_session(sessions);
     unsupported_passkey_session(sessions);
     physical_resume(sessions);
+    stale_publisher_recovery(temporary.path / "stale-recovery.sqlite");
     world_receipts(sessions);
     rejected_identification(sessions);
     banned_session(temporary.path / "bans.sqlite");

@@ -16,6 +16,7 @@ inline constexpr std::size_t maximum_projection_retained_records = 8192;
 inline constexpr std::size_t maximum_projection_retained_bytes = 256 * 1024;
 inline constexpr std::size_t maximum_unsupported_requests = 32;
 inline constexpr std::size_t maximum_physical_connections = 5;
+inline constexpr auto stale_publisher_timeout = std::chrono::seconds(3);
 inline constexpr std::size_t maximum_inbound_frame_bytes = 64 * 1024;
 inline constexpr std::size_t maximum_simulation_threads = 64;
 inline constexpr std::size_t entities_per_worker_helper = 512;
