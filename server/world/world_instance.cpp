@@ -380,6 +380,7 @@ std::function<void()> WorldInstance::step_until_rewards(double dt, const TickTas
   }
   update_mobs(dt, tasks);
   update_npcs(dt);
+  apply_unique_corruption_aura();
   update_projectiles(dt);
   // Ground effects only enqueue damage and retire expired petals. Both passes
   // can use the same frozen positions; stale slots are checked against store_.
@@ -422,6 +423,7 @@ std::function<void()> WorldInstance::step_until_rewards(double dt, const TickTas
 
 void WorldInstance::finish_step() {
   update_spawn_areas();
+  refresh_relic_auras();
   // Most ticks and unobserved maps do not publish. Build the post-step
   // index only on the first interest query for this tick.
   interest_index_state_ = InterestIndex::pending;

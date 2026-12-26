@@ -1769,6 +1769,102 @@ void jungle_spawns_eternal_target_dummy_above_super() {
         "Spawning Target Dummies never emits a Super/Eternal spawn announcement");
 }
 
+void relic_aura_appearance_and_unique_corruption_pvp() {
+  const auto make_coop = [](std::initializer_list<std::pair<unsigned, w::Loadout>> players) {
+    auto it = players.begin();
+    auto instance = world(it->second, {}, 0, "garden");
+    for (++it; it != players.end(); ++it) {
+      instance->enqueue_loadout(core::AccountId(it->first), it->second);
+      instance->enqueue_join(core::AccountId(it->first), core::ConnectionId(it->first));
+    }
+    instance->step(.05);
+    for (const auto& [acc, _] : players) {
+      const auto p = instance->players().find_account(core::AccountId(acc))->body;
+      instance->profile(p)->status.invulnerable_until = 0;
+      instance->profile(p)->armor = 0;
+    }
+    return instance;
+  };
+
+  // 1. Eternal & Unique Relic tint nearby allies (flags & 128) within 2000 units; Super does not.
+  for (const auto rarity : {w::Rarity::super, w::Rarity::eternal, w::Rarity::unique}) {
+    w::Loadout relic_eq{};
+    relic_eq[0] = {w::Petal::relic, rarity};
+    auto instance = make_coop({{1, relic_eq}, {2, {}}, {3, {}}});
+    const auto p1 = instance->players().find_account(core::AccountId(1))->body;
+    const auto p2 = instance->players().find_account(core::AccountId(2))->body;
+    const auto p3 = instance->players().find_account(core::AccountId(3))->body;
+    instance->bodies().find(p1)->position = {2000, 3000};
+    instance->bodies().find(p2)->position = {3500, 3000};  // 1500 <= 2000
+    instance->bodies().find(p3)->position = {4500, 3000};  // 2500 > 2000
+    instance->step(.05);
+    const bool expect_aura = rarity >= w::Rarity::eternal;
+    check(((instance->view(p1)->appearance_flags & 128u) != 0),
+          "Relic wearer always shows Relic tint");
+    check(((instance->view(p2)->appearance_flags & 128u) != 0) == expect_aura,
+          "Nearby ally gets Relic tint from Eternal/Unique Relic, not Super Relic");
+    check(((instance->view(p3)->appearance_flags & 128u) == 0),
+          "Ally beyond 2000 units does not get Relic tint");
+  }
+
+  // 2. Eternal Corruption MUST NOT corrupt nearby players or enable PvP.
+  {
+    w::Loadout et_corr{};
+    et_corr[0] = {w::Petal::corruption, w::Rarity::eternal};
+    auto instance = make_coop({{1, et_corr}, {2, et_corr}, {3, {}}});
+    const auto p1 = instance->players().find_account(core::AccountId(1))->body;
+    const auto p2 = instance->players().find_account(core::AccountId(2))->body;
+    const auto p3 = instance->players().find_account(core::AccountId(3))->body;
+    instance->bodies().find(p1)->position = {3000, 3000};
+    instance->bodies().find(p2)->position = {3030, 3000};
+    instance->bodies().find(p3)->position = {3300, 3000};
+    const double hp1 = instance->profile(p1)->health;
+    const double hp2 = instance->profile(p2)->health;
+    instance->step(.05);
+    check(instance->profile(p1)->health == hp1 && instance->profile(p2)->health == hp2,
+          "Eternal Corruption must NOT enable PvP between wearers");
+    check(instance->profile(p3)->status.corrupted_until <= instance->elapsed(),
+          "Eternal Corruption must NOT corrupt nearby players");
+  }
+
+  // 3. Unique Corruption corrupts nearby players (within 1200) and enables PvP between
+  //    wearer & corrupted bystanders, as well as between two corrupted bystanders.
+  {
+    w::Loadout q_corr{};
+    q_corr[0] = {w::Petal::corruption, w::Rarity::unique};
+    auto instance = make_coop({{1, q_corr}, {2, {}}, {3, {}}, {4, {}}});
+    const auto p1 = instance->players().find_account(core::AccountId(1))->body;
+    const auto p2 = instance->players().find_account(core::AccountId(2))->body;
+    const auto p3 = instance->players().find_account(core::AccountId(3))->body;
+    const auto p4 = instance->players().find_account(core::AccountId(4))->body;
+    instance->bodies().find(p1)->position = {2000, 3000};
+    instance->bodies().find(p2)->position = {2500, 3000};  // within 1200
+    instance->bodies().find(p3)->position = {2520, 3000};  // touching p2, within 1200 of p1
+    instance->bodies().find(p4)->position = {4500, 3000};  // outside 1200
+    for (const auto body : {p1, p2, p3, p4}) {
+      instance->profile(body)->status.corrupted_until = 0;
+      instance->profile(body)->status.corrupted_duration = 0;
+    }
+    const double before_hp2 = instance->profile(p2)->health;
+    const double before_hp3 = instance->profile(p3)->health;
+    instance->step(.05);
+    check(instance->profile(p2)->status.corrupted_until > instance->elapsed() &&
+              instance->profile(p3)->status.corrupted_until > instance->elapsed() &&
+              (instance->view(p2)->appearance_flags & 512u) != 0 &&
+              instance->profile(p4)->status.corrupted_until <= instance->elapsed(),
+          "Unique Corruption corrupts nearby players within 1200 units and spares distant players");
+    check(instance->profile(p2)->health < before_hp2 && instance->profile(p3)->health < before_hp3,
+          "Two bystanders corrupted by Unique Corruption can PvP each other");
+    // Now collide Unique Corruption wearer (p1) directly with corrupted bystander (p2).
+    const double hp1 = instance->profile(p1)->health;
+    const double hp2 = instance->profile(p2)->health;
+    instance->bodies().find(p2)->position = {2030, 3000};
+    instance->step(.05);
+    check(instance->profile(p1)->health < hp1 && instance->profile(p2)->health < hp2,
+          "Unique Corruption wearer and corrupted bystander can PvP each other");
+  }
+}
+
 int main() {
   try {
     bean_fixed_damage_and_allied_bonus();
@@ -1786,6 +1882,7 @@ int main() {
     carrot_radial_launch_range_and_bounces();
     grapes_and_peas_cluster_defend_and_poison();
     status_corrupted_players_pvp_without_corruption_petal();
+    relic_aura_appearance_and_unique_corruption_pvp();
     poo_changes_acquisition_only();
     moon_orbit_and_bubble_recipient();
     moon_anchor_petal_reload_and_radial_direction();
