@@ -1769,6 +1769,147 @@ void jungle_spawns_eternal_target_dummy_above_super() {
         "Spawning Target Dummies never emits a Super/Eternal spawn announcement");
 }
 
+void moth_attracted_by_bulb_approaches_even_when_damaged() {
+  // 1. Moth lured by active Bulb keeps approaching even after taking damage from the player,
+  //    and resumes fleeing once Bulb is removed.
+  {
+    w::Loadout equipment{};
+    equipment[0] = {w::Petal::bulb, w::Rarity::epic};
+    equipment[1] = {w::Petal::missile, w::Rarity::epic};
+    auto instance = world(equipment);
+    steps(*instance, 65);  // let Bulb and Missile fully reload & activate
+    const auto flower = player(*instance).body;
+    instance->profile(flower)->status.invulnerable_until = 0;
+    const auto flower_pos = [&] { return instance->bodies().find(flower)->position; };
+    const auto moth = instance->spawn_mob_from_catalog(
+        w::Mob::moth, w::Rarity::epic, flower_pos() + core::Vec2{420, 0});
+    instance->profile(moth)->max_health = instance->profile(moth)->health = 50000;
+    instance->profile(moth)->armor = 0;
+    instance->profile(moth)->damage = 0;
+    // Wait for Bulb taunt tick; Moth starts approaching the player.
+    steps(*instance, 22);
+    const double after_lure =
+        (instance->bodies().find(moth)->position - flower_pos()).length();
+    check(after_lure < 410.0,
+          "Active Bulb lures Moth toward the flower before taking damage");
+    // Fire Missile while staying stationary (aimDistance = 0) and hit Moth directly.
+    instance->enqueue_input(
+        core::ConnectionId(1), player(*instance).life,
+        {1, static_cast<std::uint8_t>(sim::input_baseline_bit | sim::input_attack_bit), 0, 0, 0, 1});
+    instance->step(.05);
+    instance->enqueue_input(
+        core::ConnectionId(1), player(*instance).life,
+        {2, static_cast<std::uint8_t>(sim::input_baseline_bit), 0, 0, 0, 1});
+    bool launched_missile = false;
+    for (const auto& entity : instance->visible_entities()) {
+      if (entity.kind == w::EntityKind::projectile && entity.petal == w::Petal::missile) {
+        launched_missile = true;
+        const auto pos = instance->bodies().find(moth)->position;
+        instance->bodies().find(entity.id)->position = pos;
+        instance->profile(entity.id)->previous_position = pos;
+        instance->profile(entity.id)->velocity = {};
+      }
+    }
+    check(launched_missile, "Player launched Missile to damage Moth");
+    const double hp_before = instance->profile(moth)->health;
+    instance->step(.05);
+    check(instance->profile(moth)->health < hp_before,
+          "Player projectile damaged Moth while Bulb was equipped");
+    // Place Moth at 400 units from the flower (inside Epic Bulb radius) and step: must approach!
+    const auto reset_pos = flower_pos() + core::Vec2{400, 0};
+    instance->bodies().find(moth)->position = reset_pos;
+    instance->profile(moth)->previous_position = reset_pos;
+    instance->profile(moth)->knockback = {};
+    check(instance->player_attracts_with_bulb(player(*instance).life, reset_pos,
+                                              instance->profile(moth)->radius),
+          "Epic Bulb attracts Moth at 400 units");
+    steps(*instance, 12);
+    const double dist_with_bulb =
+        (instance->bodies().find(moth)->position - flower_pos()).length();
+    check(dist_with_bulb < 340.0,
+          ("Damaged Moth keeps approaching the player while attracted by an active Bulb (dist=" +
+           std::to_string(dist_with_bulb) + ")").c_str());
+    // Unequip Bulb: previously damaged Moth must immediately flee away.
+    instance->enqueue_loadout(core::AccountId(1), {});
+    steps(*instance, 12);
+    const double dist_without_bulb =
+        (instance->bodies().find(moth)->position - flower_pos()).length();
+    check(dist_without_bulb > dist_with_bulb + 40.0,
+          ("Damaged Moth resumes fleeing once the player removes Bulb (before=" +
+           std::to_string(dist_with_bulb) + ", after=" + std::to_string(dist_without_bulb) + ")").c_str());
+  }
+  // 2. High-rarity Bulb retains Moth lock beyond fallback 550 aggro radius.
+  {
+    w::Loadout equipment{};
+    equipment[0] = {w::Petal::bulb, w::Rarity::ultra};
+    auto instance = world(equipment);
+    steps(*instance, 25);
+    const auto flower = player(*instance).body;
+    instance->profile(flower)->status.invulnerable_until = 0;
+    const auto flower_pos = instance->bodies().find(flower)->position;
+    const auto moth = instance->spawn_mob_from_catalog(
+        w::Mob::moth, w::Rarity::epic, flower_pos + core::Vec2{750, 0});
+    instance->profile(moth)->damage = 0;
+    steps(*instance, 30);
+    const double dist = (instance->bodies().find(moth)->position - flower_pos).length();
+    check(dist < 700.0,
+          "High-rarity Bulb attracts and retains Moth beyond 550 units");
+  }
+}
+
+void ghost_requires_matching_goggles_for_combat_and_collision() {
+  const auto test_goggles = [](std::optional<w::Rarity> goggles_rarity, bool expect_hit) {
+    w::Loadout equipment{};
+    equipment[0] = {w::Petal::basic, w::Rarity::ultra};
+    equipment[1] = {w::Petal::uranium, w::Rarity::common};
+    if (goggles_rarity) {
+      equipment[2] = {w::Petal::goggles, *goggles_rarity};
+    }
+    auto instance = world(equipment);
+    steps(*instance, 70);  // finish reloads & Uranium activation
+    const auto flower = player(*instance).body;
+    instance->profile(flower)->status.invulnerable_until = 0;
+    const auto flower_pos = instance->bodies().find(flower)->position;
+    // Place Rare Ghost overlapping the flower and orbiting Basic / Uranium.
+    const auto ghost = instance->spawn_mob_from_catalog(
+        w::Mob::ghost, w::Rarity::rare, flower_pos + core::Vec2{10, 0});
+    instance->profile(ghost)->max_health = instance->profile(ghost)->health = 50000;
+    const auto summon = instance->spawn_mob_from_catalog(
+        w::Mob::ant_soldier, w::Rarity::epic, flower_pos + core::Vec2{20, 0});
+    instance->profile(summon)->owner = core::AccountId(1);
+    instance->profile(summon)->owner_life = player(*instance).life;
+    instance->profile(summon)->max_health = instance->profile(summon)->health = 50000;
+
+    const double ghost_hp_before = instance->profile(ghost)->health;
+    const auto events_before = instance->event_cursor();
+    steps(*instance, 10);
+    const auto* ghost_after = instance->profile(ghost);
+    bool ghost_hit_flower = false;
+    for (const auto& event : instance->events()) {
+      if (event.sequence <= events_before || event.entity != flower) continue;
+      const auto* change = event.get<w::event::HealthChange>();
+      if (change && change->delta < 0 && change->hit.source.entity == ghost) {
+        ghost_hit_flower = true;
+      }
+    }
+    if (!expect_hit) {
+      check(ghost_after && ghost_after->health == ghost_hp_before,
+            "Player without sufficient Goggles cannot damage Ghost (body/petal/uranium/summon)");
+      check(!ghost_hit_flower && ghost_after->knockback.length() < 1e-6,
+            "Ghost passes through and does not collide with players lacking sufficient Goggles");
+      check(ghost_after->invisible,
+            "Uranium/poison must not strip Ghost's invisibility");
+    } else {
+      check(!ghost_after || ghost_after->health < ghost_hp_before,
+            "Player with matching or higher Goggles can damage Ghost");
+    }
+  };
+  test_goggles(std::nullopt, false);
+  test_goggles(w::Rarity::common, false);
+  test_goggles(w::Rarity::rare, true);
+  test_goggles(w::Rarity::ultra, true);
+}
+
 int main() {
   try {
     bean_fixed_damage_and_allied_bonus();
@@ -1805,6 +1946,8 @@ int main() {
     missile_auto_aim_leads_moving_targets_and_pvp();
     compass_ignores_super_and_eternal_target_dummies();
     jungle_spawns_eternal_target_dummy_above_super();
+    moth_attracted_by_bulb_approaches_even_when_damaged();
+    ghost_requires_matching_goggles_for_combat_and_collision();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

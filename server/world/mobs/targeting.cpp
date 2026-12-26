@@ -33,9 +33,12 @@ bool WorldInstance::provoke_target(MobBrain& brain, core::EntityId mob, core::En
   // steal a lock or refresh the current target's memory.
   if (brain.target.valid() && brain.target != attacker) return false;
   const auto* body = store_.find(mob);
+  const auto* mob_profile = profile(mob);
   const auto* target = store_.find(attacker);
   const auto* target_profile = profile(attacker);
-  if (!body || !target || !target_profile || aggro_protected(*target_profile) ||
+  if (!body || !mob_profile || !target || !target_profile || aggro_protected(*target_profile) ||
+      (mob_profile->kind == EntityKind::mob && mob_profile->invisible &&
+       target_profile->owner.valid() && !can_see_ghost(target_profile->owner, *mob_profile)) ||
       !map_->has_line_of_sight(body->position, target->position)) {
     return false;
   }
@@ -182,7 +185,16 @@ const sim::Body* WorldInstance::select_mob_target(MobTargets& candidates, core::
            std::max(candidate.effect_radius, candidate.radius) + mob.radius;
   };
   const auto visible_target = [&](const sim::Body& other, const EntityProfile& candidate) {
-    if (candidate.invisible || aggro_protected(candidate)) {
+    if (aggro_protected(candidate)) {
+      return false;
+    }
+    if (candidate.invisible) {
+      if (candidate.kind != EntityKind::mob || !friendly || !can_see_ghost(mob.owner, candidate)) {
+        return false;
+      }
+    }
+    if (mob.kind == EntityKind::mob && mob.invisible && candidate.owner.valid() &&
+        !can_see_ghost(candidate.owner, mob)) {
       return false;
     }
     if (mob.mob == Mob::mecha_flower && candidate.kind == EntityKind::mob &&
@@ -271,7 +283,10 @@ const sim::Body* WorldInstance::select_mob_target(MobTargets& candidates, core::
       // Poo changes acquisition only; equipping it cannot shorten this range.
       const double retention =
           (aggro_radius() + target_radius) * value.mechanic("aggroRetentionScale", 1);
-      if (distance < retention) {
+      const bool bulb_retained =
+          mob.mob == Mob::moth && candidate && candidate->kind == EntityKind::player &&
+          player_attracts_with_bulb(candidate->owner_life, body->position, mob.radius);
+      if (distance < retention || bulb_retained) {
         brain.memory_until = elapsed_ + aggro_memory;
       } else if (aggro_memory <= 0 || elapsed_ >= brain.memory_until) {
         record(event::MobDisengage{distance - target_radius}, entity, mob.owner_life, body->position);

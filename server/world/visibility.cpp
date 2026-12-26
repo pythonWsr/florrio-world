@@ -192,7 +192,9 @@ std::optional<WorldEntityView> WorldInstance::view(core::EntityId id) const {
       value->domino_tile,
       value->teleport_revision,
       value->hel_score,
-      status_bars};
+      status_bars,
+      value->invisible,
+      player && pstats ? pstats->goggles_rarity : std::nullopt};
 }
 
 HelScoreboard WorldInstance::hel_scoreboard() const {

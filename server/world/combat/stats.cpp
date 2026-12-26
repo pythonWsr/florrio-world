@@ -204,6 +204,9 @@ void WorldInstance::recompute_player_stats(core::LifeId life) {
         break;
       case Petal::goggles:
         result.vision_delta -= rarity_attribute(rules, "vision_reduction", 0);
+        if (!result.goggles_rarity || slot.rarity > *result.goggles_rarity) {
+          result.goggles_rarity = slot.rarity;
+        }
         break;
       case Petal::clover:
         clover_luck = std::max(clover_luck, rarity_attribute(rules, "luck", 0));
@@ -326,6 +329,64 @@ void WorldInstance::recompute_player_stats(core::LifeId life) {
   }
 }
 
+bool WorldInstance::player_attracts_with_bulb(core::LifeId life, core::Vec2 target_position,
+                                              double target_radius) const {
+  if (!life.valid() || petals_disabled(life, Petal::bulb)) {
+    return false;
+  }
+  const auto* player = players_.find_life(life);
+  if (!player || player->phase != sim::PlayerPhase::alive) {
+    return false;
+  }
+  const auto& behavior_value = petal_behavior(Petal::bulb);
+  for (const auto index : petal_indices(life)) {
+    const auto& slot = petal_slots_[index];
+    if (slot.kind != Petal::bulb || !petal_enabled(slot) ||
+        slot.active_seconds + 1e-9 < slot.activation_seconds) {
+      continue;
+    }
+    const auto* body = store_.find(slot.entity);
+    const auto* value = profile(slot.entity);
+    if (!body || !body->alive || !value || value->health <= 0) {
+      continue;
+    }
+    const auto* rules = definition_for_rarity(Petal::bulb, slot.rarity);
+    const double reach =
+        rarity_attribute(rules, "radius", behavior_value.param("radius", 300.0)) +
+        std::max(0.0, target_radius);
+    if ((body->position - target_position).squared_length() <= reach * reach) {
+      return true;
+    }
+  }
+  return false;
+}
+
+bool WorldInstance::can_see_ghost_life(core::LifeId life, const EntityProfile& target) const {
+  if (!(target.kind == EntityKind::mob && target.invisible)) {
+    return true;
+  }
+  if (!life.valid()) {
+    return false;
+  }
+  const auto* player = players_.find_life(life);
+  if (!player || player->phase != sim::PlayerPhase::alive) {
+    return false;
+  }
+  const auto goggles = player_stats(life).goggles_rarity;
+  return goggles.has_value() && *goggles >= target.rarity;
+}
+
+bool WorldInstance::can_see_ghost(core::AccountId account, const EntityProfile& target) const {
+  if (!(target.kind == EntityKind::mob && target.invisible)) {
+    return true;
+  }
+  if (!account.valid()) {
+    return false;
+  }
+  const auto* player = players_.find_account(account);
+  return player && can_see_ghost_life(player->life, target);
+}
+
 void WorldInstance::provoke_mobs(core::EntityId source, core::AccountId owner, core::LifeId life,
                                  core::Vec2 position, double radius, bool force) {
   const auto* player = players_.find_life(life);
@@ -334,6 +395,9 @@ void WorldInstance::provoke_mobs(core::EntityId source, core::AccountId owner, c
     const auto* body = store_.find(entity);
     auto* mob = profile(entity);
     if (!body || !mob || mob->kind != EntityKind::mob || !body->alive) {
+      continue;
+    }
+    if (mob->invisible && !can_see_ghost_life(life, *mob)) {
       continue;
     }
     if ((body->position - position).length() > radius) {
@@ -494,9 +558,6 @@ void WorldInstance::update_statuses(double dt, const TickTasks& tasks) {
     }
     if (value.map_object == MapObjectKind::target_dummy) {
       effects.notifications.emplace_back(entity, Notice::dummy);
-    }
-    if (value.kind == EntityKind::mob && value.invisible && value.status.poisoned(elapsed_)) {
-      value.invisible = false;
     }
   });
   for (const auto& block : blocks) {

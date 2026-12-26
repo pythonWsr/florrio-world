@@ -150,23 +150,12 @@ std::optional<double> WorldInstance::HealthPass::hit_multiplier(Hit hit) {
       }
     }
   }
-  // Ghosts are only damageable by flowers that carry ghost vision.
+  // Ghosts are only damageable by flowers wearing Paranormal Goggles of at least the Ghost's rarity.
   if (victim.kind == EntityKind::mob && victim.invisible && change.amount < 0) {
-    bool sees = false;
-    if (change.owner.valid()) {
-      if (const auto* owner = world.players_.find_account(change.owner)) {
-        for (const auto i : world.petal_indices(owner->life)) {
-          const auto& slot = world.petal_slots_[i];
-          if (!world.petal_enabled(slot) ||
-              world.petals_disabled(owner->life, slot.kind)) {
-            continue;
-          }
-          if (slot.kind == Petal::goggles) {
-            sees = true;
-          }
-        }
-      }
-    }
+    const bool sees = change.owner.valid()
+                          ? world.can_see_ghost(change.owner, victim)
+                          : (change.attacker_life.valid() &&
+                             world.can_see_ghost_life(change.attacker_life, victim));
     if (!sees) {
       world.record(event::DamageBlocked{event::DamageBlocked::Reason::invisible, 0,
                      {change.attacker, change.owner, change.attacker_life}},

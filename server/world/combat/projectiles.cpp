@@ -135,7 +135,9 @@ void WorldInstance::update_projectiles(double dt) {
       // radius. Keep the shooter's lock while the target remains visible.
       const auto* target = store_.find(value.attraction_target);
       const auto* victim = profile(value.attraction_target);
-      if (target && target->alive && victim && victim->health > 0 && !victim->invisible &&
+      if (target && target->alive && victim && victim->health > 0 &&
+          (victim->kind == EntityKind::mob ? can_see_ghost(value.owner, *victim)
+                                           : !victim->invisible) &&
           victim->status.burrow_until <= elapsed_ && !mob_underground(target->id) &&
           (victim->kind != EntityKind::player || !map_->petals_disabled(target->position))) {
         thrust_heading =
