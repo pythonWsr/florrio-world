@@ -335,9 +335,25 @@ void WorldInstance::break_petal(core::EntityId entity, PetalBreakCause cause) {
           summon_kind, rarity, summoned_mob_radius_scale(ability.summon_kind, rarity));
       // Hatchlings are born at the shell's exact position. Overlaps with other
       // bodies are resolved by the regular collision pass instead of probing
-      // for a free nearby spawn point.
-      if (!map_->mob_blocked(position, radius)) {
-        summoned = spawn_mob_with_radius(summon_kind, rarity, position, radius);
+      // for a free nearby spawn point. Only clamp back along owner->shell when
+      // the shell broke inside a map wall or shortcut.
+      auto spawn_position = position;
+      if (map_->mob_blocked(spawn_position, radius) || map_->shortcut(spawn_position)) {
+        if (const auto* owner_record = players_.find_life(life)) {
+          if (const auto* owner_body = store_.find(owner_record->body)) {
+            const auto resolved = map_->resolve_mob_move(
+                owner_body->position, position - owner_body->position, radius);
+            if (!map_->mob_blocked(resolved, radius) && !map_->shortcut(resolved)) {
+              spawn_position = resolved;
+            } else if (!map_->mob_blocked(owner_body->position, radius) &&
+                       !map_->shortcut(owner_body->position)) {
+              spawn_position = owner_body->position;
+            }
+          }
+        }
+      }
+      if (!map_->mob_blocked(spawn_position, radius) && !map_->shortcut(spawn_position)) {
+        summoned = spawn_mob_with_radius(summon_kind, rarity, spawn_position, radius);
       }
     }
     if (summoned.valid()) {
