@@ -1,0 +1,97 @@
+{
+  "schema": "world.client-value-flow-observation/1",
+  "date": "2026-12-27",
+  "timezone": "UTC+08:00",
+  "status": "static-structure-and-def-use-observed-not-semantic-acceptance",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "jsSha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+  "commands": [
+    "node --test tests/client/inventory.test.mjs tests/client/value-flow.test.mjs",
+    "node tools/client/recovery/value-flow.mjs --build 52618cae --functions all --out reports/local/client/value-flow-final-20261227",
+    "node tools/client/recovery/player-byte-source-scan.mjs --flow reports/local/client/value-flow-final-20261227",
+    "shasum -a 256 reports/local/client/value-flow-final-20261227/flow.ndjson reports/local/client/value-flow-final-20261227/identity.json"
+  ],
+  "generator": [
+    {
+      "path": "tools/client/recovery/value-flow.mjs",
+      "sha256": "ab0f0d009e06358c9765dc6b3c6deec257c2c6299d7fce59d5d46d3031346dd4"
+    },
+    {
+      "path": "tools/client/recovery/inventory.mjs",
+      "sha256": "7feb2f937f2217f4259e5eae3fa4e1ebfbb1f6dbcbf35073f95992432d911a1d"
+    },
+    {
+      "path": "tools/client/recovery/wasm-inventory.mjs",
+      "sha256": "b685ef4718f471f4f8e36a7f1370f488d93681a6708ff33bc7364137c9717aaf"
+    }
+  ],
+  "report": {
+    "directory": "reports/local/client/value-flow-final-20261227",
+    "flowBytes": 243769892,
+    "flowSha256": "769d7a22adb259af462ef2a05b18f59905d0f104ea02de2ac57172811f9ce2c7",
+    "identitySha256": "cb1a9cb8dba86292d684e6c91c3e56b1300d61b3839ce924072787abc23874f0",
+    "elapsedMilliseconds": 7543,
+    "peakResidentBytes": 1605959680
+  },
+  "counts": {
+    "internalFunctionDenominator": 7572,
+    "importedFunctionDenominator": 362,
+    "analyzedFunctions": 7572,
+    "unresolvedFunctions": 0,
+    "unselectedFunctions": 0,
+    "instructionDenominator": 2373772,
+    "reachableInstructions": 2348251,
+    "structurallyUnreachableInstructions": 25521,
+    "blocks": 401633,
+    "reachableBlocks": 376112,
+    "edges": 491539,
+    "reachableEdges": 466018,
+    "values": 1918790,
+    "phis": 56250,
+    "localPhis": 49928,
+    "eliminatedPhis": 4355401,
+    "operandUses": 2629176,
+    "calls": 61909,
+    "indirectCalls": 8269,
+    "memoryBoundaryOperations": 398571,
+    "globalBoundaryOperations": 14136
+  },
+  "tests": {
+    "passed": 19,
+    "failed": 0,
+    "skipped": 0,
+    "flowTests": 10,
+    "inventoryTests": 9
+  },
+  "independentReview": {
+    "reviewer": "/root",
+    "scope": [
+      "structured branch stack bases and multi-value arguments",
+      "br_if fallthrough and block/loop/end/implicit-else handling",
+      "tail return values and explicit trap reachability",
+      "lazy predecessor local cycles and conservative phi compaction"
+    ],
+    "blockingIssuesFound": 0,
+    "boundary": "Static structured value flow, not alias closure or path-feasibility proof."
+  },
+  "playerByteScan": {
+    "reachableLoadsOverlappingOffset16": 8388,
+    "singleFrontierOffset68Candidates": 7,
+    "mixedFrontierCandidates": 1,
+    "renderArgumentsConfirmed": 7,
+    "excludedMixedCandidate": {
+      "function": 6998,
+      "loadRelativeOffset": 1980,
+      "reason": "Stack-frame+68 hash-map array and indexed 32-byte entries, not an established entity component."
+    }
+  },
+  "semanticAcceptance": false,
+  "aliasClosureComplete": false,
+  "limitations": [
+    "Memory loads keep address operands but no reaching-store or allocation identity.",
+    "Imported bodies, host state, call returns and side effects remain opaque.",
+    "Conditional edges are structural; path feasibility is not proven.",
+    "Whole-program pointer escape, copies, indirect targets and object lifetime closure remain unresolved."
+  ]
+}

@@ -1,0 +1,172 @@
+{
+  "schema": "world.client-behavior-cards/1",
+  "scope": "Four partial source mappings plus separately audited host, path and bounded renderer evidence; this file is not a complete candidate symbol audit or semantic denominator.",
+  "cards": [
+    {
+      "id": "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/2544",
+      "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+      "owner": "client/core/experience",
+      "status": "blocked",
+      "reachability": "internal",
+      "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+      "originSha256": "1b7d8dd568ea97fa6afca442ff8cd52da4ef86422e37310f26e8d5c37d06ec27",
+      "origin": [
+        {
+          "fact": "static",
+          "path": "reference/52618cae/client.wasm",
+          "fileOffset": 2829343,
+          "bytes": 642,
+          "evidence": "client:inventory independently decoded f2544; core.md records isolated original/candidate tests."
+        }
+      ],
+      "contract": {
+        "scope": "Isolated XP state update, not its complete browser/network consumer chain.",
+        "input": "Signed i64 total experience; candidate-owned prior signed i64 total/remainder and u32 displayed level.",
+        "equal": "Preserve all three fields.",
+        "increase": "Wrapped signed-i64 delta/remainder update, retaining capped levels above 199.",
+        "decrease": "Reset remainder to total and level to 1 before threshold progression.",
+        "numeric": "Recovered round helper and pinned pow binding; levels advance to the 200 cap."
+      },
+      "effects": [
+        "Original total, displayed level and remainder are observed at call boundaries.",
+        "A full-memory check for one nonzero-state call found no writes outside those fields and no host calls.",
+        "All internal write order and all caller/consumer paths are not yet established."
+      ],
+      "edges": [
+        {
+          "target": "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/379",
+          "guard": "Threshold cost requires rounding for displayed levels at least 2.",
+          "dynamicVerified": false
+        },
+        {
+          "target": "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/481",
+          "guard": "Threshold cost evaluates the recovered power expression.",
+          "dynamicVerified": false
+        }
+      ],
+      "dependencies": [
+        "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/379",
+        "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/481"
+      ],
+      "implementation": [
+        {
+          "path": "client/core/experience.cpp",
+          "symbol": "florr::client::core::update_experience",
+          "sha256": "aa23fd6a61b986a0e4ba7105148eb81a3851634eb467d964f29c5f1be7217c4e"
+        }
+      ],
+      "gaps": [
+        "Full-client entry, all callers and consumers remain unverified.",
+        "Internal write-order observation and complete dependency acceptance remain open.",
+        "Local O/R evidence is described in replay.md and core.md; this portable card does not promote it to accepted."
+      ]
+    },
+    {
+      "id": "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/379",
+      "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+      "owner": "client/core/numeric",
+      "status": "blocked",
+      "reachability": "internal",
+      "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+      "originSha256": "de96c38bab84af645bc4509f8a3cfe43fcf16874ddeba55838018e601f1cc9a5",
+      "dependencies": [],
+      "implementation": [
+        {
+          "path": "client/core/numeric.cpp",
+          "symbol": "florr::client::core::round_away",
+          "sha256": "43b0519d355489dfc3845b1cf87a4a0e62a84eee06aae3440c1f9b8c7fc160eb"
+        }
+      ],
+      "gaps": [
+        "Boundary and special bit patterns are tested, not an exhaustive full-domain proof.",
+        "All original callers and independent numeric-family review remain open."
+      ]
+    },
+    {
+      "id": "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/481",
+      "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+      "owner": "client/core/numeric",
+      "status": "blocked",
+      "reachability": "internal",
+      "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+      "originSha256": "851afb607949b9efb5a4e0da34b634b3ac9799ccc2fc7b512e0d53658ffc6ebc",
+      "dependencies": [
+        "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/2447"
+      ],
+      "implementation": [
+        {
+          "path": "client/core/numeric.cpp",
+          "symbol": "florr::client::core::power",
+          "sha256": "43b0519d355489dfc3845b1cf87a4a0e62a84eee06aae3440c1f9b8c7fc160eb"
+        }
+      ],
+      "gaps": [
+        "Pinned Emscripten libm binding is bit-compared only for the XP power inputs.",
+        "Full-domain numeric equivalence and original dependency/caller semantics remain unaccepted."
+      ]
+    },
+    {
+      "id": "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/1558",
+      "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+      "owner": "client/world/web",
+      "status": "blocked",
+      "reachability": "internal",
+      "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+      "originSha256": "110a8731cdcbdf43b4b20b3dd8959d3ac4e85a981dd6212f4fa848fd056b747c",
+      "mappedPart": "Only the Web arrival progression scalar, not the entity renderer.",
+      "dependencies": [
+        "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/392",
+        "52618caec8c835bda88ce34c17aa6214ef3f7f84/func/388"
+      ],
+      "implementation": [
+        {
+          "path": "client/world/web_arrival.cpp",
+          "symbol": "florr::client::world::advance_web_arrival",
+          "sha256": "9b70985d36eb0cd56e2ae34468e360b3a06e40c05b51dd30606df1de2a80e7b7"
+        }
+      ],
+      "gaps": [
+        "All remaining f1558 branches and renderer consumers are unmapped.",
+        "Candidate command production, original JS interpretation and pixels are absent.",
+        "Natural entry, hidden/prior states, lifecycle, reuse and full environment matrix remain open."
+      ]
+    }
+  ],
+  "candidateSymbols": [
+    {
+      "path": "client/core/experience.cpp",
+      "symbol": "florr::client::core::update_experience",
+      "sha256": "aa23fd6a61b986a0e4ba7105148eb81a3851634eb467d964f29c5f1be7217c4e"
+    },
+    {
+      "path": "client/core/numeric.cpp",
+      "symbol": "florr::client::core::round_away",
+      "sha256": "43b0519d355489dfc3845b1cf87a4a0e62a84eee06aae3440c1f9b8c7fc160eb"
+    },
+    {
+      "path": "client/core/numeric.cpp",
+      "symbol": "florr::client::core::power",
+      "sha256": "43b0519d355489dfc3845b1cf87a4a0e62a84eee06aae3440c1f9b8c7fc160eb"
+    },
+    {
+      "path": "client/world/web_arrival.cpp",
+      "symbol": "florr::client::world::advance_web_arrival",
+      "sha256": "9b70985d36eb0cd56e2ae34468e360b3a06e40c05b51dd30606df1de2a80e7b7"
+    },
+    {
+      "path": "client/render/native_path.cpp",
+      "symbol": "florr::client::render::stroke_path_round",
+      "sha256": "f5b320a9ffcf425f39c8fedfdcb9c4cc627bd43cf3e9b8e94c64ce146f254dfe"
+    },
+    {
+      "path": "client/render/web_cache.cpp",
+      "symbol": "florr::client::render::WebCache::select",
+      "sha256": "7fa0b363fbefde4194e6fd51f56eccbe725c258dda2485200aa7c0c91fa43dbb"
+    },
+    {
+      "path": "client/render/web_render.cpp",
+      "symbol": "florr::client::render::render_web_frame",
+      "sha256": "50d8c1c697a992a425a89f44762e44029379cfec4e091ce03ec2b4dbb047ea18"
+    }
+  ]
+}

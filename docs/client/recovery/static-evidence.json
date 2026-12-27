@@ -1,0 +1,49 @@
+{
+  "schema": "florr.client-static-evidence-summary/1",
+  "date": "2026-12-27",
+  "timezone": "UTC+08:00",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "operation": "inspect_wasm_artifact",
+  "evidenceId": "ev_65798094c525db419e5baa200b6996f2a0fa359bc6e36c6d745a3c7b1f4cab60",
+  "provider": {
+    "id": "wabt-artifact",
+    "version": "wabt@1.0.42",
+    "cliVersion": "6.10.1"
+  },
+  "original": {
+    "path": "reference/52618cae/client.wasm",
+    "sha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+    "bytes": 10085026,
+    "validation": "valid"
+  },
+  "host": {
+    "path": "reference/52618cae/client.js",
+    "sha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+    "bytes": 133694,
+    "astParseStatus": "complete",
+    "wasmReference": {
+      "line": 78,
+      "column": 332,
+      "value": "client.wasm",
+      "kind": "static-literal",
+      "association": "local-path-candidate"
+    }
+  },
+  "fullLocalEvidence": {
+    "path": "/private/tmp/florr-client-52618cae-rea-final.json",
+    "sha256": "0183954b20b9cd315480a13b27025f0f921bbbe01bbf1403c11e9ffec8c092e1",
+    "bytes": 100143734,
+    "tracked": false,
+    "temporary": true
+  },
+  "reproduceFromRepositoryRoot": "env REA_WABT_BIN_DIRECTORY=/opt/homebrew/bin rea inspect-wasm-artifact \"$PWD/reference/52618cae/client.wasm\" --glue_paths \"$PWD/reference/52618cae/client.js\" --max-input-bytes 16777216 --max-output-bytes 134217728 --json",
+  "runtimeExecution": "not-performed",
+  "networkFetch": "not-performed",
+  "limitations": [
+    "This is a compact identity record, not the full retained Evidence.",
+    "WAT is a decoded representation, not recovered source or runtime proof.",
+    "The JS literal is an AST-observed candidate association, not proven runtime loading or data flow.",
+    "No dynamic behavior or candidate equivalence is established.",
+    "The temporary full record is not a portable deliverable; rerun the command to reproduce analysis."
+  ]
+}

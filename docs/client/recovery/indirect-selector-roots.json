@@ -1,0 +1,401 @@
+{
+  "schema": "world.client-indirect-selector-roots/1",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "date": "2026-12-27",
+  "status": "identity-bound-static-mapping-not-accepted",
+  "original": {
+    "path": "reference/52618cae/client.wasm",
+    "sha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+    "jsSha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+    "manifestSha256": "89ab475b8993701e7c90aee5fb9f4dfb17900055cd69d28b83d5ca8dada6042a"
+  },
+  "selectorReport": {
+    "directory": "reports/local/client/indirect-selectors-reviewed-20261227",
+    "sitesSha256": "9f3cc2ed35d72cfb2326c2441675f35793383167f9ce1008484b387a068c7c04",
+    "identitySha256": "01f99e0dff308a5cbba6d3287f6d002658f750f57dbbe047b20aa0cb93c0c89a"
+  },
+  "tools": {
+    "parser": {
+      "path": "tools/client/recovery/wasm-inventory.mjs",
+      "sha256": "b685ef4718f471f4f8e36a7f1370f488d93681a6708ff33bc7364137c9717aaf"
+    },
+    "valueFlow": {
+      "path": "tools/client/recovery/value-flow.mjs",
+      "sha256": "ab0f0d009e06358c9765dc6b3c6deec257c2c6299d7fce59d5d46d3031346dd4"
+    },
+    "independentDisassembly": {
+      "command": "wasm2wat reference/52618cae/client.wasm",
+      "version": "1.0.42",
+      "input": "frozen-current-wasm-not-an-older-archived-wat"
+    }
+  },
+  "notation": {
+    "pN": "Original zero-based function parameter.",
+    "U32": "Little-endian i32.load at the stated capture instruction, not a later reread or a proven object field.",
+    "U8": "i32.load8_u at the stated capture instruction.",
+    "arithmetic": "i32 arithmetic wraps modulo 2^32; address calculations can still trap.",
+    "conditions": "Local source selection conditional on execution reaching the site, not a complete feasibility predicate."
+  },
+  "counts": {
+    "sites": 4,
+    "sourceFunctions": 3,
+    "siteSlotAlternatives": 11,
+    "distinctInitialSlots": 10,
+    "distinctInitialTargets": 10,
+    "accepted": 0
+  },
+  "table": {
+    "index": 0,
+    "imported": false,
+    "elementType": "funcref",
+    "minimum": 18302,
+    "maximum": 18302,
+    "initialElementSegment": 0,
+    "initialElementOffset": 1,
+    "entryOrdinal": "slot - 1",
+    "initialTableOnly": true,
+    "runtimeTableMutationUnresolved": true
+  },
+  "sourceFunctions": [
+    {
+      "function": 646,
+      "fileOffset": 419798,
+      "bytes": 1965,
+      "sha256": "8ce243c0add6b0273f4220f44492f65ec06968f453765b564a23c01370940b01",
+      "type": 6,
+      "directCallers": [646, 699, 1790, 1925, 3024, 3034, 3035, 3042, 3047],
+      "exports": []
+    },
+    {
+      "function": 814,
+      "fileOffset": 576862,
+      "bytes": 1089,
+      "sha256": "1785ea03d0278baf531c3a8f4f7b98673c944fbc525c2b94d0d8f05817ed0e09",
+      "type": 1,
+      "directCallers": [866, 1765, 1785, 3072, 3248],
+      "exports": []
+    },
+    {
+      "function": 1786,
+      "fileOffset": 1576352,
+      "bytes": 339,
+      "sha256": "e7bb03438920c494d21d4ae7f97be57754fa86e837b7077c0dfc246a64057d1f",
+      "type": 0,
+      "directCallers": [814, 1765],
+      "exports": []
+    }
+  ],
+  "signatures": [
+    { "type": 4, "parameters": ["i32", "i32"], "results": ["i32"] },
+    { "type": 10, "parameters": ["i32", "i32", "i32", "i32", "i32"], "results": ["i32"] },
+    { "type": 13, "parameters": ["i32", "i32", "i32", "i32", "i32"], "results": [] }
+  ],
+  "sites": [
+    {
+      "function": 646,
+      "functionOffset": 1560,
+      "fileOffset": 421358,
+      "type": 4,
+      "selectorValue": 499,
+      "selectorRoot": {
+        "kind": "local-phi",
+        "local": 4,
+        "phiValue": 621,
+        "incomingConstantValues": [482, 486, 487],
+        "constantOffsets": [1489, 1515, 1523]
+      },
+      "discriminator": {
+        "expression": "p1",
+        "loadOffset": 1502,
+        "subtractConstant": 3,
+        "branchTableOffset": 1507,
+        "branchLabels": [1, 0, 3, 2],
+        "defaultLabel": 3
+      },
+      "alternatives": [
+        { "condition": "p1 == 6", "slot": 1365, "target": 3021 },
+        { "condition": "p1 == 4", "slot": 1366, "target": 3020 },
+        { "condition": "p1 == 3", "slot": 1367, "target": 3018 }
+      ],
+      "otherDiscriminators": "Other p1 values branch around this invocation's queue walk; recursive invocations are separate.",
+      "argumentProvenance": [
+        "local7 + 8: temporary payload on the original 64-byte stack frame",
+        "local2: current node of the list initially read from U32(4611624), followed via node + 72"
+      ],
+      "temporaryPayload": [
+        { "offset": 0, "source": "512", "storeInstructionOffset": 1469 },
+        { "offset": 8, "source": "U32(p0 + 4)", "storeInstructionOffset": 1486 },
+        { "offset": 12, "source": "low byte of p1", "storeInstructionOffset": 1476 },
+        { "offset": 16, "source": "local2 before queue iteration", "storeInstructionOffset": 1461 },
+        { "offset": 20, "source": "local3 before queue iteration", "storeInstructionOffset": 1454 }
+      ],
+      "additionalGuards": [
+        "p0 is nonzero at function entry; earlier event-specific branches can return before the queue block.",
+        "At +1447, a nonzero U32(6563512) whose first byte has bit 0 set bypasses this block.",
+        "The queue head read at +1534 must be nonzero to enter the loop."
+      ],
+      "structuralRole": "Window-event queue predicates; role is an inference from payload matching, list unlinking, and original window/video diagnostic literals.",
+      "originalSymbolNameRecovered": false
+    },
+    {
+      "function": 814,
+      "functionOffset": 728,
+      "fileOffset": 577590,
+      "type": 10,
+      "selectorValue": 269,
+      "selectorRoot": {
+        "kind": "select",
+        "local": 13,
+        "selectOffset": 529,
+        "conditionValue": 190,
+        "constantOffsets": [521, 524]
+      },
+      "discriminator": {
+        "expression": "mode = U8(U32(U32(p0 + 52) + 12))",
+        "captures": [
+          { "functionOffset": 52, "operation": "map = U32(p0 + 52)" },
+          { "functionOffset": 273, "operation": "encoded = U32(map + 12)" },
+          { "functionOffset": 278, "operation": "mode = U8(encoded)" }
+        ],
+        "comparisonOffset": 515,
+        "comparison": "mode == 2",
+        "capturedOnce": true
+      },
+      "alternatives": [
+        { "condition": "captured mode == 2", "slot": 1436, "target": 3245 },
+        { "condition": "captured mode != 2", "slot": 1435, "target": 3246 }
+      ],
+      "argumentProvenance": [
+        "current destination row + (current skip accumulator << 2)",
+        "current encoded cursor after reading the first run header",
+        "nonzero first run length",
+        "encoded pointer captured at +273",
+        "format pointer loaded from p0 + 4"
+      ],
+      "additionalGuards": [
+        "The entry flags word has bit 1 set and bit 0 clear before bit 1 is cleared.",
+        "The byte read from the captured map pointer + 69 has bit 5 clear.",
+        "The allocation path must return nonzero and its preceding unsigned size check must pass.",
+        "The first run header has a nonzero length at +708; zero-length termination can leave before the call."
+      ],
+      "structuralRole": "First of two encoded-run conversion phases; target 3245 consumes two source bytes per item, target 3246 consumes four; both store four destination bytes per item.",
+      "originalSymbolNameRecovered": false
+    },
+    {
+      "function": 814,
+      "functionOffset": 847,
+      "fileOffset": 577709,
+      "type": 10,
+      "selectorValue": 320,
+      "selectorRoot": {
+        "kind": "select",
+        "local": 12,
+        "selectOffset": 518,
+        "conditionValue": 190,
+        "constantOffsets": [505, 508]
+      },
+      "discriminator": {
+        "expression": "The same captured mode byte as f814 +728.",
+        "comparisonOffset": 515,
+        "comparison": "mode == 2",
+        "capturedOnce": true
+      },
+      "alternatives": [
+        { "condition": "captured mode == 2", "slot": 1434, "target": 3247 },
+        { "condition": "captured mode != 2", "slot": 1435, "target": 3246 }
+      ],
+      "argumentProvenance": [
+        "current destination row + (second phase skip accumulator << 2)",
+        "encoded cursor + 4 after reading the second run header",
+        "nonzero second run length",
+        "encoded pointer captured at +273",
+        "format pointer loaded from p0 + 4"
+      ],
+      "additionalGuards": [
+        "The shared f814 allocation, flags and map guards recorded for +728 apply.",
+        "Control must reach the second phase; the first phase may terminate the whole operation.",
+        "The second run length read as U16(cursor + 2) must be nonzero at +811."
+      ],
+      "structuralRole": "Second encoded-run conversion phase; both initial targets consume four source bytes and store four destination bytes per item. Target 3247 has a distinct packed-channel calculation.",
+      "originalSymbolNameRecovered": false
+    },
+    {
+      "function": 1786,
+      "functionOffset": 327,
+      "fileOffset": 1576679,
+      "type": 13,
+      "selectorValue": 122,
+      "selectorRoot": {
+        "kind": "local-phi",
+        "local": 2,
+        "phiValue": 121,
+        "incomingConstantValues": [77, 88, 89, 102],
+        "constantOffsets": [197, 240, 248, 286]
+      },
+      "discriminator": {
+        "expression": "bytesPerPixel = U8(U32(p0 + 4) + 9)",
+        "captures": [
+          { "functionOffset": 108, "operation": "format = U32(p0 + 4)" },
+          { "functionOffset": 214, "operation": "bytesPerPixel = U8(format + 9)" }
+        ],
+        "subtractConstant": 1,
+        "branchTableOffset": 222,
+        "branchLabels": [3, 0, 4, 1],
+        "defaultLabel": 2
+      },
+      "alternatives": [
+        { "condition": "bytesPerPixel == 3", "slot": 1428, "target": 3253, "color": "p1" },
+        { "condition": "bytesPerPixel == 2", "slot": 1429, "target": 3252, "color": "p1 | (p1 << 16)" },
+        { "condition": "bytesPerPixel == 4", "slot": 1430, "target": 3251, "color": "p1" },
+        { "condition": "bytesPerPixel == 1", "slot": 1431, "target": 3250, "color": "x | (x << 16), where x = p1 | (p1 << 8)" }
+      ],
+      "otherDiscriminators": "Values other than 1, 2, 3 and 4 call f393 with the original Unsupported pixel format diagnostic, then leave before +327.",
+      "argumentProvenance": [
+        "U32(p0 + 20) + U32(p0 + 16) * U32(p0 + 40) + bytesPerPixel * U32(p0 + 36)",
+        "pitch = U32(p0 + 16)",
+        "selected color expression",
+        "clip width = U32(p0 + 44)",
+        "clip height = U32(p0 + 48)"
+      ],
+      "additionalGuards": [
+        "p0 is nonzero; clip width and height are positive under signed i32 comparison.",
+        "U32(p0 + 8), U32(p0 + 12) and the pixel pointer U32(p0 + 20) are nonzero.",
+        "The captured U8(format + 8) is greater than 7; the lower-bit-depth branch either calls f396 or reports a surface-format error and never reaches +327."
+      ],
+      "structuralRole": "Surface-fill dispatch, supported by original SDL_FillRect/SDL_FillRects diagnostic literals and initial target stores.",
+      "originalSymbolNameRecovered": false
+    }
+  ],
+  "targets": [
+    {
+      "function": 3018, "slot": 1367, "type": 4, "fileOffset": 3061470, "bytes": 47,
+      "sha256": "c123089446b8b6beeccc76cefda0abee8619e4a9d69657a9d1e6f4d9da99e542",
+      "staticEffect": "Returns 0 exactly when U32(p1) == 512, U8(p1 + 12) == 3 and U32(p1 + 8) == U32(p0 + 8); otherwise returns 1, provided loads do not trap."
+    },
+    {
+      "function": 3020, "slot": 1366, "type": 4, "fileOffset": 3061735, "bytes": 47,
+      "sha256": "cae92e53f8bfcfab19f395c41af8ab10188442879c4320d8220db77f4cae5c3b",
+      "staticEffect": "Returns 0 exactly when U32(p1) == 512, U8(p1 + 12) == 4 and U32(p1 + 8) == U32(p0 + 8); otherwise returns 1, provided loads do not trap."
+    },
+    {
+      "function": 3021, "slot": 1365, "type": 4, "fileOffset": 3061783, "bytes": 54,
+      "sha256": "d9c2ee85d3fc08ec5e1c5a2c17a4a3f9fedbae23d6e6a31278f80bde2d0eca6f",
+      "staticEffect": "Returns 0 exactly when U32(p1) == 512, U8(p1 + 12) is 5 or 6 and U32(p1 + 8) == U32(p0 + 8); otherwise returns 1, provided loads do not trap."
+    },
+    {
+      "function": 3245, "slot": 1436, "type": 10, "fileOffset": 3269113, "bytes": 275,
+      "sha256": "948d7e3624889adc2c23b0b3d64dd5b512bc07d85a9f991ca6ad8ef9e384e178",
+      "staticEffect": "For signed-positive p2, loads U16 source items, performs field/table-dependent channel conversion and stores U32 destination items; returns p2 << 1."
+    },
+    {
+      "function": 3246, "slot": 1435, "type": 10, "fileOffset": 3269390, "bytes": 273,
+      "sha256": "d1954a18669f9aea2c8ab998137d062693523b2cc6007000a562ccc836722b54",
+      "staticEffect": "For signed-positive p2, loads U32 source items, performs field/table-dependent channel conversion and stores U32 destination items; returns p2 << 2."
+    },
+    {
+      "function": 3247, "slot": 1434, "type": 10, "fileOffset": 3269665, "bytes": 293,
+      "sha256": "be7e1f07be1ae9e7db1a6e9e53382afc80b6fb80d94ab124d2cb311f244e987f",
+      "staticEffect": "For signed-positive p2, loads U32 packed source items, applies a distinct channel calculation and stores U32 destination items; returns p2 << 2."
+    },
+    {
+      "function": 3250, "slot": 1431, "type": 13, "fileOffset": 3272832, "bytes": 440,
+      "sha256": "649940652cfdec7e63ebdf52df384b00188d8619df82b16162d89f14ab4eaa98",
+      "staticEffect": "One-byte-per-pixel row writer with alignment and grouped U32 stores using the caller-expanded color."
+    },
+    {
+      "function": 3251, "slot": 1430, "type": 13, "fileOffset": 3273274, "bytes": 225,
+      "sha256": "ededab78a1a564870c404722db220883e8e85fa668ca6a35570bbf7c905b09b5",
+      "staticEffect": "Four-byte-per-pixel row writer using U32 stores."
+    },
+    {
+      "function": 3252, "slot": 1429, "type": 13, "fileOffset": 3273501, "bytes": 315,
+      "sha256": "dacfd428a315914893dfe7515051d7faada24a7aa0a92fc659f7bcdc92ae8050",
+      "staticEffect": "Two-byte-per-pixel row writer with alignment and grouped U32 stores using the caller-expanded color."
+    },
+    {
+      "function": 3253, "slot": 1428, "type": 13, "fileOffset": 3273818, "bytes": 447,
+      "sha256": "24ce0188fc168fb93a84883ee022ef21ce3a593cd407ab8528486d6ec48c1b39",
+      "staticEffect": "Three-byte-per-pixel row writer storing the low three color bytes separately."
+    }
+  ],
+  "sourceSpans": [
+    {
+      "function": 646, "functionOffset": 1425, "endFunctionOffset": 1563,
+      "fileOffset": 421223, "bytes": 138,
+      "sha256": "a20453b1a599b0b86b6819fff1b7c0462a3a4fffac5b0155b3594a88293921a0",
+      "scope": "Queue guard, temporary payload, selector branch table and indirect call."
+    },
+    {
+      "function": 814, "functionOffset": 50, "endFunctionOffset": 65,
+      "fileOffset": 576912, "bytes": 15,
+      "sha256": "6bf28c5db3f18846895995fc92fd047abc533b3266bc3f9918d1552ebbb8c7d6",
+      "scope": "Captured map pointer and first map-byte guard."
+    },
+    {
+      "function": 814, "functionOffset": 271, "endFunctionOffset": 283,
+      "fileOffset": 577133, "bytes": 12,
+      "sha256": "039bda74813c3a9ba17e7398930649a8e4157521389b3986d6a94ad4d8fa0d0c",
+      "scope": "Encoded pointer and captured mode byte."
+    },
+    {
+      "function": 814, "functionOffset": 505, "endFunctionOffset": 532,
+      "fileOffset": 577367, "bytes": 27,
+      "sha256": "39663604ae5e17255c5406a1393771c0d9deabe0d293869eefb40ee0b03401b6",
+      "scope": "Both constants/select expressions."
+    },
+    {
+      "function": 814, "functionOffset": 710, "endFunctionOffset": 731,
+      "fileOffset": 577572, "bytes": 21,
+      "sha256": "9dbc065e76d03365f075c677582c5e01da9eed671c15f14c75c3ba83433fc372",
+      "scope": "First conversion call operands and call."
+    },
+    {
+      "function": 814, "functionOffset": 829, "endFunctionOffset": 850,
+      "fileOffset": 577691, "bytes": 21,
+      "sha256": "d25e83a465cc7b1f76f96968e57eafd9b64e11bc0cfed1f43e70e95fa5a3671d",
+      "scope": "Second conversion call operands and call."
+    },
+    {
+      "function": 1786, "functionOffset": 197, "endFunctionOffset": 292,
+      "fileOffset": 1576549, "bytes": 95,
+      "sha256": "6e0066cb0a603063631a8f8f60a16dcebcae0edc3e2c808ed5037eebade82bc7",
+      "scope": "Width-dependent selector branch, color replication and error bypass."
+    },
+    {
+      "function": 1786, "functionOffset": 292, "endFunctionOffset": 330,
+      "fileOffset": 1576644, "bytes": 38,
+      "sha256": "864b7cf65650aabcf07f293113f9924ee012f098ef97c29cd2887d433b31f0c9",
+      "scope": "Destination address, pitch, color, clip dimensions and call."
+    }
+  ],
+  "originalDiagnosticStrings": [
+    { "memoryAddress": 369943, "segment": 484, "fileOffset": 5858783, "value": "SDL_FillRect(): dst" },
+    { "memoryAddress": 399335, "segment": 484, "fileOffset": 5888175, "value": "Parameter '%s' is invalid" },
+    { "memoryAddress": 398421, "segment": 484, "fileOffset": 5887261, "value": "SDL_FillRects(): You must lock the surface" },
+    { "memoryAddress": 371881, "segment": 484, "fileOffset": 5860721, "value": "SDL_FillRects(): Unsupported surface format" },
+    { "memoryAddress": 371781, "segment": 484, "fileOffset": 5860621, "value": "Unsupported pixel format" },
+    { "memoryAddress": 399562, "segment": 484, "fileOffset": 5888402, "value": "Video subsystem has not been initialized" },
+    { "memoryAddress": 365336, "segment": 484, "fileOffset": 5854176, "value": "Invalid window" }
+  ],
+  "acceptance": {
+    "allInitialSignaturesMatch": true,
+    "semanticAcceptance": false,
+    "feasibleTargetsComplete": false,
+    "observedIndirectCalls": 0,
+    "pointerOwnershipComplete": false,
+    "runtimeTableStateComplete": false,
+    "closesA2": false,
+    "closesA3": false
+  },
+  "limitations": [
+    "The four finite selector ranges were already discovered; this record adds exact source selection and operand/target provenance, not new finite sites.",
+    "Direct caller lists contain syntactic direct calls only; empty direct-caller lists on these table targets are not unreachability evidence.",
+    "Additional guards are source facts, not a complete conjunction proving that a call is feasible.",
+    "Pointer chains are capture-time expressions, not allocation, alias, lifetime or native struct ownership proofs.",
+    "Target effects describe static instruction families under nontrapping valid inputs, not accepted complete helper contracts or candidate equivalence.",
+    "Original C/C++ symbol names and their source-level ownership are not recovered.",
+    "No original indirect call, natural browser path or gameplay event was executed in this analysis.",
+    "Initial element contents do not establish later table contents or rule out JS mutation.",
+    "The remaining 8265 unresolved selector sites, including 8239 memory-load frontiers, remain open."
+  ]
+}

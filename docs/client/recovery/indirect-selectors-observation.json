@@ -1,0 +1,130 @@
+{
+  "schema": "world.client-indirect-selector-observation/1",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "date": "2026-12-27",
+  "timezone": "UTC+08:00",
+  "status": "conservative-selector-provenance-observed-not-accepted",
+  "commands": [
+    "node --test tests/client/indirect-selectors.test.mjs",
+    "node --test tests/client/indirect-selectors.test.mjs tests/client/value-flow.test.mjs tests/client/inventory.test.mjs",
+    "node tools/client/recovery/indirect-selectors.mjs --build 52618cae --out reports/local/client/indirect-selectors-reviewed-20261227",
+    "node tools/client/recovery/indirect-selectors.mjs --build 52618cae --out reports/local/client/indirect-selectors-reviewed-repeat-20261227"
+  ],
+  "original": {
+    "wasm": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+    "js": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+    "manifest": "89ab475b8993701e7c90aee5fb9f4dfb17900055cd69d28b83d5ca8dada6042a"
+  },
+  "generator": [
+    {
+      "path": "tools/client/recovery/indirect-selectors.mjs",
+      "sha256": "4cb87058784a48b8d93f936fb5e2f05e097ba74ce9d9b36abb660ba6d0904807"
+    },
+    {
+      "path": "tools/client/recovery/value-flow.mjs",
+      "sha256": "ab0f0d009e06358c9765dc6b3c6deec257c2c6299d7fce59d5d46d3031346dd4"
+    },
+    {
+      "path": "tools/client/recovery/inventory.mjs",
+      "sha256": "1fa989a5dfa6c65bfd0c435e1a8eebd45ff13b6af8e4137eff85b4e22142d6a6"
+    },
+    {
+      "path": "tools/client/recovery/wasm-inventory.mjs",
+      "sha256": "b685ef4718f471f4f8e36a7f1370f488d93681a6708ff33bc7364137c9717aaf"
+    }
+  ],
+  "environment": {
+    "node": "v26.13.1",
+    "v8": "14.6.202.34-node.40",
+    "platform": "darwin",
+    "architecture": "arm64"
+  },
+  "budgets": {
+    "maxValues": 10000,
+    "maxDepth": 256,
+    "maxAlternatives": 64,
+    "maxCombinations": 4096,
+    "maxFlowValues": 2000000,
+    "maxFlowLocalPhis": 1000000
+  },
+  "tests": {
+    "selectorPassed": 10,
+    "combinedSelectorValueFlowInventoryPassed": 29,
+    "failed": 0,
+    "skipped": 0,
+    "independentChecks": [
+      "Every supported integer transfer opcode compared with the independent WebAssembly engine, including boundary and deterministic generated inputs.",
+      "All 8269 original indirect-call sites retained, including a maxFlowValues=1 unresolved-site regression.",
+      "An imported table with declared minimum 4 and maximum 8 accepts a supplied eight-slot table and invokes slot 5 in the engine; the analyzer retains opaque imported-table contents and unknown initial bounds.",
+      "A separate reviewer examined the transfer and initial-table classification logic; the imported-table minimum finding was fixed and re-reviewed without further findings."
+    ],
+    "negativeControls": [
+      "cyclic provenance and unknown memory, parameter, call-result and merge-type sources",
+      "value, depth, alternative, combination and per-function graph budgets",
+      "division and remainder traps, eager select operands and signed integer overflow",
+      "structurally equal signatures with different type indices, null slots and initial out-of-bounds slots",
+      "imported-table slots above the declared minimum with and without a maximum",
+      "unknown, repeated, missing and invalid CLI arguments"
+    ]
+  },
+  "counts": {
+    "sites": 8269,
+    "functionsWithIndirectCalls": 3481,
+    "finiteStructuralSelectorRanges": 4,
+    "selectorUnresolved": 8265,
+    "listedSlotAlternatives": 23,
+    "completeSelectorSlotAlternatives": 11,
+    "partialSelectorSlotAlternatives": 12,
+    "initialOutcomes": {
+      "signature-compatible-target": 22,
+      "null-trap": 1
+    },
+    "overlappingUnknownReasonSites": {
+      "opaque-memory-load": 8239,
+      "cyclic-value": 70,
+      "unresolved-merge-type": 62,
+      "parameter": 18,
+      "opaque-call-result": 4
+    }
+  },
+  "finiteRanges": [
+    { "functionIndex": 646, "functionOffset": 1560, "slots": [1365, 1366, 1367] },
+    { "functionIndex": 814, "functionOffset": 728, "slots": [1435, 1436] },
+    { "functionIndex": 814, "functionOffset": 847, "slots": [1434, 1435] },
+    { "functionIndex": 1786, "functionOffset": 327, "slots": [1428, 1429, 1430, 1431] }
+  ],
+  "reproduction": {
+    "sites": {
+      "path": "sites.ndjson",
+      "bytes": 5222176,
+      "sha256": "9f3cc2ed35d72cfb2326c2441675f35793383167f9ce1008484b387a068c7c04"
+    },
+    "identitySha256": "01f99e0dff308a5cbba6d3287f6d002658f750f57dbbe047b20aa0cb93c0c89a",
+    "repeatSitesEqual": true,
+    "repeatIdentityEqual": true,
+    "firstRun": {
+      "elapsedMilliseconds": 5494,
+      "peakResidentBytes": 1864187904
+    },
+    "repeatRun": {
+      "elapsedMilliseconds": 5854,
+      "peakResidentBytes": 1521500160
+    },
+    "performanceInterpretation": "Observed run measurements only, not a comparative performance result."
+  },
+  "acceptance": {
+    "semanticAcceptance": false,
+    "feasibleTargetsComplete": false,
+    "runtimeTableStateComplete": false,
+    "closesA2": false,
+    "closesA3": false
+  },
+  "limitations": [
+    "Complete finite selector ranges bound structural expression results on executions reaching the selector; listed alternatives need not be feasible or observed.",
+    "Partial alternatives on unresolved selectors do not exhaust their selector values.",
+    "Only original initial table entries are classified; imported contents, Wasm or JS mutation, growth and later table state remain unresolved.",
+    "Memory, global and table reads, call returns, floating computations and cyclic values remain opaque.",
+    "The 8239 opaque-memory-load sites require pointer and allocation provenance, reaching selector writes, alias and lifetime analysis, and host table-mutation evidence.",
+    "This supplement does not change original inventory denominators, candidate behavior or shared replay drivers and asserts no accepted behavior."
+  ]
+}

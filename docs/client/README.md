@@ -1,0 +1,124 @@
+# Client Source Recovery
+
+Target build: `52618caec8c835bda88ce34c17aa6214ef3f7f84`.
+
+This is a partial implementation and an evidence toolkit, not a replacement
+client. None of the A/H/B/P work packages is signed as fully accepted. The
+production startup still selects the original client. No server behavior or
+new client display has been added.
+
+## Status
+
+The current evidence was collected on December 27, 2026 (UTC+08:00).
+The paused snapshot is based on `54ac32603d0a7eb01a3a21215cd31c38fdb350f8`;
+earlier evidence recorded base commit `bc89f70e3204bbded2b8800c9600bc9cdce153c3`.
+Each report records its actual input and driver hashes.
+Task identifiers below are reporting labels, not runtime inputs.
+
+Recovery is paused at the user's request. The current source, tests and
+documentation are archived on local branch `client-recovery-paused-20261227`.
+No subsequent runtime or browser-calibration batch was started.
+
+| Task | Delivered | Still Required |
+| --- | --- | --- |
+| A1 | Frozen file/resource identities, binary parser, WABT/engine cross-checks, original JS host AST archive and bounded project startup audit | Complete transitive original/project host-chain audit and independent acceptance |
+| A2 | Instruction spans, blocks, control edges, calls, table slots, cross-block value flow, bounded pointer traces and conservative selector analysis for all 8,269 indirect sites | Complete pointer provenance, 8,265 unresolved selectors, feasible targets and JS/business dispatch |
+| A3 | Nine-category registry, host AST denominator, source cards/invalidation, bound O/R review checks and actual candidate Wasm/object structural audits | Complete semantic denominators, behavior cards, compiler-backed source provenance, original mappings and project differences |
+| H1 | Isolated original-function processes, original browser probes and a real loopback HTTP/WS guest/profile session | Accepted cold-start host, complete offline resource/request schedule and lifecycle |
+| H2 | Three-run original XP calibration, typed state comparison, world probes and browser settings state/request observations | Full write order, aliases, host callbacks, HTTP/WS and instrumentation equivalence |
+| H3 | Exact RGBA comparator, original Web command bytes and unchanged-JS layer/pixel replay | Natural browser frames, input routes, login/map/interaction samples and full renderer matrix |
+| H4 | Nineteen single-error comparator controls, ten identity/incomplete-input rejections, real original negative control | Faults through actual browser/game paths, complete H3 and semantic coverage prerequisites |
+| B1 | Independent C++20 diagnostic/release builds, locked compiler, strict floats and host ABI subset roundtrips | Complete-client host compatibility and independent acceptance |
+| B2 | XP numeric subset, player-byte reader/decoder/renderer, bounded native path stroker/flattener including original near-line quadratic reduction, Web cache/commands and bounded Settings input/state | Remaining numeric/path domains, bytes/objects, containers, clock/random, text/resources, allocator and lifetime semantics |
+| P1 | Both configurations match 398 XP boundary inputs and stateful/extreme-i64 cases; 512 seeded prior-state cases | Full-client entry/consumer evidence, side-effect order and prerequisite acceptance |
+| P2 | All 256 byte values, absence/adjacent records, full/sparse readers, 1,048 explicit decoder-to-renderer bridges and 1,901 bounded native-frame comparisons per configuration | Natural frame routes, all consumer/alias meaning, view changes and complete lifecycle |
+| P3 | Original/candidate Web command and unchanged-JS pixel replay; prior-state, phase, visibility and value-change cases; original deletion/reuse observations | Natural entry, full renderer variants, candidate lifecycle/reuse and complete environment matrix |
+| P4 | Natural original loopback Settings input; bounded candidate fields/queue/input; five rectangle images, 405 hit probes and 544 alpha cases per configuration; actual unchanged-JS startup preflight | 44 missing original-host exports, natural candidate input/rendering, full-client O/R comparison, all controls and cancellation/reopen matrix |
+
+Zero accepted obligations is intentional. Unknown paths are not treated as
+unused or inapplicable, and subsystem tests cannot grant full task acceptance.
+`client:coverage --stage release` exits nonzero while these gaps remain.
+
+## Entry Points
+
+Use a new output directory on every run:
+
+```sh
+npm run verify:reference
+npm run client:inventory -- --build 52618cae --out reports/local/client/example-inventory
+npm run client:coverage -- --scope all --stage inventory --inventory reports/local/client/example-inventory --out reports/local/client/example-coverage
+npm run client:baseline -- --suite experience-boundaries --repeat 3 --out build/client/example-original
+npm run client:check-harness -- --suite mutations --out build/client/example-mutations
+npm run client:build -- --config diagnostic --out build/client/example-diagnostic
+npm run client:build -- --config release --out build/client/example-release
+npm run client:diff -- --baseline build/client/example-original --candidate build/client/example-diagnostic --suite experience-boundaries --out build/client/example-diagnostic-diff
+npm run client:diff -- --baseline build/client/example-original --candidate build/client/example-release --suite experience-boundaries --out build/client/example-release-diff
+npm run client:probe-world -- --case player-sparse-byte --out reports/local/client/example-player-byte
+npm run client:probe-world -- --case web-arrival --out reports/local/client/example-web
+npm run test:client-recovery
+```
+
+The C++ build reads `client/` and its pinned toolchain, not the original Wasm,
+WAT, plans, protocol specifications or server. Original binaries are used only
+by extraction and comparison tools. The original and candidate execute in
+separate processes for the XP differential run; the candidate receives inputs,
+not original observations.
+
+Large reports are ignored local artifacts. The following tracked documents
+provide reproducible contracts and record their limitations:
+
+- [Inventory And Coverage](recovery/inventory.md)
+- [Static Observation](recovery/inventory-observation.json)
+- [Indirect Selector Provenance](recovery/indirect-selectors.md)
+- [Selector Observation](recovery/indirect-selectors-observation.json)
+- [Finite Selector Roots](recovery/indirect-selector-roots.md)
+- [Candidate Structural Audit](recovery/candidate-audit.md)
+- [Independent REA Identity Check](recovery/static-evidence.json)
+- [Partial Source Cards](recovery/subsystem-cards.json)
+- [Replay And Comparators](recovery/replay.md)
+- [C++ Core And ABI](recovery/core.md)
+- [World Subsystem Probes](recovery/world.md)
+- [Player Byte Consumers](recovery/player-byte-consumers.md)
+- [Player Native Frames](recovery/player-frame.md)
+- [Native Path Boundaries](recovery/native-path.md)
+- [Bounded Settings](recovery/settings.md)
+- [Settings Natural Entry Preflight](recovery/settings-natural-entry.md)
+- [Original Web Lifecycle](recovery/web-lifecycle.md)
+- [Project Startup Audit](recovery/startup-audit.md)
+- [Original Browser Probe](recovery/browser-probe.md)
+- [Run Evidence Index](recovery/run-observation.json)
+
+## Verification Boundary
+
+The final paused snapshot passed all 138 recovery tests with zero failures
+or skipped tests. This includes the candidate-audit coverage integration and
+six new original lifecycle-boundary tests. The preceding frozen
+`geometry-review` batch passed all 131 tests using its diagnostic/release
+builds and the retained natural Settings browser sample.
+A prior run passed 130/131 because its sample path
+pointed to a decoded-chain report without `observation.json`; the corrected
+sample also passed all five focused preflight tests. Earlier serial checks
+passed all 130 existing project unit tests. The evidence index distinguishes
+these runs from later source changes and retains the failed contention run.
+Both configurations also passed 4,320 Web arrival frames and 1,235 Web
+prior-state/cache frames through the unchanged JS command interpreter, with
+zero command or pixel differences in the bounded replay domain.
+These results do not establish natural browser equivalence, full A/H/B/P
+completion, performance acceptance or permission to replace the original.
+
+The optional partial cards can be checked with:
+
+```sh
+npm run client:coverage -- --scope all --stage inventory --cards docs/client/recovery/subsystem-cards.json --out reports/local/client/example-source-cards
+npm run client:probe-browser -- --out build/client/example-browser --frames 120
+```
+
+The cards remain blocked, including the partially mapped renderer. They do
+not replace the independent original denominator. The browser evidence is
+split between an original-only cold-start probe and a synthetic, parser-domain
+loopback discovery/profile fixture; neither is a production startup replacement.
+
+The next acceptance blockers are complete value/consumer tracing, feasible
+indirect-target sets, full foundational client startup, natural settings
+candidate O/R comparison, and the remaining renderer/lifecycle/environment
+matrix. No fabricated reviewer signature or future task result is included.

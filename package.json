@@ -14,6 +14,20 @@
     "test:cdn": "node --test tests/cdn.test.mjs tests/cdn-fallback.test.mjs tests/account-bootstrap.test.mjs",
     "probe:client": "node tools/client/probe.mjs",
     "probe:codec": "node tools/client/codec-probe.mjs",
+    "client:inventory": "node tools/client/recovery/inventory.mjs",
+    "client:coverage": "node tools/client/recovery/coverage.mjs",
+    "client:baseline": "node tools/client/recovery/baseline.mjs",
+    "client:check-harness": "node tools/client/recovery/check-harness.mjs",
+    "client:build": "node tools/client/recovery/build.mjs",
+    "client:diff": "node tools/client/recovery/diff.mjs",
+    "client:probe-world": "node tools/client/recovery/world-probe.mjs",
+    "client:host-inventory": "node tools/client/recovery/host-inventory.mjs",
+    "client:startup-audit": "node tools/client/recovery/startup-audit.mjs",
+    "client:web-render-probe": "node tools/client/recovery/web-render-probe.mjs",
+    "client:web-render-compare": "node tools/client/recovery/web-render-compare.mjs",
+    "client:probe-browser": "node tools/client/recovery/browser-original.mjs",
+    "client:browser-settings": "node tools/client/recovery/browser-settings.mjs",
+    "test:client-recovery": "node --test tests/client/*.test.mjs",
     "build": "npm run protocol:check && cmake -S . -B build/world/native -DCMAKE_BUILD_TYPE=Release && cmake --build build/world/native --parallel 4",
     "build:dev": "npm run build && cmake --build build/world/native --parallel 4 --target world_host_dev",
     "build:notest": "npm run protocol:check && cmake -S . -B build/world/native -DCMAKE_BUILD_TYPE=Release -DBUILD_TESTING=OFF && cmake --build build/world/native --target world_host --parallel 4",
@@ -69,6 +83,8 @@
     "node": ">=22"
   },
   "devDependencies": {
-    "playwright-core": "1.49.1"
+    "acorn": "8.15.0",
+    "playwright-core": "1.49.1",
+    "ws": "8.23.4"
   }
 }

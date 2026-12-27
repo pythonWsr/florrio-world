@@ -1,0 +1,113 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "florr.client-replay/1",
+  "title": "Isolated Original Experience Replay",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["manifest", "events"],
+  "properties": {
+    "manifest": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema", "caseId", "suite", "build", "originalSha256", "jsSha256", "mode",
+        "environment", "initial", "shards", "assertions", "termination"
+      ],
+      "properties": {
+        "schema": { "const": "florr.client-replay/1" },
+        "caseId": { "const": "experience-boundaries" },
+        "suite": { "const": "experience-boundaries" },
+        "build": { "const": "52618caec8c835bda88ce34c17aa6214ef3f7f84" },
+        "originalSha256": { "const": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42" },
+        "jsSha256": { "const": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef" },
+        "mode": { "const": "function" },
+        "environment": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["engine", "timezone", "locale"],
+          "properties": {
+            "engine": { "const": "node-webassembly" },
+            "timezone": { "const": "UTC" },
+            "locale": { "const": "en-US" }
+          }
+        },
+        "initial": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["externalRequests", "hostImports", "clientStartup"],
+          "properties": {
+            "externalRequests": { "const": "deny" },
+            "hostImports": { "const": "throw" },
+            "clientStartup": { "const": false }
+          }
+        },
+        "shards": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "eventCount"],
+            "properties": {
+              "id": { "type": "string", "minLength": 1 },
+              "eventCount": { "type": "integer", "minimum": 1 }
+            }
+          }
+        },
+        "assertions": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "termination": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["eventsConsumed", "pendingHostCalls", "tailTimeUs"],
+          "properties": {
+            "eventsConsumed": { "const": "all" },
+            "pendingHostCalls": { "const": 0 },
+            "tailTimeUs": { "type": "integer", "minimum": 0 }
+          }
+        }
+      }
+    },
+    "events": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["seq", "timeUs", "frame", "phase", "source", "target", "kind", "args", "shard", "origin"],
+        "properties": {
+          "seq": { "type": "integer", "minimum": 1 },
+          "timeUs": { "type": "integer", "minimum": 0 },
+          "frame": { "type": "integer", "minimum": 0 },
+          "phase": { "const": "task" },
+          "source": { "const": "function" },
+          "target": { "const": "experience" },
+          "kind": { "enum": ["reset", "update"] },
+          "args": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["totalExperience"],
+            "properties": {
+              "totalExperience": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)$" },
+              "displayedLevel": { "type": "integer", "minimum": 1, "maximum": 200 },
+              "experienceRemainder": { "type": "string", "pattern": "^-?(0|[1-9][0-9]*)$" }
+            }
+          },
+          "shard": { "type": "string", "minLength": 1 },
+          "origin": { "type": "string", "minLength": 1 }
+        },
+        "allOf": [
+          {
+            "if": { "properties": { "kind": { "const": "reset" } } },
+            "then": { "properties": { "args": { "required": ["totalExperience", "displayedLevel", "experienceRemainder"] } } },
+            "else": { "properties": { "args": { "maxProperties": 1 } } }
+          }
+        ]
+      }
+    }
+  }
+}

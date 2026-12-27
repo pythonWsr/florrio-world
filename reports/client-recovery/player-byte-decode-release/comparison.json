@@ -1,0 +1,20 @@
+{
+  "schema": "client.player-byte-decode-comparison/1",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "candidateSha256": "be01261883be2fad045b117104e96e271805bbb99484984e09286e4149c608b1",
+  "candidateConfiguration": "release",
+  "fieldCases": 524,
+  "readerCases": 363,
+  "bridgeCases": 1048,
+  "bridgeMode": "explicit-observer-byte-to-f870",
+  "differences": [],
+  "exact": true,
+  "result": "compared-not-accepted",
+  "gaps": [
+    "Candidate prefix is the five base player members only; optional flag-2 sections and the world envelope are not implemented.",
+    "Only sparse fields 6, 7 and 8 are implemented; unknown fields return a candidate-only unsupported-field boundary.",
+    "The free-pointer experiment controls constructor intake and does not execute original entity deletion.",
+    "All field aliases, viewpoint selection, full frames and browser pixels remain unverified; P2 is not accepted."
+  ]
+}

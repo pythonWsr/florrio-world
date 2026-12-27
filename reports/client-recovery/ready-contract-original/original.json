@@ -1,0 +1,354 @@
+{
+  "schema": "client.ready-input-contract-observation/1",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "originalSource": "reference/52618cae/client.wasm",
+  "originFunctions": [
+    {
+      "function": 1281,
+      "fileOffset": 998476,
+      "bytes": 6175,
+      "sha256": "2b71a368bf6d8dc3975ea15959fa1508f22a915a443bea89aebe8d2c6707291a"
+    },
+    {
+      "function": 2418,
+      "fileOffset": 2523076,
+      "bytes": 92827,
+      "sha256": "8886b98de37156fa5b143a0e1f514146f2a2877f96c7dd12a8e8e279231b4bd1"
+    },
+    {
+      "function": 2545,
+      "fileOffset": 2829987,
+      "bytes": 14424,
+      "sha256": "092f7df43e76554923b9d33c6ae0955afd3e89515e6e9d981a1e7106791adb28"
+    }
+  ],
+  "transformation": {
+    "kind": "append-function-exports-only",
+    "exports": {
+      "observe_settings": 1281,
+      "observe_profile": 2545,
+      "observe_dispatch": 2418
+    },
+    "instrumentedSha256": "430467e2132b7d73893b6faf32c03fd813ca27ff418ea69fbaddde7244b6cf69",
+    "preservedSections": [
+      {
+        "section": 1,
+        "originalSha256": "bcb48922f0900fed9d2873e1a050b7b3994b086a4769829237b2d934ae7f27f5",
+        "patchedSha256": "bcb48922f0900fed9d2873e1a050b7b3994b086a4769829237b2d934ae7f27f5"
+      },
+      {
+        "section": 2,
+        "originalSha256": "25c24f26240d3bac134eae0f8e66023259bde5f4b1c4abf076b97f334222ff1b",
+        "patchedSha256": "25c24f26240d3bac134eae0f8e66023259bde5f4b1c4abf076b97f334222ff1b"
+      },
+      {
+        "section": 3,
+        "originalSha256": "3aba1b450f57e8fcfbe4f267f0d246358414f7f3c6b66b8fffcdd7c298431348",
+        "patchedSha256": "3aba1b450f57e8fcfbe4f267f0d246358414f7f3c6b66b8fffcdd7c298431348"
+      },
+      {
+        "section": 4,
+        "originalSha256": "7764a2cace262a451032a771d77d780e94bcfe98a60b026f5f5da645ec8b6231",
+        "patchedSha256": "7764a2cace262a451032a771d77d780e94bcfe98a60b026f5f5da645ec8b6231"
+      },
+      {
+        "section": 5,
+        "originalSha256": "e52290d55e871a25025f20e4ce46bcce3f01286591f976704d9bf0f09bccdd63",
+        "patchedSha256": "e52290d55e871a25025f20e4ce46bcce3f01286591f976704d9bf0f09bccdd63"
+      },
+      {
+        "section": 6,
+        "originalSha256": "1cf4b485eba3ca468d44b33ab8b2d3a2be21031c97264cdb11bda205b3dd9677",
+        "patchedSha256": "1cf4b485eba3ca468d44b33ab8b2d3a2be21031c97264cdb11bda205b3dd9677"
+      },
+      {
+        "section": 9,
+        "originalSha256": "60b5c7adc44bb8c466da87836152b617f04c04ca922937648306c93f033ae5b7",
+        "patchedSha256": "60b5c7adc44bb8c466da87836152b617f04c04ca922937648306c93f033ae5b7"
+      },
+      {
+        "section": 10,
+        "originalSha256": "d0af9d36a8e40af4cb72decdc86518d8b65ff97c06a67136e487e31d3e27544d",
+        "patchedSha256": "d0af9d36a8e40af4cb72decdc86518d8b65ff97c06a67136e487e31d3e27544d"
+      },
+      {
+        "section": 11,
+        "originalSha256": "644fa95254a5c00dd616433a2ec2bd17c6fd3298b8eaa391d794a49bf6c0f1e4",
+        "patchedSha256": "644fa95254a5c00dd616433a2ec2bd17c6fd3298b8eaa391d794a49bf6c0f1e4"
+      }
+    ],
+    "codeAndDataUnchanged": true
+  },
+  "driverSha256": "d9c8702a1fa16ff0896779c6c7088050057fdc3350f6643a2140abe3fce85e85",
+  "environment": {
+    "node": "v26.13.1",
+    "v8": "14.6.202.34-node.40",
+    "platform": "darwin",
+    "architecture": "arm64"
+  },
+  "observations": [
+    {
+      "operation": "settings",
+      "inputHex": "",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 0,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      },
+      "settingsSha256": "2db9876f91d5e6e4762c3012c318ca7a63ed3988cd78fa426565613257375e32",
+      "settingsPrefix": "00000000000000000000000000000000"
+    },
+    {
+      "operation": "settings",
+      "inputHex": "00",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 1,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      },
+      "settingsSha256": "2db9876f91d5e6e4762c3012c318ca7a63ed3988cd78fa426565613257375e32",
+      "settingsPrefix": "00000000000000000000000000000000"
+    },
+    {
+      "operation": "settings",
+      "inputHex": "0101",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 2,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      },
+      "settingsSha256": "e355654de11fd12528b4dae2540cac878b024ee7bb3f5fa77bbd6eb21c3ddc12",
+      "settingsPrefix": "01000000000000000000000000000000"
+    },
+    {
+      "operation": "settings",
+      "inputHex": "0100",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 2,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      },
+      "settingsSha256": "2db9876f91d5e6e4762c3012c318ca7a63ed3988cd78fa426565613257375e32",
+      "settingsPrefix": "00000000000000000000000000000000"
+    },
+    {
+      "operation": "profile",
+      "inputHex": "",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 0,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      }
+    },
+    {
+      "operation": "profile",
+      "inputHex": "0c",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 1,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      }
+    },
+    {
+      "operation": "profile",
+      "inputHex": "0c00",
+      "failure": null,
+      "hostCalls": [
+        {
+          "name": "a.Ka",
+          "args": [
+            5655584,
+            11812288,
+            5633
+          ]
+        },
+        {
+          "name": "a.Ka",
+          "args": [
+            5661256,
+            11817960,
+            1098
+          ]
+        }
+      ],
+      "reader": {
+        "cursor": 2,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 1,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      }
+    },
+    {
+      "operation": "profile",
+      "inputHex": "0c4100",
+      "failure": null,
+      "hostCalls": [
+        {
+          "name": "a.Ka",
+          "args": [
+            5655584,
+            11812288,
+            5633
+          ]
+        },
+        {
+          "name": "a.Ka",
+          "args": [
+            5661256,
+            11817960,
+            1098
+          ]
+        }
+      ],
+      "reader": {
+        "cursor": 3,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 1,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      }
+    },
+    {
+      "operation": "profile",
+      "inputHex": "0b00",
+      "failure": null,
+      "hostCalls": [],
+      "reader": {
+        "cursor": 1,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      }
+    },
+    {
+      "operation": "dispatch",
+      "inputHex": "5a00",
+      "failure": null,
+      "hostCalls": [
+        {
+          "name": "a.Ka",
+          "args": [
+            6244116,
+            11823440,
+            968
+          ]
+        }
+      ],
+      "reader": {
+        "cursor": 2,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 1
+      }
+    },
+    {
+      "operation": "dispatch",
+      "inputHex": "5a020101",
+      "failure": null,
+      "hostCalls": [
+        {
+          "name": "a.Ka",
+          "args": [
+            6244116,
+            11823440,
+            968
+          ]
+        }
+      ],
+      "reader": {
+        "cursor": 4,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 1
+      }
+    },
+    {
+      "operation": "dispatch",
+      "inputHex": "48020c00",
+      "failure": {
+        "name": "Error",
+        "message": "Undeclared import a.a"
+      },
+      "hostCalls": [
+        {
+          "name": "a.a",
+          "args": [
+            4632807,
+            303300,
+            11824224
+          ]
+        }
+      ],
+      "reader": {
+        "cursor": 4,
+        "bitCursor": 0
+      },
+      "flags": {
+        "accountData": 0,
+        "profileReady": 0,
+        "settingsInitialized": 0
+      }
+    }
+  ],
+  "result": "observed-not-accepted",
+  "preconditions": [
+    "Each case is a fresh original instance with zeroed native input/context objects.",
+    "Only the original memcpy import a.Ka is implemented; all other imports stop the case.",
+    "Decoded command bytes bypass transport and are sent only to the actual original dispatch function."
+  ],
+  "gaps": [
+    "This is not natural browser initialization or a complete identity/profile/settings parser.",
+    "Transport encoding, receive epoch, original JS storage and full frame readiness remain external."
+  ]
+}

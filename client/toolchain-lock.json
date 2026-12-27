@@ -1,0 +1,19 @@
+{
+  "schema": "florr.client-toolchain/1",
+  "emccVersion": "6.0.10-git",
+  "language": "C++20",
+  "target": "wasm32-unknown-emscripten",
+  "cmakeMinimum": "3.24",
+  "executables": {
+    "em++.py": "cc8a07455816f0091661051e74164718aa62eec98645af7dfae358af0e289921",
+    "llvm/bin/clang": "ab508c160eed4f663df073f3875fac123eacc047a305d04c2aa3c32933ba2492",
+    "llvm/bin/wasm-ld": "d779baa476cf71cfe8c0988dd799db8fe86e6c42d90e4eac5cd223df3c710ff6"
+  },
+  "memoryPages": 4096,
+  "tableSlots": 18302,
+  "floatingPoint": {
+    "fastMath": false,
+    "contraction": false,
+    "reassociation": false
+  }
+}

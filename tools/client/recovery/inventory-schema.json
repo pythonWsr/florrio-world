@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "world.client-recovery-inventory/1",
+  "title": "Original Client Recovery Inventory",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "build", "originalSha256", "jsSha256", "generator", "categories", "counts", "files", "gaps"],
+  "properties": {
+    "schema": { "const": "world.client-recovery-inventory/1" },
+    "build": { "type": "string", "pattern": "^[a-f0-9]{40}$" },
+    "originalSha256": { "$ref": "#/$defs/sha256" },
+    "jsSha256": { "$ref": "#/$defs/sha256" },
+    "generator": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256"],
+        "properties": { "path": { "type": "string" }, "sha256": { "$ref": "#/$defs/sha256" } }
+      }
+    },
+    "categories": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["functions", "control", "dispatch", "storage", "host", "wire", "visual", "interaction", "assets"],
+      "properties": {
+        "functions": { "$ref": "#/$defs/category" },
+        "control": { "$ref": "#/$defs/category" },
+        "dispatch": { "$ref": "#/$defs/category" },
+        "storage": { "$ref": "#/$defs/category" },
+        "host": { "$ref": "#/$defs/category" },
+        "wire": { "$ref": "#/$defs/category" },
+        "visual": { "$ref": "#/$defs/category" },
+        "interaction": { "$ref": "#/$defs/category" },
+        "assets": { "$ref": "#/$defs/category" }
+      }
+    },
+    "counts": {
+      "type": "object",
+      "additionalProperties": { "type": "integer", "minimum": 0 }
+    },
+    "files": {
+      "type": "object",
+      "minProperties": 1,
+      "additionalProperties": { "$ref": "#/$defs/file" }
+    },
+    "gaps": { "type": "array", "items": { "type": "string" } }
+  },
+  "$defs": {
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "file": {
+      "type": "object",
+      "required": ["bytes", "sha256"],
+      "properties": {
+        "count": { "type": "integer", "minimum": 1 },
+        "bytes": { "type": "integer", "minimum": 1 },
+        "sha256": { "$ref": "#/$defs/sha256" }
+      },
+      "additionalProperties": false
+    },
+    "category": {
+      "type": "object",
+      "required": ["file", "count", "structuralComplete", "discoveryComplete", "semanticStatus", "accepted"],
+      "properties": {
+        "file": { "type": "string", "pattern": "^[a-z]+\\.ndjson$" },
+        "count": { "type": "integer", "minimum": 1 },
+        "structuralComplete": { "type": "boolean" },
+        "discoveryComplete": { "type": "boolean" },
+        "semanticStatus": { "const": "listed" },
+        "accepted": { "const": 0 }
+      },
+      "additionalProperties": false
+    }
+  }
+}

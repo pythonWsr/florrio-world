@@ -1,0 +1,364 @@
+{
+  "schema": "florr.client-recovery-run-observation/1",
+  "date": "2026-12-27",
+  "timezone": "UTC+08:00",
+  "status": "paused-partial-not-accepted",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "sourceCommit": "54ac32603d0a7eb01a3a21215cd31c38fdb350f8",
+  "earlierEvidenceBaseCommit": "bc89f70e3204bbded2b8800c9600bc9cdce153c3",
+  "sourceState": "Snapshot based on the recorded source commit; exact source/tool hashes are in individual manifests. Client recovery is paused at the user's request and the snapshot is archived on a separate local branch.",
+  "archiveBranch": "client-recovery-paused-20261227",
+  "frozenCandidateBatch": "geometry-review-20261227",
+  "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "jsSha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+  "environment": {
+    "node": "v26.13.1",
+    "v8": "14.6.202.34-node.40",
+    "osRelease": "25.6.0",
+    "platform": "darwin",
+    "architecture": "arm64",
+    "wabt": "1.0.42",
+    "emscripten": "6.0.10-git",
+    "browser": "159.0.8154.113"
+  },
+  "checks": [
+    {
+      "command": "env CLIENT_DIAGNOSTIC_DIRECTORY=build/client/geometry-review-diagnostic-20261227 CLIENT_RELEASE_DIRECTORY=build/client/geometry-review-release-20261227 CLIENT_SETTINGS_ORIGINAL_SAMPLE=build/client/browser-derived-settings-native-drained node --test --test-concurrency=1 tests/client/*.test.mjs",
+      "scope": "Final paused snapshot, including candidate-audit coverage integration and original lifecycle-boundary tests.",
+      "passed": 138,
+      "failed": 0,
+      "skipped": 0,
+      "durationMilliseconds": 208213.123292
+    },
+    {
+      "command": "env CLIENT_DIAGNOSTIC_DIRECTORY=build/client/geometry-review-diagnostic-20261227 CLIENT_RELEASE_DIRECTORY=build/client/geometry-review-release-20261227 CLIENT_SETTINGS_ORIGINAL_SAMPLE=build/client/browser-derived-settings-native-drained node --test --test-concurrency=1 tests/client/*.test.mjs",
+      "scope": "Complete frozen geometry-review recovery suite before the final candidate-coverage integration and new lifecycle-boundary tests.",
+      "passed": 131,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "Same frozen suite with CLIENT_SETTINGS_ORIGINAL_SAMPLE=build/client/browser-settings-native-drained-chain-2",
+      "passed": 130,
+      "failed": 1,
+      "skipped": 0,
+      "failure": "ENOENT observation.json: this directory contains a decoded Settings-chain report, not a browser sample.",
+      "resolution": "The retained natural sample is build/client/browser-derived-settings-native-drained; all five focused preflight tests and the complete 131-test rerun passed."
+    },
+    {
+      "command": "npm run test:unit",
+      "passed": 130,
+      "failed": 0,
+      "skipped": 0,
+      "scope": "Existing project path, not a complete reconstructed client."
+    },
+    {
+      "command": "npm run verify:reference",
+      "verifiedFiles": 289,
+      "exitCode": 0
+    },
+    {
+      "command": "git diff --check",
+      "exitCode": 0
+    },
+    {
+      "command": "git diff --cached --check",
+      "scope": "All 149 client snapshot files, including previously untracked sources, tests, documents and retained reports.",
+      "exitCode": 0
+    },
+    {
+      "command": "node --test --test-concurrency=1 tests/client/candidate-audit.test.mjs tests/client/inventory.test.mjs",
+      "scope": "Frozen diagnostic/release builds supplied through environment variables.",
+      "passed": 15,
+      "failed": 0,
+      "skipped": 0
+    },
+    {
+      "command": "node --test tests/client/web-lifecycle-boundaries.test.mjs",
+      "passed": 6,
+      "failed": 0,
+      "skipped": 0
+    }
+  ],
+  "historicalValidationLimitations": [
+    "An earlier concurrent unit/recovery/browser run had timing failures; the subsequent serial 130-test project unit run and 110-test recovery run passed. Resource contention was not treated as an equivalence result.",
+    "The later 131-test frozen recovery run passed serially. Additional final checks are recorded separately rather than retroactively changing that run's test count.",
+    "All pixel comparisons below are isolated command replays through the unchanged original JS interpreter, not natural candidate browser startup."
+  ],
+  "inventory": {
+    "primary": "reports/local/client/inventory-static-20261226-final",
+    "repeat": "reports/local/client/inventory-static-20261226-repeat",
+    "identicalArtifacts": 17,
+    "observation": "docs/client/recovery/inventory-observation.json",
+    "hostObservation": "reports/local/client/host-inventory-first-20261227",
+    "hostInventory": {
+      "functions": 1120,
+      "selectors": 140,
+      "eventSites": 86,
+      "viewConstructions": 33,
+      "memoryAccesses": 423,
+      "wasmReferences": 50,
+      "semanticAcceptance": false,
+      "dynamicAliasComplete": false
+    },
+    "partialCardsCoverage": "reports/local/client/coverage-subsystem-cards-20261227",
+    "releaseRefusal": "reports/local/client/coverage-subsystem-release-refusal-20261227",
+    "releaseExitCode": 1,
+    "semanticDenominatorsComplete": false,
+    "releaseReady": false,
+    "acceptedObligations": 0
+  },
+  "indirectSelectors": {
+    "observation": "docs/client/recovery/indirect-selectors-observation.json",
+    "roots": "docs/client/recovery/indirect-selector-roots.json",
+    "rootsSha256": "fe8943163665db44764ba8da2ae186a3b5869e4dc73838bc770d9426aa539b52",
+    "report": "reports/local/client/indirect-selectors-reviewed-20261227",
+    "repeat": "reports/local/client/indirect-selectors-reviewed-repeat-20261227",
+    "sites": 8269,
+    "finiteStructuralSelectorRanges": 4,
+    "unresolvedSelectors": 8265,
+    "completeSelectorAlternatives": 11,
+    "completeSelectorDistinctTargets": 10,
+    "sitesSha256": "9f3cc2ed35d72cfb2326c2441675f35793383167f9ce1008484b387a068c7c04",
+    "repeatByteIdentical": true,
+    "feasibleTargetsComplete": false,
+    "semanticAcceptance": false
+  },
+  "candidateAudit": {
+    "scope": "Actual Wasm/control/object structural denominator; compiler names are search candidates, not source or semantic provenance.",
+    "diagnostic": {
+      "path": "reports/local/client/candidate-audit-geometry-review-diagnostic-20261227/report.json",
+      "sha256": "aa157a95e69aa65df3f340282e8e3d15dcd10c0c34286c7264815ba2a270b378",
+      "functions": 377,
+      "internalFunctions": 376,
+      "instructions": 33856,
+      "blocks": 6457,
+      "branches": 7467,
+      "selects": 54,
+      "indirectCalls": 1,
+      "translationUnits": 14
+    },
+    "release": {
+      "path": "reports/local/client/candidate-audit-geometry-review-release-20261227/report.json",
+      "sha256": "addc250b2812c7f6e642ff9669e7d9c2774aa32b0391033b8689a7afc1c9bec5",
+      "functions": 94,
+      "internalFunctions": 94,
+      "instructions": 23951,
+      "blocks": 5654,
+      "branches": 7153,
+      "selects": 191,
+      "indirectCalls": 0,
+      "translationUnits": 14
+    },
+    "repeatArtifactsByteIdentical": 8,
+    "coverageIntegration": "Optional candidate/build audit pair rederives all four artifacts before inclusion; omitted audits, empty manual symbols and structural-only matches cannot grant release.",
+    "compilerSourceMappingComplete": false,
+    "originalSemanticMappingComplete": false,
+    "acceptedFunctions": 0
+  },
+  "experience": {
+    "scope": "Isolated state subsystem",
+    "baseline": {
+      "path": "build/client/harness-baseline-strict-v2/manifest.json",
+      "sha256": "5f9cb8a16fd2b3be36f285d157f2b1b26c2269241f2e9fa9734cc968d7b5362f",
+      "repetitions": 3,
+      "eventsPerRun": 822,
+      "stable": true,
+      "fixtureSha256": "3e7da88714f70250c0e8eaef90d6413d35bd2bce2a995b2e139bd4c831df60ac",
+      "driverSha256": "af301b63aaeb8b842af7a68288f14b0a512aebb30ea9b0472f31191e3a8fd0de",
+      "environmentSha256": "2e569d1eb78cae4d1ba59e3b259dda6218a23f937f99130cf47a9d409aa47e6e",
+      "comparisonsVersion": "exact-typed-events/2"
+    },
+    "candidates": [
+      {
+        "configuration": "diagnostic",
+        "directory": "build/client/geometry-review-diagnostic-20261227",
+        "wasmSha256": "3b2a0cb2c100cedd7e744dd3c1828eb35a5337776dffed7614e02d30d1bfce3b",
+        "manifestSha256": "0a090e77655a962b2ad9425a90db5b4588ca9954f9f5e25cda2341c11e2b9f12",
+        "comparison": "reports/local/client/experience-geometry-review-diagnostic-20261227/comparison.json",
+        "comparisonSha256": "f589c97333721f8184094d0881a967658d357f3e7fe08a1a1c5adc831287a9c8",
+        "compared": 822,
+        "differences": 0
+      },
+      {
+        "configuration": "release",
+        "directory": "build/client/geometry-review-release-20261227",
+        "wasmSha256": "459221be20dfe25bf461b172d050560e02c92bd6fe6768c7c13964892b2405cf",
+        "manifestSha256": "2f79ae18e052f6f7f2db357098ab916c2d594356399ef2e7586fb8b3c6103af0",
+        "comparison": "reports/local/client/experience-geometry-review-release-20261227/comparison.json",
+        "comparisonSha256": "d1381a881a1c75804336372328a49648d65b25274ab7453f296c040238da91d1",
+        "compared": 822,
+        "differences": 0
+      }
+    ],
+    "arbitraryPriorStateCasesPerConfiguration": 512,
+    "standaloneBuildWithoutOriginalServerOrPlans": true,
+    "differentOutputDirectoryWasmBytesEqual": true
+  },
+  "harnessControls": {
+    "report": "build/client/harness-mutations-strict-v2/report.json",
+    "sha256": "c9a5e4c17856af4cbbd431ef1cd5d0061e91931191bf801f6c744d122f765366",
+    "syntheticSingleMutations": 19,
+    "invalidIdentityOrIncompleteInputRejections": 10,
+    "passed": true,
+    "fullOriginalBrowserFaultCoverage": false
+  },
+  "world": {
+    "driverSha256": "104a4279c0b9816d6d641be689222de8e131759f93e75276262cc8603ce08066",
+    "player": {
+      "path": "reports/local/client/player-sparse-byte-20261227/observations.json",
+      "sha256": "84109c94c83d22906e1b1ca0fed2a9d8fc51e5b8b25bb4113358294bc61e0fea",
+      "observations": 258,
+      "byteDomainValues": 256,
+      "candidateDecoder": "Bounded independent full/sparse byte reader and explicit decoder-to-renderer bridge.",
+      "frameComparisonsPerConfiguration": 1901,
+      "renderComparisonsPerConfiguration": 3182,
+      "decoderCasesPerConfiguration": { "fields": 524, "readers": 363, "explicitBridges": 1048 },
+      "diagnosticReports": [
+        "reports/local/client/player-frame-geometry-review-diagnostic-20261227/comparison.json",
+        "reports/local/client/player-render-geometry-review-diagnostic-20261227/comparison.json",
+        "reports/local/client/player-decode-geometry-review-diagnostic-20261227/comparison.json"
+      ],
+      "releaseReports": [
+        "reports/local/client/player-frame-geometry-review-release-20261227/comparison.json",
+        "reports/local/client/player-render-geometry-review-release-20261227/comparison.json",
+        "reports/local/client/player-decode-geometry-review-release-20261227/comparison.json"
+      ],
+      "differences": 0,
+      "consumerEvidence": "docs/client/recovery/player-byte-consumers.md",
+      "result": "observed-not-accepted"
+    },
+    "web": {
+      "path": "reports/local/client/web-render-original-post-review-20261227/observations.json",
+      "originalIndependentRepetitions": 3,
+      "scenarios": 36,
+      "frames": 4320,
+      "candidateProgressDifferencesPerConfiguration": 0,
+      "candidateCommandsCompared": true,
+      "pixelsCompared": true,
+      "commandComparison": {
+        "diagnostic": "reports/local/client/web-render-pixels-geometry-review-diagnostic-20261227/comparison.json",
+        "diagnosticSha256": "c47ef6b28e6b9d98ced17a43981d52c69a7aecc6aae1624695541b7acae63f51",
+        "release": "reports/local/client/web-render-pixels-geometry-review-release-20261227/comparison.json",
+        "releaseSha256": "809107fa2dfee3c940d8c8dd1623117b9442b4da430e22db3a18f854af3c3ffe",
+        "frames": 4320,
+        "mismatches": 0,
+        "surfaceComparisons": 17080
+      },
+      "stateComparison": {
+        "diagnostic": "reports/local/client/web-state-pixels-geometry-review-diagnostic-20261227/comparison.json",
+        "diagnosticSha256": "fae8917bbca84f2a6bf4c05e9210cd751027b328b0edddd1861f587a980f5447",
+        "release": "reports/local/client/web-state-pixels-geometry-review-release-20261227/comparison.json",
+        "releaseSha256": "7058d813b8dc3347c8a9876f1d9b0cc2833b49432e6b828778be3980c1e0d2a7",
+        "scenarios": 59,
+        "framesPerConfiguration": 1235,
+        "surfaceComparisonsPerConfiguration": 9287,
+        "mismatches": 0
+      },
+      "lifecycle": {
+        "original": "reports/client-recovery/web-lifecycle-20261227/observations.json",
+        "scenarios": 8,
+        "steps": 128,
+        "boundaryOriginal": "reports/local/client/web-lifecycle-boundaries-original-final-20261227/observations.json",
+        "boundarySha256": "5156cb67ac5f91aac321491198431335027c4b5c6daacb3725b729b96b49683a",
+        "boundarySummarySha256": "f2f671fb81ce00f6e3d11391fe18895aa356c84aab28ce72c977fd824e1268a8",
+        "boundaryScenarios": 7,
+        "boundaryActionsPerRun": 617,
+        "repetitions": 3,
+        "stable": true,
+        "unsupportedDuplicateFullRecordScenarios": 2,
+        "candidateCompared": false
+      },
+      "result": "bounded-subsystem-compared-not-accepted"
+    }
+  },
+  "nativePath": {
+    "scope": "Externally prepared round-cap/join line/quadratic paths at scale 1; no universal path-domain or natural renderer equivalence.",
+    "originalIndependentRepetitions": 3,
+    "reports": [
+      { "path": "reports/local/client/native-path-geometry-review-20261227/summary.json", "sha256": "0b5618374b45b7a469de73966676b896afda6d7ffd3c19687a7db4e2cf19d1cd", "paths": 32, "comparisons": 128 },
+      { "path": "reports/local/client/native-path-boundaries-geometry-review-20261227/summary.json", "sha256": "2ffffefee75e068d318b71ab51f1b1b1bfd1b3dc6cf3a1e05134b289da98b1db", "paths": 43, "comparisons": 172 },
+      { "path": "reports/local/client/native-path-quadratic-reduction-geometry-review-20261227/summary.json", "sha256": "dad06778adc7f81788f6318bb490ba89d94e571a9604c93969af61543acbfc6b", "paths": 25, "comparisons": 100 },
+      { "path": "reports/local/client/native-path-former-gap-geometry-review-20261227/summary.json", "sha256": "a4ce43f01db43c69bd6ce505344db2b88db9ff33ff4c2fd522ee6ed5071dda63", "paths": 1, "comparisons": 4 }
+    ],
+    "mismatches": 0,
+    "classifierOriginal": {
+      "path": "reports/local/client/native-quadratic-classifier-geometry-review-20261227/summary.json",
+      "sha256": "4b27147a216a6c671910d36b84f7cb3b100a7162548b19ab1619d2babd7f2b84",
+      "finiteTriples": 16384,
+      "gateMismatches": 0,
+      "candidateInvoked": false
+    },
+    "semanticAcceptance": false
+  },
+  "browser": {
+    "path": "build/client/browser-original-strict-probe/report.json",
+    "sha256": "1ecf0e670ef844f06a82e98e4645a0617333bbdb232480d21cdd18020eb8636f",
+    "role": "original",
+    "frames": 120,
+    "canvasCommandBuffers": 244,
+    "rgbaSha256": "def810dc7bef9d359a6344957f5c253efbd5648e9d456ec28b4f200957bb9410",
+    "undeclaredRequestsBlocked": 5,
+    "status": "blocked",
+    "exitCode": 1,
+    "settingsInputCompared": false
+  },
+  "settingsOriginalEvidence": {
+    "path": "build/client/browser-derived-settings-native-drained/report.json",
+    "sha256": "3ff87e41eb3b2f96d3b73769ea1ecfb68bdcfbaab8f4a323f3082d2e1e0b1f60",
+    "status": "observed",
+    "scenario": "settings-adjacent-reopen",
+    "frames": 230,
+    "accountData": true,
+    "profileReady": true,
+    "settingsInitialized": true,
+    "trustedActions": 36,
+    "changes": 6,
+    "captures": 11,
+    "blankAdjacentClickAddsRequest": false,
+    "syntheticParserDomain": true,
+    "candidateCompared": false
+  },
+  "settingsCandidate": {
+    "boundedEvidence": "build/client/settings-geometry-review-evidence-20261227/manifest.json",
+    "boundedEvidenceSha256": "9cf823325623f1946f40aa71887edfaa2683f1cee48c053fd5969d68970480b3",
+    "originalIndependentRepetitions": 3,
+    "rectangles": 5,
+    "hitProbesPerConfiguration": 405,
+    "negativeCasesPerConfiguration": 22,
+    "negativeProbesPerConfiguration": 132,
+    "alphaCasesPerConfiguration": 544,
+    "naturalEntry": {
+      "diagnostic": "build/client/settings-natural-entry-geometry-review-20261227/diagnostic/report.json",
+      "diagnosticSha256": "fd673ae8c7bf885470530885bc21ee461950c3ec05e89ede4bfdc50eab4b201b",
+      "release": "build/client/settings-natural-entry-geometry-review-20261227/release/report.json",
+      "releaseSha256": "1c44a5a211fc6b9dba9248b308e7bc56d7b7f6c5b33403b2be9138461308bb97",
+      "hostReferences": 50,
+      "uniqueHostExports": 49,
+      "missingCandidateExports": 44,
+      "missingStartup": ["ug", "Bg"],
+      "status": "blocked",
+      "candidateInvoked": false,
+      "comparisonPerformed": false
+    },
+    "naturalCandidateEntry": false,
+    "semanticAcceptance": false
+  },
+  "remaining": [
+    "Complete original host/JS audit, pointer/ownership value flow, 8265 unresolved selectors and feasible indirect-target sets.",
+    "Complete semantic denominators, all consumers and independent behavior acceptance.",
+    "Natural O/O browser scheduling, commands, layers, pixels and complete input paths.",
+    "Complete foundational C++ families and full-client startup ABI.",
+    "Player decoder/consumer/lifecycle equivalence, independent candidate Web lifecycle and candidate Settings natural O/R comparison.",
+    "No whole-client or performance acceptance has been performed."
+  ],
+  "deferredAtPause": [
+    "No new candidate runtime batch was started; geometry-review sources/builds remain frozen.",
+    "The same-scenario Settings application-exact O/O proposal is read-only and unimplemented: fixed exclusive host/socket endpoints, exact trusted actions and message validation, retained raw WebSocket handshake telemetry with an explicitly separate native nonce boundary.",
+    "Native audio completion is a source-proven scheduling question, not an observed same-driver drift or an implemented scheduling fix.",
+    "No production client replacement, task acceptance or reviewer signature is implied by this snapshot."
+  ],
+  "defaultClientReplaced": false,
+  "acceptedTasks": [],
+  "reviewerSignatures": []
+}

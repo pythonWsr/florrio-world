@@ -1,0 +1,129 @@
+{
+  "schema": "world.client-inventory-observation/1",
+  "build": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
+  "originalSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "jsSha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+  "date": "2026-12-27",
+  "timezone": "UTC+08:00",
+  "status": "structural-inventory-observed-not-accepted",
+  "commands": [
+    "npm run verify:reference",
+    "shasum -a 256 reference/52618cae/client.wasm reference/52618cae/client.js",
+    "node --test tests/client/inventory.test.mjs",
+    "node --test tests/client/inventory.test.mjs tests/client/host-inventory.test.mjs tests/client/integration-evidence.test.mjs",
+    "node tools/client/recovery/inventory.mjs --build 52618cae --out reports/local/client/inventory-post-review-20261227",
+    "node tools/client/recovery/inventory.mjs --build 52618cae --out reports/local/client/inventory-post-review-repeat-20261227",
+    "node tools/client/recovery/coverage.mjs --build 52618cae --scope all --stage inventory --inventory reports/local/client/inventory-post-review-20261227 --out reports/local/client/coverage-post-review-20261227",
+    "node tools/client/recovery/coverage.mjs --build 52618cae --scope all --stage release --inventory reports/local/client/inventory-post-review-20261227 --out reports/local/client/coverage-release-refusal-post-review-20261227",
+    "node tools/client/recovery/host-inventory.mjs --build 52618cae --out reports/local/client/host-inventory-post-review-20261227",
+    "node tools/client/recovery/host-inventory.mjs --build 52618cae --verify reports/local/client/host-inventory-post-review-20261227"
+  ],
+  "tests": {
+    "passed": 9,
+    "combinedInventoryHostIntegrationPassed": 14,
+    "failed": 0,
+    "skipped": 0,
+    "negativeControls": [
+      "invalid magic, truncated module and overflowing LEB",
+      "duplicate keys and nonexistent original obligations",
+      "invalid state transitions and false applicability",
+      "missing source, dependency, edge and test references",
+      "source, original, report, execution and transitive dependency drift",
+      "original-only comparison, empty counts and wrong obligation",
+      "noninteger, negative and mismatched comparison counts; malformed or original candidate hashes",
+      "promoted state with a previousStatus but no complete transition history",
+      "nonboolean witness and signed review/proof attestations",
+      "unbound signed contract, original key or unreachable proof",
+      "canonical path aliases, symlink escape and symlink to original archive",
+      "candidate implementation and reverse symbol declarations containing exact original bytes",
+      "removed and duplicated inventory rows with forged counts and hashes",
+      "missing inventory artifacts and forged discovery completion",
+      "unknown, repeated and missing CLI arguments"
+    ]
+  },
+  "reproduction": {
+    "repeatArtifactsEqual": 18,
+    "repeatArtifactsDifferent": 0,
+    "repeatIncludesIdentity": true,
+    "generator": [
+      {
+        "path": "tools/client/recovery/inventory.mjs",
+        "sha256": "1fa989a5dfa6c65bfd0c435e1a8eebd45ff13b6af8e4137eff85b4e22142d6a6"
+      },
+      {
+        "path": "tools/client/recovery/wasm-inventory.mjs",
+        "sha256": "b685ef4718f471f4f8e36a7f1370f488d93681a6708ff33bc7364137c9717aaf"
+      },
+      {
+        "path": "tools/client/recovery/integration-evidence.mjs",
+        "sha256": "22862a0ecbbf43089303636933a9f98e8f6eebfb3e15f4d53c7601937a8c9dfc"
+      }
+    ],
+    "independentChecks": [
+      "WebAssembly.Module import/export enumeration",
+      "WABT section count and absolute byte range comparison",
+      "tracked archive manifest hashes for all 289 entries",
+      "test-enforced original denominator reads only selected reference archive",
+      "host AST artifact independently regenerated from original bytes",
+      "startup integration audit rederived and bound to the existing original JS key"
+    ]
+  },
+  "counts": {
+    "types": 182,
+    "importedFunctions": 362,
+    "internalFunctions": 7572,
+    "exports": 49,
+    "dataSegments": 5669,
+    "indirectCalls": 8269,
+    "tableSlots": 18302,
+    "initializedTableEntries": 18301,
+    "distinctTableFunctions": 5834,
+    "wasmTableMutationInstructions": 0,
+    "instructions": 2373772,
+    "controlFrames": 83595,
+    "basicBlocks": 401633,
+    "controlEdges": 491539,
+    "selections": 13790,
+    "memoryAccesses": 398568,
+    "globalAccesses": 14136,
+    "localAccesses": 866287
+  },
+  "coverage": {
+    "accepted": 0,
+    "semanticDenominatorsComplete": false,
+    "releaseReady": false,
+    "releaseExitCode": 1,
+    "functionObligations": 7934,
+    "controlStructuralObligations": 990557,
+    "dispatchStructuralObligations": 26571,
+    "storageStructuralObligations": 404239,
+    "hostStructuralObligations": 413,
+    "archivedAssetRowsWithDiscoveryGap": 290,
+    "wireVisualInteraction": "one discovery-gap sentinel each, not semantic denominators"
+  },
+  "integrationEvidence": {
+    "path": "startup-audit.json",
+    "bytes": 1297802,
+    "sha256": "90eb381d821bbce70d95dabb5eb032676239319b12dff848b4794a47eb0aa05a",
+    "schema": "florr.project-startup-audit/1",
+    "scope": "project-integration-audit-not-original-equivalence"
+  },
+  "hostAst": {
+    "astNodes": 49676,
+    "functions": 1120,
+    "selectors": 140,
+    "eventSites": 87,
+    "heapBindings": 8,
+    "memoryAccesses": 423,
+    "hostSha256": "f981bb4bb5eef45ed4b2834c68b4e4ea55b90a0dfac17353e9af5c938f7fba45",
+    "semanticAcceptance": false
+  },
+  "limitations": [
+    "No independent acceptance or semantic behavior sign-off is asserted.",
+    "Cross-block stack/local value flow is complete structurally in a separate report; pointer provenance, alias and object lifetime recovery remain incomplete.",
+    "Indirect signature upper bounds are not proven feasible call target sets.",
+    "Host, wire, visual, interaction and asset semantic discovery remain incomplete.",
+    "Complete client-versus-project protocol difference reporting has not been implemented.",
+    "Human review attestations and candidate symbol completeness require independent review; schema validation cannot prove semantic truth."
+  ]
+}
