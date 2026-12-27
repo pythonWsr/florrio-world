@@ -42,7 +42,8 @@ void WorldInstance::rebuild_pyramid_lights() const {
       radius = flower_light;
     } else if (value.kind == EntityKind::mob && value.owner.valid()) {
       radius = summon_light;
-    } else if (value.kind == EntityKind::drop) {
+    } else if (value.kind == EntityKind::drop && !value.map_pickup) {
+      // Native f2421/f2371 skips the drop light circle for Map pickups (drop+36 == 1).
       radius = drop_light;
     }
     if (radius > 0) {
@@ -115,6 +116,64 @@ void WorldInstance::begin_pyramid_shift() {
   record(event::PyramidChanging{}, {}, {}, spawn_point());
 }
 
+bool WorldInstance::try_spawn_pyramid_map() {
+  if (drops_.size() >= maximum_drops || store_.size() >= maximum_entities ||
+      map_->spawn_areas().empty()) {
+    return false;
+  }
+  std::vector<core::Vec2> existing_maps;
+  for (const auto& drop : drops_) {
+    const auto* value = profile(drop.entity);
+    const auto* body = value && value->map_pickup ? store_.find(drop.entity) : nullptr;
+    if (body && body->alive) {
+      existing_maps.push_back(body->position);
+    }
+  }
+  const auto crowded = [&](core::Vec2 candidate) {
+    constexpr double min_spacing_sq = 512.0 * 512.0;
+    return std::ranges::any_of(existing_maps, [&](core::Vec2 other) {
+      return (candidate - other).squared_length() < min_spacing_sq;
+    });
+  };
+  // Collect walkable room rectangles from non-boss spawn areas so Map pickups
+  // reliably land inside navigable maze rooms instead of wasting attempts on walls.
+  std::vector<const core::Aabb*> rooms;
+  for (const auto& area : map_->spawn_areas()) {
+    if (area.force_rarity) continue;
+    for (const auto& rect : area.spawn_rectangles) {
+      rooms.push_back(&rect);
+    }
+  }
+  if (!rooms.empty()) {
+    for (unsigned attempt = 0; attempt < limits::pyramid_spawn_attempts; ++attempt) {
+      const auto& rect = *rooms[rng_.below(core::RngStream::ecology, rooms.size())];
+      const core::Vec2 position{
+          std::lerp(rect.min_x, rect.max_x, rng_.unit(core::RngStream::ecology)),
+          std::lerp(rect.min_y, rect.max_y, rng_.unit(core::RngStream::ecology))};
+      if (map_->blocked(position, 35)) {
+        continue;
+      }
+      if (attempt < limits::pyramid_spawn_attempts / 2 && crowded(position)) {
+        continue;
+      }
+      (void)spawn_map_pickup(position);
+      return true;
+    }
+  }
+  const auto& bounds = map_->bounds();
+  for (unsigned attempt = 0; attempt < limits::pyramid_spawn_attempts * 4; ++attempt) {
+    const core::Vec2 position{
+        std::lerp(bounds.min_x, bounds.max_x, rng_.unit(core::RngStream::ecology)),
+        std::lerp(bounds.min_y, bounds.max_y, rng_.unit(core::RngStream::ecology))};
+    if (map_->blocked(position, 35)) {
+      continue;
+    }
+    (void)spawn_map_pickup(position);
+    return true;
+  }
+  return false;
+}
+
 void WorldInstance::update_pyramid() {
   if (map_->map_id() != "pyramid" && map_->map_id() != "br/pyramid") {
     return;
@@ -124,30 +183,35 @@ void WorldInstance::update_pyramid() {
   } else if (!pyramid_changing() && elapsed_ + 1e-9 >= pyramid_next_shift_) {
     begin_pyramid_shift();
   }
-  if (pyramid_changing() || fixture_spawned_ || elapsed_ < pyramid_next_map_) {
+  if (pyramid_changing() || fixture_spawned_) {
     return;
   }
-  pyramid_next_map_ =
-      elapsed_ + rng_.unit(core::RngStream::ecology) * limits::pyramid_map_spawn_interval;
+  if (!pyramid_maps_seeded_ && !map_->spawn_areas().empty()) {
+    pyramid_maps_seeded_ = true;
+    for (std::size_t i = 0; i < limits::pyramid_initial_maps; ++i) {
+      if (!try_spawn_pyramid_map()) break;
+    }
+    pyramid_next_map_ =
+        elapsed_ + rng_.unit(core::RngStream::ecology) * limits::pyramid_map_spawn_interval;
+    return;
+  }
+  if (elapsed_ < pyramid_next_map_) {
+    return;
+  }
   const auto count = std::ranges::count_if(drops_, [this](const auto& drop) {
     const auto* value = profile(drop.entity);
     return value && value->map_pickup;
   });
-  if (count >= static_cast<std::ptrdiff_t>(limits::pyramid_map_limit) ||
-      drops_.size() >= maximum_drops ||
-      store_.size() >= maximum_entities || map_->spawn_areas().empty()) {
+  if (count >= static_cast<std::ptrdiff_t>(limits::pyramid_map_limit)) {
+    pyramid_next_map_ =
+        elapsed_ + rng_.unit(core::RngStream::ecology) * limits::pyramid_map_spawn_interval;
     return;
   }
-  const auto& bounds = map_->bounds();
-  for (unsigned attempt = 0; attempt < limits::pyramid_spawn_attempts; ++attempt) {
-    const core::Vec2 position{
-        std::lerp(bounds.min_x, bounds.max_x, rng_.unit(core::RngStream::ecology)),
-        std::lerp(bounds.min_y, bounds.max_y, rng_.unit(core::RngStream::ecology))};
-    if (map_->blocked(position, 35)) {
-      continue;
-    }
-    (void)spawn_map_pickup(position);
-    return;
+  if (try_spawn_pyramid_map()) {
+    pyramid_next_map_ =
+        elapsed_ + rng_.unit(core::RngStream::ecology) * limits::pyramid_map_spawn_interval;
+  } else {
+    pyramid_next_map_ = elapsed_ + limits::pyramid_map_retry_seconds;
   }
 }
 
@@ -289,6 +353,7 @@ void WorldInstance::reset_pyramid() {
   ++map_revision_;
   pyramid_reset_at_ = 0;
   pyramid_next_shift_ = elapsed_ + limits::pyramid_shift_interval;
+  pyramid_maps_seeded_ = false;
   pyramid_next_map_ = elapsed_ + limits::pyramid_map_spawn_interval;
   record(event::PyramidReset{seed}, {}, {}, spawn_point());
 }
