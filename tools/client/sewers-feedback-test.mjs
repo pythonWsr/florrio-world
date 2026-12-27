@@ -28,7 +28,7 @@ const until = async (read, predicate, description) => {
 
 try {
   host = await startWorldHost({ nativeBinary: process.env.WORLD_TEST_NATIVE_BINARY ||
-    path.resolve('build/world/native/world_host_dev'), database });
+    path.resolve('build/world/native/world_host_dev'), database, tickMs: 50 });
   browser = await launchBrowser();
   observed = await observedPage(browser, host.url);
   const { page } = observed;
@@ -41,6 +41,18 @@ try {
     return result;
   };
   const native = async () => (await (await fetch(host.url + 'world/test/state')).json());
+  const step = async steps => {
+    // Let the original client acknowledge each bounded publication batch.
+    for (let remaining = steps; remaining > 0; remaining -= 20) {
+      const state = await post(`clock?mode=step&steps=${Math.min(remaining, 20)}`);
+      const session = state.connections.find(connection => connection.session?.playing)?.session;
+      assert.ok(session, 'Manual clock retains the playing session');
+      await until(native, value => value.connections.some(connection =>
+        connection.session?.group === session.group &&
+        connection.session.confirmedTick >= session.lastProjectionTick),
+      'original client acknowledged manual clock batch');
+    }
+  };
   const login = async () => {
     await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Play as guest')),
       Boolean, 'guest button');
@@ -116,7 +128,7 @@ try {
   assert.ok(samples.slice(1).some(sample => sample.scene.lightningEffects.length),
     'native lightning effects were created');
   assert.ok(blueObserved, 'original numeric renderer uses lightning blue RGB(54,255,231)');
-  await post('clock?mode=step&steps=100');
+  await step(100);
   const restored = await until(scene, value => value.recharge.some(slot => slot.slot === 0 &&
     slot.health === 255 && slot.progress === 65535), 'Battery recharge completion');
   samples.push({ stage: 'restored', scene: restored });
@@ -130,7 +142,9 @@ try {
   if (observed) {
     await observed.page.screenshot({ path: path.join(output, 'failure.png') }).catch(() => {});
     await writeFile(path.join(output, 'failure.json'), JSON.stringify({
-      error: String(error), nativeLog: host?.nativeLog, samples, scene: await readCombatScene(observed.page),
+      error: String(error), nativeLog: host?.nativeLog, samples,
+      native: await (await fetch(host.url + 'world/test/state')).json().catch(() => null),
+      scene: await readCombatScene(observed.page),
       texts: await observed.page.evaluate(() => window.__sewersTexts ?? []),
     }, null, 2));
   }

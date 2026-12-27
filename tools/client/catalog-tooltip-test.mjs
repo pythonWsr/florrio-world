@@ -56,7 +56,6 @@ try {
     try {
       observed = await observedPage(browser, host.url);
       const { page, errors, external } = observed;
-      await page.locator('#server-guide-close').click();
       const actual = await page.evaluate(() => {
         const read = (fn) => {
           const start = fn(), heap = Module.HEAPU8, end = heap.indexOf(0, start);

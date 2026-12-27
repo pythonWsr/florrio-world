@@ -315,7 +315,8 @@ jobs:
   summary:
     name: All test results
     needs: [native, node, python, standalone, browser]
-    if: ${{ always() }}
+    # Superseded runs are cancelled, not failed test runs.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:

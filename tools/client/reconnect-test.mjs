@@ -73,6 +73,9 @@ async function waitUntil(read, predicate, description, timeout = 15000) {
 }
 const gameSessions = (state) =>
   state.connections.filter((item) => item.kind === 'game' && item.session.identified);
+const nonTelemetryRequests = (session) =>
+  session.acceptedRequests - session.inputRequests -
+  session.scaleTelemetryRequests - session.rendererStateRequests;
 const tokenIn = (frame) => Buffer.from(frame.logicalHex, 'hex').subarray(1, -1).toString('utf8');
 
 export async function runReconnectCase({ browser, host, output }) {
@@ -128,6 +131,20 @@ export async function runReconnectCase({ browser, host, output }) {
       } catch {}
     }
     if (!before) throw new Error('Original Ready button did not enter the world after 5 clicks');
+    // Auto Bonus activation follows Ready asynchronously. Include it in the
+    // baseline before checking that reconnect does not repeat startup effects.
+    let startupRequests = -1, stableSince = Date.now();
+    before = await waitUntil(readNative, (value) => {
+      const session = gameSessions(value).find(({ session }) => session.playing && session.life)?.session;
+      if (!session) return false;
+      const requests = nonTelemetryRequests(session);
+      if (requests !== startupRequests) {
+        startupRequests = requests;
+        stableSince = Date.now();
+      }
+      return Date.now() - stableSince >= 1000 &&
+        session.confirmedTick >= session.lastProjectionTick;
+    }, 'startup effects and native world receipts settled');
     assert.deepEqual(observed.errors, [], 'Original runtime errored before physical reconnect');
     assert.deepEqual(
       (await readRuntime(page)).observer.events.filter(
@@ -225,9 +242,6 @@ export async function runReconnectCase({ browser, host, output }) {
     assert.equal(resumed.life, beforeSession.life, 'Physical reconnect must retain the life');
     // Periodic input and renderer telemetry may arrive on either side
     // of reconnect; exclude both when checking one-time startup/Ready effects.
-    const nonTelemetryRequests = (session) =>
-      session.acceptedRequests - session.inputRequests -
-      session.scaleTelemetryRequests - session.rendererStateRequests;
     assert.equal(
       nonTelemetryRequests(resumed),
       nonTelemetryRequests(beforeSession),

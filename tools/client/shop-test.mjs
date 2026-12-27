@@ -33,7 +33,8 @@ try {
     [8, 6, 0], [9, 6, 0], [10, 6, 0], [11, 7, 0], [12, 7, 0]];
   db(connection => {
     connection.exec('UPDATE world_settings SET daily_login_stars=5000');
-    connection.prepare('INSERT INTO shop_rotation VALUES(1,?)').run(rotation);
+    connection.prepare('INSERT INTO shop_rotation(id,rotation,refreshed_at) VALUES(1,?,?)')
+      .run(rotation, rotation * 72000);
     const insert = connection.prepare('INSERT INTO shop_offers VALUES(?,?,?,?)');
     offers.forEach((offer, slot) => insert.run(slot, ...offer));
     connection.prepare('INSERT INTO inventory(account,type,rarity,count) VALUES(?,1,7,1)').run(token);

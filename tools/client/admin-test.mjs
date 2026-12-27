@@ -164,7 +164,7 @@ try {
     'Online roster',
   );
   const playerRow = adminPage.locator('tr').filter({ hasText: 'GardenPlayer' });
-  assert.match(await playerRow.innerText(), /在线[\s\S]*garden[\s\S]*Flowers/);
+  assert.match(await playerRow.innerText(), /在线[\s\S]*花园[\s\S]*Flowers/);
   await adminPage.getByRole('button', { name: '编辑 GardenPlayer', exact: true }).click();
   await adminPage.locator('#editor-content:not([hidden])').waitFor();
   await adminPage.screenshot({ path: path.join(output, 'users-desktop.png'), fullPage: true });
@@ -312,7 +312,7 @@ try {
   assert.equal(await adminPage.locator('#user-inventory select').count(), 0);
   assert.equal(await adminPage.locator('#user-inventory .inventory-row').nth(1).locator('.game-icon-count').innerText(), '\u00d77');
   await adminPage.locator('#save-user').click();
-  await adminPage.getByText('已保存，在线玩家已同步。', { exact: true }).waitFor();
+  await adminPage.locator('#user-status').filter({ hasText: '已保存，在线玩家已同步。' }).waitFor();
   assert.equal(await adminPage.locator('#stars').inputValue(), '12345');
   assert.equal(
     withDatabase((db) => db.prepare('SELECT stars FROM profiles WHERE account=?').get(player.token).stars),
@@ -382,7 +382,7 @@ try {
   await initialLevel.fill('2');
   await dailyLoginStars.fill('250');
   await adminPage.locator('#save-settings').click();
-  await adminPage.getByText('全局设置已保存。', { exact: true }).waitFor();
+  await adminPage.locator('#settings-status').filter({ hasText: '全局设置已保存。' }).waitFor();
   assert.equal(await initialLevel.inputValue(), '2');
   assert.equal(await dailyLoginStars.inputValue(), '250');
   assert.equal(
@@ -392,7 +392,7 @@ try {
   await adminPage.locator('#starter-inventory .inventory-row').nth(1).waitFor();
   await editCount('starter', 1, 4);
   await adminPage.locator('#save-starter').click();
-  await adminPage.getByText('全局初始花瓣已保存。', { exact: true }).waitFor();
+  await adminPage.locator('#starter-status').filter({ hasText: '全局初始花瓣已保存。' }).waitFor();
   const fresh = await register('NewStarter');
   assert.equal(
     withDatabase((db) => db.prepare('SELECT experience FROM profiles WHERE account=?').get(fresh.token).experience),
@@ -488,7 +488,7 @@ try {
   await adminPage.locator('#spawn-status.error').waitFor();
   assert.equal(await adminPage.locator('#spawn-x').inputValue(), String(targetX));
   await adminPage.locator('#spawn-submit').click();
-  await adminPage.getByText(/已在 .* 生成 3 \/ 3 个怪物/).waitFor();
+  await adminPage.locator('#spawn-status').filter({ hasText: /已在 .* 生成 3 \/ 3 个怪物/ }).waitFor();
   await until(
     () => readNativeUi(observed.page),
     (labels) => labels.some((label) => label.text.includes('Soldier Ant')),
@@ -539,7 +539,7 @@ try {
     });
   }
   await adminPage.locator('#send-notice').click();
-  await adminPage.getByText('已发送至 1 位在线玩家。', { exact: true }).waitFor();
+  await adminPage.locator('#notice-status').filter({ hasText: '已发送至 1 位在线玩家。' }).waitFor();
   assert.equal(await adminPage.locator('#notice-message').inputValue(), '');
   await until(
     () => readNativeUi(observed.page),
@@ -670,7 +670,7 @@ try {
   await multiplierInput.fill('5');
   await squadLimit.fill('7');
   await adminPage.locator('#save-settings').click();
-  await adminPage.getByText('全局设置已保存。', { exact: true }).waitFor();
+  await adminPage.locator('#settings-status').filter({ hasText: '全局设置已保存。' }).waitFor();
   assert.equal(await multiplierInput.inputValue(), '5');
   assert.equal(await adminPage.locator('#cancel-mark-confinement').isChecked(), true);
   assert.equal(withDatabase((db) => db.prepare('SELECT cancel_mark_confinement FROM world_settings').get().cancel_mark_confinement), 1);
@@ -754,7 +754,7 @@ try {
   );
   await adminPage.locator('#allow-guests').check();
   await adminPage.locator('#save-settings').click();
-  await adminPage.getByText('全局设置已保存。', { exact: true }).waitFor();
+  await adminPage.locator('#settings-status').filter({ hasText: '全局设置已保存。' }).waitFor();
   const guest = await observedPage(browser, host.url);
   await guest.context.close();
   checks.push(

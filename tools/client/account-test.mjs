@@ -26,6 +26,15 @@ async function until(read, predicate, description) {
   } while (Date.now() < deadline);
   throw new Error(`${description}: ${JSON.stringify(value)}`);
 }
+async function waitHome() {
+  await observed.page.waitForURL(host.url);
+  // The frozen beforeunload handler requires its asynchronous Wasm startup.
+  await until(
+    () => observed.page.evaluate(() => Boolean(window.Module?.calledRun && window.Module?.asm)),
+    Boolean,
+    'Original runtime initialization after account navigation',
+  );
+}
 async function clickNative(text) {
   const labels = await until(
     () => readNativeUi(observed.page),
@@ -125,7 +134,7 @@ try {
   assert.equal(await page.locator('#password').getAttribute('autocomplete'), 'current-password');
   await page.locator('#password').fill(password);
   await page.locator('#submit').click();
-  await page.waitForURL(host.url);
+  await waitHome();
   originalToken = guestLoginToken;
   assert.equal(await page.evaluate(() => window.__accountAtStartup), originalToken);
   assert.equal(await page.evaluate(() => localStorage.getItem('cp6_player_id')), originalToken);
@@ -141,7 +150,7 @@ try {
   );
   await page.locator('#username').fill(username);
   await page.locator('#submit').click();
-  await page.waitForURL(host.url);
+  await waitHome();
   let token = withDatabase(
     (db) => db.prepare('SELECT account FROM profiles WHERE name=?').get(username).account,
   );
@@ -194,7 +203,7 @@ try {
   await assertLayout();
   await page.screenshot({ path: path.join(output, 'login-mobile.png'), fullPage: true });
   await page.locator('#submit').click();
-  await page.waitForURL(host.url);
+  await waitHome();
   assert.equal(await page.evaluate(() => window.__accountAtStartup), token);
   assert.equal(await page.evaluate(() => localStorage.getItem('cp6_player_id')), token);
   checks.push('case-insensitive password login switches the stored account before navigating home');
@@ -226,7 +235,7 @@ try {
   await page.getByText('用户名或密码错误。', { exact: true }).waitFor();
   await page.locator('#password').fill('replacement-password');
   await page.locator('#submit').click();
-  await page.waitForURL(host.url);
+  await waitHome();
   assert.equal(await page.evaluate(() => window.__accountAtStartup), token);
   assert.equal(await page.evaluate(() => localStorage.getItem('cp6_player_id')), token);
   checks.push('manual token reset and password login on mobile');
@@ -242,7 +251,7 @@ try {
     db.prepare('UPDATE profiles SET experience=1234 WHERE account=?').run(accountId),
   );
   await page.goto(host.url + '?token=' + originalToken);
-  await page.waitForURL(host.url);
+  await waitHome();
   await until(
     () => page.evaluate(() => Boolean(window.Module?.calledRun)),
     Boolean,
@@ -250,7 +259,7 @@ try {
   );
   assert.equal(await page.evaluate(() => localStorage.getItem('cp6_player_id')), originalToken);
   await page.goto(loginLink);
-  await page.waitForURL(host.url);
+  await waitHome();
   await loginTitle();
   assert.equal(await page.evaluate(() => localStorage.getItem('cp6_player_id')), token);
   await page.screenshot({ path: path.join(output, 'registered-title.png') });

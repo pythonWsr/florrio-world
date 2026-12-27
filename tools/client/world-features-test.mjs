@@ -203,7 +203,10 @@ const connectionSummary = state => state?.connections.map(connection => ({
 }));
 
 const run = async () => {
-  host = await startWorldHost({ nativeBinary: path.resolve('build/world/native/world_host_dev'), database });
+  // Root's fixed-step fixture below uses 40 ticks per two-second charge.
+  host = await startWorldHost({
+    nativeBinary: path.resolve('build/world/native/world_host_dev'), database, tickMs: 50,
+  });
   browser = await launchBrowser();
   observed = await observedPage(browser, host.url);
   const { page } = observed;

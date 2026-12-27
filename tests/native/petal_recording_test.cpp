@@ -2083,8 +2083,10 @@ void uranium_ground_lifecycle() {
     world->step(.05);
     check(world->profile(uranium) && !world->profile(uranium)->orbit &&
               world->profile(uranium)->lifetime > world->elapsed() &&
-              world->profile(uranium)->knockback.length() > 1000,
-          "either attack or defend throws the same native Uranium entity outward once ready");
+              (flag == sim::input_attack_bit
+                   ? world->profile(uranium)->knockback.length() > 1000
+                   : world->profile(uranium)->knockback.length() < 800),
+          "attack throws ready Uranium outward while defend drops it with only orbit inertia");
     if (!world->profile(uranium)) continue;
     const auto drop = world->bodies().find(uranium)->position;
     const double expiry = world->profile(uranium)->lifetime;
