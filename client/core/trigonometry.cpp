@@ -154,10 +154,6 @@ std::int32_t arithmetic_shift_right(std::uint32_t value,
   return std::bit_cast<std::int32_t>(~((~value) >> shift));
 }
 
-std::int32_t subtract_wrapped(std::int32_t left, std::int32_t right) noexcept {
-  return add_wrapped(left, 0u - std::bit_cast<std::uint32_t>(right));
-}
-
 std::uint32_t indexed_address(std::uint32_t base, std::int32_t index,
                               unsigned shift) noexcept {
   return base + (std::bit_cast<std::uint32_t>(index) << shift);
@@ -572,7 +568,7 @@ std::int32_t reduce_float_argument(LinearMemory memory, float angle,
     return 0;
   }
   const auto truncated_bits =
-      magnitude - ((magnitude >> 23) - 150u << 23);
+      magnitude - (((magnitude >> 23) - 150u) << 23);
   const auto reduced_input =
       static_cast<double>(std::bit_cast<float>(truncated_bits));
   memory.store<double>(frame, 8, reduced_input);

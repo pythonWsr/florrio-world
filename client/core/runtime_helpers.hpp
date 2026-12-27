@@ -16,7 +16,7 @@ struct ReleaseImport {
 struct AllocationImport {
   void* context;
   std::uint32_t (*allocate)(void* context, std::uint32_t bytes) noexcept;
-  [[noreturn]] void (*abort)(void* context) noexcept;
+  void (*abort)(void* context) noexcept;
 };
 
 void release_allocation(std::uint32_t address,

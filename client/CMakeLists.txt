@@ -17,6 +17,7 @@ add_executable(client ${CLIENT_SOURCES})
 target_include_directories(client PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_compile_options(client PRIVATE
   -Wall -Wextra -Werror -fno-exceptions -fno-rtti -fno-fast-math
+  -Wno-unused-parameter
   -ffp-contract=off -fno-associative-math -fno-finite-math-only
   "-ffile-prefix-map=${CMAKE_CURRENT_SOURCE_DIR}=/client"
   "-ffile-prefix-map=${CMAKE_CURRENT_BINARY_DIR}=/build"

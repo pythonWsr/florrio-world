@@ -8,7 +8,6 @@ namespace {
 
 constexpr std::uint32_t kIosBasefield = 74u;  // dec | oct | hex.
 constexpr std::uint32_t kStringRecordVtable = 4597800u;
-constexpr std::uint32_t kTaggedHolderVtable = 4597736u;
 constexpr std::uint32_t kParserRecordVtable = 4598328u;
 constexpr std::uint32_t kParserRecordStringVtable = 4598288u;
 constexpr std::uint32_t kParserRecordOwnerVtable = 4598308u;
@@ -46,7 +45,7 @@ std::uint32_t digit_value(std::uint8_t value) noexcept {
   return std::numeric_limits<std::uint32_t>::max();
 }
 
-void release_allocation_if_present(LinearMemory memory, std::uint32_t address,
+void release_allocation_if_present(LinearMemory, std::uint32_t address,
                                    const NumericFormatImports& imports) noexcept {
   if (imports.release.release != nullptr && address != 0)
     imports.release.release(imports.release.context, address);

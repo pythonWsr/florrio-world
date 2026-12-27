@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/ref_counted.hpp"
+#include "core/runtime_helpers.hpp"
 #include "core/small_string.hpp"
 
 #include <cstdint>
