@@ -101,34 +101,25 @@ async function guest(observed) {
 // The original title layout moves Ready when its map selector or nickname hint
 // changes. Click the current label drawn by the native canvas.
 async function ready(observed, handle = 32769) {
-  await waitFor(
-    observed.page,
-    () => {
-      const seen = window.__worldProbe.labelLastSeen.Ready;
-      return Boolean(seen) && performance.now() - seen < 300;
-    },
-    'original start page Ready',
-  );
-  // The original start page and the Ready hit target race the canvas resize on
-  // a fresh context. Retry the real button click through the original UI.
-  for (let attempt = 0; attempt < 5; ++attempt) {
+  const entered = world => world.followedHandle === handle && world.viewFlags === 0;
+  const deadline = Date.now() + 10000;
+  let attempts = 0, nextClick = 0;
+  while (Date.now() < deadline) {
+    if (entered(await readWorld(observed.page))) return;
     const target = (await readNativeUi(observed.page)).find((label) => label.text === 'Ready');
-    assert.ok(target, 'Original canvas did not draw a Ready target');
-    await observed.page.mouse.move(target.x, target.y);
-    await observed.page.evaluate(() => new Promise((resolve) =>
-      requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    await observed.page.mouse.click(target.x, target.y, { delay: 60 });
-    try {
-      await waitWorld(
-        observed.page,
-        (world) => world.followedHandle === handle && world.viewFlags === 0,
-        'original Ready transition',
-        1200,
-      );
-      return;
-    } catch {}
+    // Ready disappears as soon as its click is accepted. A slow baseline is
+    // not another unaccepted click, and must not require that vanished label.
+    if (target && attempts < 5 && Date.now() >= nextClick) {
+      await observed.page.mouse.move(target.x, target.y);
+      await observed.page.evaluate(() => new Promise((resolve) =>
+        requestAnimationFrame(() => requestAnimationFrame(resolve))));
+      await observed.page.mouse.click(target.x, target.y, { delay: 60 });
+      ++attempts;
+      nextClick = Date.now() + 1200;
+    }
+    await observed.page.waitForTimeout(50);
   }
-  throw new Error('Original Ready button did not enter the world after 5 clicks');
+  await waitWorld(observed.page, entered, 'original Ready transition', 1);
 }
 async function nativeSession() {
   const state = await (await fetch(host.url + 'world/test/state')).json();

@@ -42,16 +42,22 @@ const post = async route => {
   assert.ok(!value.error, JSON.stringify(value));
   return value;
 };
+const publishResult = async () => {
+  await post('clock?mode=step&steps=2');
+  await until(current, value => value.confirmedTick >= value.tick &&
+    value.sentProfileVersion >= value.profileVersion, 'Native NPC result acknowledged');
+};
 const labels = () => readNativeUi(observed.page);
-const clickLabel = async (text, predicate = () => true, recenter = false) => {
+const clickLabel = async (text, predicate = () => true, recenter = false, offset = { x: 0, y: 0 }) => {
   const matches = value => value.text === text && predicate(value);
   const values = await until(labels, values => values.some(matches),
     `Original ${text} control`);
   const value = values.find(matches);
-  await observed.page.mouse.move(value.x, value.y);
+  const x = value.x + offset.x, y = value.y + offset.y;
+  await observed.page.mouse.move(x, y);
   await observed.page.evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await observed.page.mouse.click(value.x, value.y, { delay: 80 });
+  await observed.page.mouse.click(x, y, { delay: 80 });
   if (recenter) {
     await observed.page.evaluate(() => new Promise(resolve =>
       requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -195,7 +201,10 @@ try {
       changes.every(([type, , change]) => delta.get(type) * repetitions === change);
   });
   assert.ok(recipe, `Inventory changes must match one recipe: ${JSON.stringify(changes)}`);
+  await publishResult();
   await capture('assemble-result');
+  // The result must reach the frozen client before its output tile can be
+  // dismissed to reveal the inputs for another exchange.
   const catalog = JSON.parse(await readFile('data/catalog/catalog.json', 'utf8'));
   const outputType = recipe.outputs[0].type;
   const outputName = outputType === 94 && rarity < 9 ? 'Fragment'
@@ -222,11 +231,15 @@ try {
     previousXp + absorbed);
   assert.equal(sql('SELECT crystal_debt FROM npc_accounts WHERE account=?', [token])[0][0],
     absorbed);
+  await publishResult();
   await capture('absorb-result');
-  await clickLabel('x20', value => value.y > 800 && value.x > 450, true);
+  // The observer keys duplicate Rock labels by text. Locate the Super by its
+  // unique count, then click inside the tile rather than on its count badge.
+  await clickLabel('x20', value => value.y > 800 && value.x > 450, true, { x: -18, y: 18 });
   await clickLabel('Absorb', value => value.x > 200 && value.x < 350 && value.y < 750, true);
   await until(() => count(3, 7), value => value === 19,
     'Native Crystal absorbs a Super and spends visible energy');
+  assert.equal(count(3, 0), 10 - absorbed, 'Selecting Super does not absorb another Common');
   assert.equal(count(3, 7), 19);
   assert.equal(sql('SELECT experience FROM profiles WHERE account=?', [token])[0][0],
     previousXp + absorbed + 5_000_000_000);

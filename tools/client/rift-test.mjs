@@ -159,7 +159,7 @@ try {
   const mainAccount = await registered.json();
   host = await startWithEnvironment({
     rift: true, nativeBinary: path.resolve('build/world/native/world_host_dev'), worldThreads: 2,
-    riftMainUrl: mainHost.url,
+    riftMainUrl: mainHost.url, tickMs: 50, publishMs: 50,
   }, { WORLD_RIFT_PRIVATE_KEY: privateHex });
   browser = await launchBrowser();
   const desktop = await open(undefined, { cookies: [], origins: [{
@@ -242,7 +242,29 @@ try {
   await waitWorld(mobile.page, value => (value.viewFlags & 8) !== 0, 'one-use native Revive gate');
   report.revived = await capture(mobile, 'mobile-revived');
 
+  await post('/world/test/clock?mode=manual');
   await post(`/world/test/kill?group=${mobile.group}`);
+  await post('/world/test/clock?mode=step&steps=2');
+  const eliminated = (await state()).sessions.find(session => session.group === mobile.group);
+  assert.equal(eliminated.playerPhase, 2, 'Second death eliminates the revived participant');
+  assert.equal(eliminated.riftRevivePending, false, 'One-use Revive cannot be queued again');
+  // A last survivor does not end the match while entry/Revive is still open.
+  // Isolate the clock boundary from ecology, then advance to just before it.
+  await post(`/world/test/fixture?name=empty&group=${desktop.group}`);
+  let cutoff = await state();
+  while (cutoff.sessions.find(session => session.group === desktop.group).riftSeconds < 599) {
+    const elapsed = cutoff.sessions.find(session => session.group === desktop.group).riftSeconds;
+    const steps = Math.min(20, Math.max(1, Math.ceil((599 - elapsed) / 0.05)));
+    await post(`/world/test/clock?mode=step&steps=${steps}`);
+    // Let both real browsers acknowledge each batch before publishing more.
+    cutoff = await until(state, value => value.sessions.every(session =>
+      session.confirmedTick >= session.tick), 'Rift clock batch acknowledged');
+  }
+  assert.ok(cutoff.sessions.every(session => session.mapId === 'br/main'),
+    'Last survivor stays in the Rift before the ten-minute cutoff');
+  report.eliminationCutoff = { before: cutoff, eliminated };
+  await post('/world/test/clock?mode=step&steps=22');
+  await post('/world/test/clock?mode=realtime');
   await waitWorld(desktop.page, value => value.mapType === 29, 'native Victory room');
   await waitWorld(mobile.page, value => value.mapType === 25, 'native Hel');
   report.victory = await capture(desktop, 'desktop-victory', { map: 29 });

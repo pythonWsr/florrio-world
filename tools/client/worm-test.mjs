@@ -48,11 +48,21 @@ try {
     return value;
   };
   await post('world/test/clock?mode=manual');
-  await post('world/test/fixture?name=recorded-worm');
   const step = async count => {
     await post(`world/test/clock?mode=step&steps=${count}`);
     await page.waitForTimeout(180);
   };
+  await post('world/test/fixture?name=empty');
+  await step(2);
+  // Entry immunity also prevents mob aggro. Expire it before spawning the
+  // Worm, so its first cycle is pursuit rather than passive underground drift.
+  for (let index = 0; index < 4 &&
+      (await scene()).entities.some(entity => entity.player && (entity.effectFlags & 32)); ++index) {
+    await step(20);
+  }
+  assert.ok((await scene()).entities.some(entity => entity.player && !(entity.effectFlags & 32)),
+    'Worm target is no longer protected from aggro');
+  await post('world/test/fixture?name=recorded-worm');
   const worm = async () => {
     const entity = (await scene()).entities.find(entity => entity.mob?.type === 68);
     if (!entity) return null;

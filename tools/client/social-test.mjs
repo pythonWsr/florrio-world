@@ -33,6 +33,9 @@ const until = async (read, predicate, description, timeout = 12000) => {
 const labels = async client => (await readNativeUi(client.page, 100)).map(label => label.text);
 const drawn = client => client.page.evaluate(() => window.__worldProbe.labels);
 const serverState = async () => (await fetch(host.url + 'world/test/state')).json();
+const connectedGroups = async () => [...new Set((await serverState()).connections
+  .filter(item => item.kind === 'game' && item.session.identified)
+  .map(item => item.session.group))];
 async function socialState(client) {
   const scene = await readCombatScene(client.page);
   return client.page.evaluate(({ layout, scene }) => {
@@ -97,6 +100,9 @@ async function clickPoint(client, x, y) {
   await client.page.evaluate(() => new Promise(resolve =>
     requestAnimationFrame(() => requestAnimationFrame(resolve))));
   await client.page.mouse.click(x, y, { delay: 60 });
+  await client.page.evaluate(() => new Promise(resolve =>
+    requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await client.page.mouse.move(640, 450);
 }
 async function clickLabel(client, text) {
   await client.page.waitForTimeout(350);  // Let the native menu opening animation settle.
@@ -161,6 +167,7 @@ async function account(name, rarity = 0) {
   return client;
 }
 async function say(client, message) {
+  await client.page.mouse.move(639, 450);
   await client.page.mouse.move(640, 450);
   await client.page.keyboard.press('Enter');
   await client.page.waitForTimeout(100);
@@ -168,6 +175,25 @@ async function say(client, message) {
   await client.page.waitForTimeout(100);
   await client.page.keyboard.press('Enter');
   await client.page.waitForTimeout(200);
+}
+async function inviteGuild(leader, member) {
+  // New accounts spawn in Garden; keep the inviter within the real 2500-unit
+  // range instead of relying on where earlier menu interactions left it.
+  const response = await fetch(host.url + `world/test/fixture?name=empty&group=${leader.group}`,
+    { method: 'POST' });
+  assert.equal(response.status, 200);
+  await until(serverState, state => {
+    const sessions = state.connections.map(value => value.session);
+    const from = sessions.find(value => value.group === leader.group);
+    const to = sessions.find(value => value.group === member.group);
+    return from && to && from.mapId === to.mapId &&
+      Math.hypot(from.bodyX - to.bodyX, from.bodyY - to.bodyY) < 500;
+  }, 'nearby guild invitation fixture applied');
+  await say(leader, `/guild-invite ${member.name}`);
+  await until(() => drawn(member), values => values.some(value => value.includes('invited to join')),
+    'native guild invitation delivered');
+  await clickPoint(member, 118, 28);
+  await clickLabel(member, 'Accept');
 }
 try {
   host = await startWorldHost({ nativeBinary: path.resolve('build/world/native/world_host_dev'), database });
@@ -281,17 +307,13 @@ try {
   const blueAfterTransfer = await until(() => guildPixels(alice), value => value.count === 0,
     'cross-map guild marker disappears');
   const offline = await account('Social_Aaron');
-  await say(alice, '/guild-invite Social_Aaron');
-  await clickPoint(offline, 118, 28);
-  await clickLabel(offline, 'Accept');
+  await inviteGuild(alice, offline);
   await until(() => socialState(bob), value => value.guildMembers.length === 3,
     'third native guild member');
   const mixedOffline = await account('social_abel');
   const mixedOnline = await account('social_bella');
   for (const member of [mixedOffline, mixedOnline]) {
-    await say(alice, `/guild-invite ${member.name}`);
-    await clickPoint(member, 118, 28);
-    await clickLabel(member, 'Accept');
+    await inviteGuild(alice, member);
   }
   await until(() => socialState(bob), value => value.guildMembers.length === 5,
     'mixed-case native guild members');
@@ -302,8 +324,8 @@ try {
   retiredClients.push(offline);
   clients.splice(clients.indexOf(offline), 1);
   // Disconnected sessions remain online until logical session expiry.
-  await until(async () => (await serverState()).connections.filter(
-    item => item.kind === 'game' && item.session.identified).length, count => count === 3,
+  await until(connectedGroups, groups => groups.length === clients.length &&
+    clients.every(client => groups.includes(client.group)),
     'closed browser sockets detached from host');
   const expireOffline = await fetch(host.url + 'world/test/expire-sessions', { method: 'POST' });
   assert.equal(expireOffline.status, 200);
@@ -316,8 +338,8 @@ try {
   await alice.context.close();
   retiredClients.push(alice);
   clients.splice(clients.indexOf(alice), 1);
-  await until(async () => (await serverState()).connections.filter(
-    item => item.kind === 'game' && item.session.identified).length, count => count === 2,
+  await until(connectedGroups, groups => groups.length === clients.length &&
+    clients.every(client => groups.includes(client.group)),
     'closed leader browser socket detached from host');
   const expireLeader = await fetch(host.url + 'world/test/expire-sessions', { method: 'POST' });
   assert.equal(expireLeader.status, 200);

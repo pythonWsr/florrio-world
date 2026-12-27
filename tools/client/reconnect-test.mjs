@@ -108,23 +108,26 @@ export async function runReconnectCase({ browser, host, output }) {
       (seen) => seen,
       'original start page Ready',
     );
-    // 709,464 is the Ready button in the observed 1280x900 viewport. The
-    // canvas hit target can race the first resize in a fresh context, so retry
-    // the real click rather than failing a valid input path.
+    const hasSpawn = value => gameSessions(value).some(({ session }) =>
+      session.playing && session.life);
     for (let attempt = 0; attempt < 5; ++attempt) {
+      const current = await readNative();
+      if (hasSpawn(current)) {
+        before = current;
+        break;
+      }
       const ready = (await readNativeUi(page)).find(label => label.text === 'Ready');
-      assert.ok(ready, 'Original canvas did not draw a Ready target');
-      await page.mouse.click(ready.x, ready.y, { delay: 80 });
+      if (ready) {
+        await page.mouse.move(ready.x, ready.y);
+        await page.evaluate(() => new Promise(resolve =>
+          requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        await page.mouse.click(ready.x, ready.y, { delay: 80 });
+      }
       try {
         before = await waitUntil(
           readNative,
-          (value) =>
-            gameSessions(value).some(
-              ({ session }) =>
-                session.playing && session.life && session.wireEntities > 0 &&
-                session.confirmedTick >= session.lastProjectionTick,
-            ),
-          'Original client confirmed an authoritative Ready spawn',
+          hasSpawn,
+          'Original Ready click created an authoritative life',
           2000,
         );
         break;
@@ -142,7 +145,7 @@ export async function runReconnectCase({ browser, host, output }) {
         startupRequests = requests;
         stableSince = Date.now();
       }
-      return Date.now() - stableSince >= 1000 &&
+      return Date.now() - stableSince >= 1000 && session.wireEntities > 0 &&
         session.confirmedTick >= session.lastProjectionTick;
     }, 'startup effects and native world receipts settled');
     assert.deepEqual(observed.errors, [], 'Original runtime errored before physical reconnect');

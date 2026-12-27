@@ -91,8 +91,8 @@ export async function readPortalScene(page) {
 
 // Sample independently of screenshot latency: at ~10.6 rad/s, a gap above
 // 300 ms aliases a complete orbit into the opposite direction.
-export async function samplePortalMotion(page, scene, durationMs = 800) {
-  return page.evaluate(async ({ layout, handles, durationMs }) => {
+export async function startPortalMotionSampling(page, scene) {
+  await page.evaluate(({ layout, handles }) => {
     const u32 = (p) => Module.HEAPU32[p >>> 2];
     const root = layout.globals.world;
     const position = (handle) => {
@@ -107,13 +107,19 @@ export async function samplePortalMotion(page, scene, durationMs = 800) {
     };
     const samples = [];
     const started = performance.now();
-    do {
+    const sample = () => {
       samples.push({ elapsedMs: performance.now() - started,
         player: position(handles[0]), petals: handles.slice(1).map(position) });
-      await new Promise((resolve) => setTimeout(resolve, 30));
-    } while (performance.now() - started < durationMs);
+    };
+    sample();
+    window.__worldProbe.portalMotion = { samples, timer: setInterval(sample, 30) };
+  }, { layout: runtimeLayout, handles: [scene.player.handle, ...scene.petals.map((petal) => petal.handle)] });
+  return async () => page.evaluate(() => {
+    const { samples, timer } = window.__worldProbe.portalMotion;
+    clearInterval(timer);
+    delete window.__worldProbe.portalMotion;
     return samples;
-  }, { layout: runtimeLayout, handles: [scene.player.handle, ...scene.petals.map((petal) => petal.handle)], durationMs });
+  });
 }
 
 // The existing observers only read the frozen client. This wrapper removes the

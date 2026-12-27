@@ -196,16 +196,22 @@ export function combatCases({ browser, output, temporary, devBinary, startHost, 
           });
           await capture(observed, `recorded-dandelion${death ? '-death' : ''}-attached`);
           const before = await session(observed.group);
-          // Stop outside neutral contact range before entering the attack orbit.
+          // Reach the ordinary attack orbit instead of relying on a fixed
+          // displacement that can leave the petal hitting only outer seeds.
           await observed.page.keyboard.down('Shift');
           pointer = 940;
           await observed.page.mouse.move(940, 450);
           const approached = await advance(() => session(observed.group), current => current.defend &&
-            current.bodyX >= before.bodyX + 55, 'Real input approaches the Dandelion with a retracted petal', 100);
+            Math.hypot(current.bodyX - plant.worldTransform.x,
+              current.bodyY - plant.worldTransform.y) <= 130,
+          'Real input approaches the Dandelion with a retracted petal', 100);
           pointer = undefined;
           await observed.page.mouse.move(640, 450);
-          await advance(() => session(observed.group), current => current.aimDistance < 1,
+          const stopped = await advance(() => session(observed.group), current => current.aimDistance < 1,
             'Original centered movement input');
+          assert.ok(Math.hypot(stopped.bodyX - plant.worldTransform.x,
+            stopped.bodyY - plant.worldTransform.y) > flower.radius + plant.radius,
+          'The petal, not flower body contact, must provoke the Dandelion');
           await observed.page.keyboard.up('Shift');
           await observed.page.mouse.down({ button: 'left' });
           const attacking = await advance(() => session(observed.group),
@@ -238,7 +244,7 @@ export function combatCases({ browser, output, temporary, devBinary, startHost, 
             'Original attack release');
           assert.deepEqual(observed.errors, []);
           await capture(observed, `recorded-dandelion${death ? '-death' : ''}-released`);
-          stages.push({ death, ready, attached, handles, attachedCanvas, canvasSeedMeasurements, before, approached, attacking, released, later,
+          stages.push({ death, ready, attached, handles, attachedCanvas, canvasSeedMeasurements, before, approached, stopped, attacking, released, later,
             canvas: await readNativeCanvasProbe(observed.page), native: await state() });
         }
         await save('recorded-dandelion', { stages });

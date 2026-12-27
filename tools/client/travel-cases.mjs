@@ -4,8 +4,9 @@ import { readFile, writeFile } from 'node:fs/promises';
 import { observedPage } from './browser.mjs';
 import { readWorld, waitWorld } from './world-observation.mjs';
 import { readCombatScene } from './combat-observation.mjs';
-import { readPortalScene, samplePortalMotion, waitMapScene } from './map-observation.mjs';
+import { readPortalScene, startPortalMotionSampling, waitMapScene } from './map-observation.mjs';
 import { readNativeUi } from './native-ui.mjs';
+import { runtimeLayout } from './runtime-layout.mjs';
 
 const MAPS = [
   ['training_grounds', 0],
@@ -548,6 +549,30 @@ export function travelCases({
     // The map lifecycle cases separately cover live ecology, combat and death.
     await post('clock?mode=manual');
     const advance = () => post('clock?mode=step&steps=2');
+    const stopAtFlower = async () => {
+      const point = await observed.page.evaluate(layout => {
+        const u32 = at => Module.HEAPU32[at >>> 2], f32 = at => Module.HEAPF32[at >>> 2];
+        const root = layout.globals.world;
+        const view = u32(u32(root + layout.world.views));
+        const entity = u32(view + layout.view.followedEntity);
+        const transform = u32(entity + layout.entity.transform);
+        const renderer = u32(root + layout.world.rendererOwner) + layout.renderer.ownerOffset;
+        const width = u32(renderer + layout.renderer.cameraWidth);
+        const height = u32(renderer + layout.renderer.cameraHeight);
+        const scale = Math.max(width / 1920, height / 1080) *
+          f32(renderer + layout.renderer.cameraZoom);
+        const rect = Module.canvas.getBoundingClientRect();
+        return {
+          x: rect.left + (width / 2 + (f32(transform + layout.transform.x) -
+            f32(renderer + layout.renderer.cameraX)) * scale) * rect.width / Module.canvas.width,
+          y: rect.top + (height / 2 + (f32(transform + layout.transform.y) -
+            f32(renderer + layout.renderer.cameraY)) * scale) * rect.height / Module.canvas.height,
+        };
+      }, runtimeLayout);
+      await observed.page.mouse.move(point.x + 1, point.y);
+      await observed.page.mouse.move(point.x, point.y);
+      await observed.page.waitForTimeout(100);
+    };
     const prepareDestination = async () => {
       await fixture(observed, 'empty');
       await advance();
@@ -574,15 +599,13 @@ export function travelCases({
         const before = await session(observed.group);
         await fixture(observed, 'warp', `&object=${edge.sourceId}`);
         await advance();
-        // The original cursor is relative to the interpolated camera. Settle
-        // the fixture's long teleport while simulation is paused, then let the
-        // native centered input reach the socket before advancing the charge.
+        // At map boundaries the camera clamps, so the flower is not centered.
+        // Settle the teleport and aim at its actual native screen position.
         await observed.page.waitForTimeout(1200);
-        await observed.page.mouse.move(641, 450);
-        await observed.page.mouse.move(640, 450);
-        await observed.page.waitForTimeout(100);
+        await stopAtFlower();
         const arrived = await until(
           async () => {
+            await stopAtFlower();
             // A connection reattach can be queued at the same paused boundary
             // as the fixture. Give the authority and publisher their next tick.
             await advance();
@@ -702,7 +725,7 @@ export function travelCases({
       assert.equal((await readWorld(observed.page)).mapType, 0);
       // Sample for the entire controlled entrance. Screenshot latency must not
       // end this observation before all planned simulation steps have run.
-      const motionSamples = samplePortalMotion(observed.page, spinning, 3000);
+      const stopMotionSampling = await startPortalMotionSampling(observed.page, spinning);
       const visibleSpin = [];
       const sourceMotion = [];
       for (let index = 0; index < 4; ++index) {
@@ -722,7 +745,7 @@ export function travelCases({
         total + Math.abs(Math.atan2(Math.sin(angle - angles[index]), Math.cos(angle - angles[index]))), 0);
       assert.ok(totalRotation > 3,
         'Visible flower did not rotate across multiple canvas frames');
-      const frames = await motionSamples;
+      const frames = await stopMotionSampling();
       const sweep = (points, center) => {
         const angles = points.map((point, index) =>
           Math.atan2(point.y - center[index].y, point.x - center[index].x));
@@ -933,13 +956,16 @@ export function travelCases({
   result['transfer-reconnect'] = async () => {
     await start('transfer-reconnect');
     const observed = await enter();
+    const connected = () => until(() => session(observed.group),
+      current => current?.physicalConnections > 0 && current.playing && current.life,
+      'current controller after transfer/reconnect');
     try {
       const first = await transfer(observed, 'desert', 2, 'reconnect-desert');
-      const beforeReplay = await session(observed.group);
+      const beforeReplay = await connected();
       const operationReplay = await post(
         `transfer?group=${observed.group}&map=desert&operation=reconnect-desert`,
       );
-      const before = await session(observed.group);
+      const before = await connected();
       assert.equal(
         before.life,
         beforeReplay.life,
@@ -958,7 +984,7 @@ export function travelCases({
         20000,
       );
       const rendered = await waitMapScene(observed.page, 2, { timeout: 20000 });
-      const after = await session(observed.group);
+      const after = await connected();
       assert.equal(after.life, before.life, 'Reconnect created a second life');
       assert.equal(after.mapId, 'desert');
       assert.equal(rendered.combat.entities.filter((entity) => entity.player).length, 1);
@@ -970,7 +996,7 @@ export function travelCases({
       const rejectedOperation = await rejected.json();
       assert.equal(rejectedOperation.status, 'rejected', 'Missing destination was accepted');
       const rollback = await waitMapScene(observed.page, 2);
-      assert.equal((await session(observed.group)).life, after.life);
+      assert.equal((await connected()).life, after.life);
       const interrupted = [];
       for (const [map, type] of [
         ['ocean', 3],
@@ -999,7 +1025,7 @@ export function travelCases({
           `destination receipt completed ${map}`,
         );
         const receipt = receipts.transfers.find(operation => operation.operation === key);
-        const recoveredLife = (await session(observed.group)).life;
+        const recoveredLife = (await connected()).life;
         assert.equal(recoveredLife, receipt.destinationLife,
           'Reconnect replaced the committed transfer life');
         const repeated = await post(
@@ -1007,7 +1033,7 @@ export function travelCases({
         assert.equal(repeated.status, 'completed');
         assert.equal(repeated.replayed, true);
         assert.equal(
-          (await session(observed.group)).life,
+          (await connected()).life,
           recoveredLife,
           'Retry replaced the recovered destination life',
         );
