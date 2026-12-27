@@ -473,6 +473,107 @@ void WorldInstance::resolve_body_collisions(double dt, const TickTasks& tasks) {
   }
 }
 
+bool WorldInstance::has_unique_corruption(core::LifeId life) const {
+  if (!life.valid() || petals_disabled(life, Petal::corruption)) {
+    return false;
+  }
+  for (const auto index : petal_indices(life)) {
+    const auto& slot = petal_slots_[index];
+    if (slot.owner_life == life && slot.kind == Petal::corruption &&
+        slot.rarity == Rarity::unique) {
+      return true;
+    }
+  }
+  return false;
+}
+
+void WorldInstance::refresh_relic_auras() {
+  relic_aura_lives_.clear();
+  std::vector<core::LifeId> relic_sources;
+  for (const auto& slot : petal_slots_) {
+    if (slot.kind == Petal::relic && slot.rarity >= Rarity::eternal && petal_enabled(slot) &&
+        !petals_disabled(slot.owner_life, slot.kind)) {
+      relic_sources.push_back(slot.owner_life);
+    }
+  }
+  if (relic_sources.empty()) {
+    return;
+  }
+  InteractionRules interactions(*this);
+  for (const auto aura_life : relic_sources) {
+    const auto* source = players_.find_life(aura_life);
+    const auto* source_body = source ? store_.find(source->body) : nullptr;
+    const auto* source_profile = source ? profile(source->body) : nullptr;
+    if (!source || source->phase != sim::PlayerPhase::alive || !source_body || !source_profile ||
+        source_profile->health <= 0) {
+      continue;
+    }
+    for (const auto& [account, player] : players_.records()) {
+      (void)account;
+      if (player.phase != sim::PlayerPhase::alive || player.life == aura_life) {
+        continue;
+      }
+      const auto* body = store_.find(player.body);
+      const auto* candidate = profile(player.body);
+      if (!body || !candidate || candidate->health <= 0) {
+        continue;
+      }
+      if (interactions.shares_damage(*source_profile, *candidate) &&
+          (body->position - source_body->position).squared_length() <= 2000 * 2000) {
+        relic_aura_lives_.insert(player.life);
+      }
+    }
+  }
+}
+
+void WorldInstance::apply_unique_corruption_aura() {
+  std::vector<core::LifeId> sources;
+  for (const auto& slot : petal_slots_) {
+    if (slot.kind == Petal::corruption && slot.rarity == Rarity::unique &&
+        !petals_disabled(slot.owner_life, Petal::corruption)) {
+      sources.push_back(slot.owner_life);
+    }
+  }
+  if (sources.empty()) {
+    return;
+  }
+  constexpr double aura_radius = 1200.0;
+  constexpr double duration = 1.0;
+  for (const auto source_life : sources) {
+    const auto* source = players_.find_life(source_life);
+    const auto* source_body = source ? store_.find(source->body) : nullptr;
+    const auto* source_profile = source ? profile(source->body) : nullptr;
+    if (!source || source->phase != sim::PlayerPhase::alive || !source_body || !source_profile ||
+        source_profile->health <= 0) {
+      continue;
+    }
+    for (const auto& [account, other] : players_.records()) {
+      (void)account;
+      if (other.phase != sim::PlayerPhase::alive || other.life == source_life) {
+        continue;
+      }
+      const auto* other_body = store_.find(other.body);
+      auto* other_flower = profile(other.body);
+      if (!other_body || !other_body->alive || !other_flower || other_flower->health <= 0 ||
+          map_->petals_disabled(other_body->position)) {
+        continue;
+      }
+      const double reach = aura_radius + source_profile->radius + other_flower->radius;
+      if ((other_body->position - source_body->position).squared_length() > reach * reach) {
+        continue;
+      }
+      other_flower->status.corrupted_until =
+          std::max(other_flower->status.corrupted_until, elapsed_ + duration);
+      other_flower->status.corrupted_duration =
+          std::max(other_flower->status.corrupted_duration, duration);
+      corrupt_summoned_beetles(other.life);
+      if (other_flower->status.undead(elapsed_)) {
+        other_flower->status.undead_until = elapsed_;
+      }
+    }
+  }
+}
+
 std::uint32_t WorldInstance::flower_appearance(core::LifeId life) const {
   const auto* player = players_.find_life(life);
   const auto* flower = player ? profile(player->body) : nullptr;
@@ -481,6 +582,7 @@ std::uint32_t WorldInstance::flower_appearance(core::LifeId life) const {
   }
   std::uint32_t flags = flower && flower->status.undead_until > 0 ? 32768 : 0;
   if (flower && flower->status.corrupted_until > elapsed_) flags |= 512;
+  if (relic_aura_lives_.contains(life)) flags |= 128;
   // Frozen f874 -> f633 uses component 1 +12, independently of the loadout
   // descriptors. f633's factories identify these masks (e.g. 4 -> type 17,
   // 16 -> type 43, 16384 -> type 100). See combat-projection.md.

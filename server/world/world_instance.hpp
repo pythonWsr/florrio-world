@@ -690,6 +690,9 @@ class WorldInstance {
   core::EntityId spawn_mob_near(Mob kind, Rarity rarity, core::Vec2 position,
                                 double radius_scale = 1.0);
   [[nodiscard]] std::uint32_t flower_appearance(core::LifeId life) const;
+  [[nodiscard]] bool has_unique_corruption(core::LifeId life) const;
+  void refresh_relic_auras();
+  void apply_unique_corruption_aura();
   void apply_fixture(fixtures::Kind kind);
   void rebuild_snapshot();
   std::optional<core::Vec2> available_spawn(core::AccountId account = {});
@@ -751,6 +754,7 @@ class WorldInstance {
     double until;
   };
   std::map<core::LifeId, DisabledSlot> psionic_slots_;
+  std::set<core::LifeId> relic_aura_lives_;
   std::map<core::AccountId, Loadout> loadouts_, pending_loadouts_;
   struct ActiveTalents {
     // A publication can retain this version while the next tick replaces it.

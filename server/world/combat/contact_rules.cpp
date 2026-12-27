@@ -359,7 +359,7 @@ InteractionRules::Response InteractionRules::collision(const Collider& left,
   // through one another. This is physical, independent of PvP attack rights.
   if (both_mobs) {
     if (a.owner.valid() && b.owner.valid() && a.owner != b.owner &&
-        !(status_corrupted_account(a.owner) && status_corrupted_account(b.owner)) &&
+        !(pvp_corrupted_account(a.owner) && pvp_corrupted_account(b.owner)) &&
         squadmates(a.owner, b.owner)) {
       return Response::ignore;
     }
