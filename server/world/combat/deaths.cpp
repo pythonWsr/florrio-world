@@ -341,11 +341,14 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
     const auto mob = value->mob;
     const auto rarity = value->rarity;
     const bool high_rarity = rarity >= Rarity::super;
-    // Eternal rewards every contributor who meets the damage threshold; the
-    // other high rarities still cap individual qualifiers at fifteen.
+    // Eternal rewards every contributor who meets its lowered (1/3 of 1%) damage
+    // threshold; other high rarities cap individual qualifiers at thirty and
+    // lower rarities cap at eight.
     const bool unlimited_places = rarity == Rarity::eternal;
-    const std::size_t places = high_rarity ? 15 : 4;
-    const double minimum_damage = value->max_health * (high_rarity ? 0.01 : 0.05);
+    const std::size_t places = high_rarity ? 30 : 8;
+    const double minimum_damage =
+        value->max_health * (rarity == Rarity::eternal ? (0.01 / 3.0)
+                                                       : (high_rarity ? 0.01 : 0.05));
     std::vector<std::pair<core::AccountId, double>> ranked;
     const auto& contributions = contributions_[id];
     for (const auto& [account, contribution] : contributions) {

@@ -543,6 +543,15 @@ void equipment_and_crafting(const std::filesystem::path& path) {
                 super_ok.committed && super_ok.success && super_ok.produced == 1 &&
                 item_count(guests, token, 5, 8) == 1,
             "Ultra->Super (1%) and Super->Eternal (0.1%) craft thresholds must match client odds");
+    // Square (petal type 4) must always craft at 100% across every rarity.
+    for (int r = 0; r <= 7; ++r) {
+      require(guests.pickup(token, "sq-seed-" + std::to_string(r), 4, r, 5).committed,
+              "Cannot seed Square craft materials");
+      const auto sq = guests.craft(token, "sq-craft-" + std::to_string(r), 4, r, 5, 5,
+                                   fixed_craft_roll(0.999999, 4));
+      require(sq.committed && sq.success && sq.produced == 1 && sq.consumed == 5,
+              "Square crafting must succeed 100% of the time at every rarity");
+    }
 
     Database control(path);
     control.execute("CREATE TRIGGER fail_economy BEFORE UPDATE OF version ON profiles "

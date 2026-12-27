@@ -76,42 +76,46 @@ struct Fixture {
   }
 };
 void eligibility_and_no_squad_sharing() {
-  Fixture f(6);
+  Fixture f(10);
   const auto stale_squad = [](core::AccountId) {
     return std::vector{core::AccountId(1), core::AccountId(2), core::AccountId(3),
-                       core::AccountId(4), core::AccountId(5), core::AccountId(6)};
+                       core::AccountId(4), core::AccountId(5), core::AccountId(6),
+                       core::AccountId(7), core::AccountId(8), core::AccountId(9),
+                       core::AccountId(10)};
   };
   f.instance.set_squad_handler(stale_squad);
   f.instance.set_loot_squad_reader(stale_squad);
   const auto mob = f.mob();
-  const std::array damage{300., 250., 200., 150., 50., 49.};
+  const std::array damage{160., 140., 120., 105., 95., 85., 75., 65., 55., 49.};
   for (unsigned i = 1; i <= damage.size(); ++i) f.damage(i, mob, damage[i - 1]);
   f.instance.profile(mob)->health = 0;
   f.instance.step(.01);
-  check(f.defeats.size() == 4, "Hel XP must retain the ordinary four-place contribution limit");
+  check(f.defeats.size() == 8, "Hel XP must retain the ordinary eight-place contribution limit");
   const auto xp = f.defeats.front().experience;
   check(xp > 0, "Score fixture needs nonzero catalogue XP");
-  for (unsigned i = 1; i <= 6; ++i)
-    check(f.score(i) == (i <= 4 ? xp : 0),
+  for (unsigned i = 1; i <= 10; ++i)
+    check(f.score(i) == (i <= 8 ? xp : 0),
           "Hel score must give full mob XP to the same qualifiers as loot, without squad expansion");
   std::set<core::AccountId> owners;
   for (const auto& drop : f.instance.drops()) owners.insert(drop.owner);
   check(owners == std::set{core::AccountId(1), core::AccountId(2), core::AccountId(3),
-                           core::AccountId(4)}, "Score and guaranteed private loot recipients diverged");
+                           core::AccountId(4), core::AccountId(5), core::AccountId(6),
+                           core::AccountId(7), core::AccountId(8)},
+        "Score and guaranteed private loot recipients diverged");
   const auto uncredited = f.mob(100);
   f.instance.profile(uncredited)->health = 0;
   f.instance.step(.01);
   const auto below = f.mob(100);
-  f.damage(5, below, 4.99);
+  f.damage(9, below, 4.99);
   f.instance.profile(below)->health = 0;
   f.instance.step(.01);
-  check(f.defeats.size() == 4 && f.score(5) == 0,
+  check(f.defeats.size() == 8 && f.score(9) == 0,
         "Wild deaths and sub-threshold damage must not award score");
   const auto threshold = f.mob(100);
-  f.damage(5, threshold, 5);
+  f.damage(9, threshold, 5);
   f.instance.profile(threshold)->health = 0;
   f.instance.step(.01);
-  check(f.score(5) == xp && f.score(6) == 0 && f.defeats.size() == 5,
+  check(f.score(9) == xp && f.score(10) == 0 && f.defeats.size() == 9,
         "A qualifying player keeps score after a non-player final blow");
 }
 void retries_and_lifecycle() {
@@ -158,19 +162,20 @@ void retries_and_lifecycle() {
 }
 void high_rarity_and_dead_contributors() {
   for (const auto rarity : {world::Rarity::super, world::Rarity::eternal}) {
-    Fixture f(18);
+    Fixture f(33);
     const auto mob = f.instance.spawn_mob_from_catalog(world::Mob::rock, rarity, {4096, 4096});
     auto* value = f.instance.profile(mob);
-    value->health = value->max_health = 1000;
+    value->health = value->max_health = 3000;
     value->armor = value->damage = 0;
-    for (unsigned i = 1; i <= 18; ++i) f.damage(i, mob, 11);
+    const double hit = rarity == world::Rarity::eternal ? 11 : 31;
+    for (unsigned i = 1; i <= 33; ++i) f.damage(i, mob, hit);
     f.instance.profile(mob)->health = 0;
     f.instance.step(.01);
-    const unsigned winners = rarity == world::Rarity::eternal ? 18 : 15;
+    const unsigned winners = rarity == world::Rarity::eternal ? 33 : 30;
     check(f.defeats.size() == winners,
-          "Super score must retain fifteen qualifiers; Eternal must retain every 1% qualifier");
+          "Super score must retain thirty qualifiers; Eternal must retain every 1/3% qualifier");
     const auto xp = f.defeats.front().experience;
-    for (unsigned i = 1; i <= 18; ++i)
+    for (unsigned i = 1; i <= 33; ++i)
       check(f.score(i) == (i <= winners ? xp : 0), "High-rarity score diverged from XP recipients");
   }
   Fixture f;

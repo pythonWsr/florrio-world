@@ -843,11 +843,12 @@ void web_radial_launch_break_and_slow_channels() {
     world->step(.025);
     value = world->profile(petal);
     const double decay = std::pow(.992, 25);
+    const double expected_vx = flags == sim::input_attack_bit ? 2200.0 : 0.0;
     check(value && value->web_flight && !value->orbit &&
-              near(value->velocity.x, 2200 * decay) && near(value->velocity.y, 100 * decay),
-          "attack and defend launch Web radially and retain its tangential orbit velocity");
+              near(value->velocity.x, expected_vx * decay) && near(value->velocity.y, 100 * decay),
+          "attack launches Web radially while defend drops it with retained tangential orbit velocity");
     check((world->bodies().find(petal)->position - launch_position -
-           core::Vec2{2200, 100} * (.125 * (1 - decay))).length() < 1e-6,
+           core::Vec2{expected_vx, 100} * (.125 * (1 - decay))).length() < 1e-6,
           "Web flight uses the recorded native .992/ms damping and125ms travel kernel");
     check(world->petal_states().front().entity == petal &&
               world->petal_states().front().reload_remaining == 0,

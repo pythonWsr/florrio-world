@@ -53,13 +53,16 @@ void WorldInstance::apply_ability(PetalAction& action) {
         action.advance_orbit();
         break;
       }
-      // Garden-3: the existing petal flies radially away from its orbit anchor,
-      // retaining its orbit velocity. Mouse aim does not steer the launch.
+      // Garden-3: attacking launches the petal radially away from its orbit
+      // anchor while retaining its orbit velocity; defending drops it gently
+      // in place with only retained orbit inertia instead of flinging it away.
       // LOCAL-FIT: 2200 is the radial impulse fit, not a decoded constant.
-      const auto outward = core::normalized_or(body->position - action.anchor_body->position,
-                                               {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
-      value->velocity =
-          value->orbit_velocity * 1000 + outward * behavior_value.param("launchImpulse", 2200);
+      value->velocity = value->orbit_velocity * 1000;
+      if (player->attack) {
+        const auto outward = core::normalized_or(body->position - action.anchor_body->position,
+                                                 {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
+        value->velocity += outward * behavior_value.param("launchImpulse", 2200);
+      }
       value->web_flight = true;
       value->orbit = false;
       record(event::WebLaunched{value->velocity.length()},
@@ -94,15 +97,18 @@ void WorldInstance::apply_ability(PetalAction& action) {
         // roughly 740..777 units; see docs/recording/desert2-deployment.md.
         value->effect_radius = behavior_value.param("radius", 750);
         if (player->attack || player->defend) {
-          // Attack or defend throws the same native entity outward like Web.
+          // Attack throws the native entity radially outward; defend drops it
+          // in place with only its retained orbit inertia.
           // Unlike Honey, Uranium frees the slot immediately: it can reload
           // and deploy further copies, and survives removal from the loadout.
-          const auto outward = core::normalized_or(
-              body->position - action.anchor_body->position,
-              {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
           value->orbit = false;
-          value->knockback =
-              value->orbit_velocity * 1000 + outward * behavior_value.param("launchImpulse", 2200);
+          value->knockback = value->orbit_velocity * 1000;
+          if (player->attack) {
+            const auto outward = core::normalized_or(
+                body->position - action.anchor_body->position,
+                {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
+            value->knockback += outward * behavior_value.param("launchImpulse", 2200);
+          }
           value->orbit_velocity = {};
           value->lifetime =
               elapsed_ + behavior_value.param("groundLifetime", local_uranium_ground_seconds);
@@ -121,14 +127,16 @@ void WorldInstance::apply_ability(PetalAction& action) {
       if (slot.kind == Petal::monstera) {
         if ((player->attack || player->defend) &&
             slot.active_seconds + 1e-9 >= slot.activation_seconds) {
-          // Like Web/Uranium, throwing Monstera launches the entity radially
-          // outward and frees the slot to reload and place additional copies.
-          const auto outward = core::normalized_or(
-              body->position - action.anchor_body->position,
-              {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
+          // Attack throws Monstera radially outward; defend drops it gently
+          // in place with only retained orbit inertia so healing stays nearby.
           value->orbit = false;
-          value->knockback =
-              value->orbit_velocity * 1000 + outward * behavior_value.param("launchImpulse", 2200);
+          value->knockback = value->orbit_velocity * 1000;
+          if (player->attack) {
+            const auto outward = core::normalized_or(
+                body->position - action.anchor_body->position,
+                {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
+            value->knockback += outward * behavior_value.param("launchImpulse", 2200);
+          }
           value->orbit_velocity = {};
           value->previous_position = body->position;
           value->effect_radius = behavior_value.param("radius", 260);
@@ -185,15 +193,18 @@ void WorldInstance::apply_ability(PetalAction& action) {
       action.advance_orbit();
       if (slot.kind == Petal::honey) {
         if (action.ready()) {
-          // Throw the original native petal entity radially outward like Web.
+          // Attack throws the native petal entity radially outward; defend
+          // drops it in place with only retained orbit inertia.
           // Mob targeting reads this ground Honey instead of taunting the flower.
           // The slot stays charged until this placed body is destroyed.
-          const auto outward = core::normalized_or(
-              body->position - action.anchor_body->position,
-              {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
           value->orbit = false;
-          value->knockback =
-              value->orbit_velocity * 1000 + outward * behavior_value.param("launchImpulse", 2200);
+          value->knockback = value->orbit_velocity * 1000;
+          if (player->attack) {
+            const auto outward = core::normalized_or(
+                body->position - action.anchor_body->position,
+                {std::cos(slot.phase), std::sin(slot.phase)}, 1e-9);
+            value->knockback += outward * behavior_value.param("launchImpulse", 2200);
+          }
           value->orbit_velocity = {};
           value->previous_position = body->position;
           value->effect_radius = behavior_value.param("radius", 2200.0);
