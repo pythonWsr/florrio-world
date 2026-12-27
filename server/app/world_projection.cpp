@@ -837,6 +837,24 @@ std::vector<const world::WorldEntityView*> world_interest_entities(const Logical
     std::inplace_merge(ids.begin(), ids.begin() + interest_count, ids.end());
     ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
   }
+  std::optional<world::Rarity> observer_goggles;
+  if (state.body.valid()) {
+    if (const auto* self_view = views.find(state.body); self_view && self_view->alive) {
+      observer_goggles = self_view->goggles_rarity;
+    }
+  }
+  const auto hidden_ghost = [&](const world::WorldEntityView& entity) {
+    if (entity.kind == world::EntityKind::mob && entity.invisible) {
+      return !observer_goggles || *observer_goggles < entity.rarity;
+    }
+    if (entity.projectile_source.valid()) {
+      if (const auto* source = views.find(entity.projectile_source);
+          source && source->kind == world::EntityKind::mob && source->invisible) {
+        return !observer_goggles || *observer_goggles < source->rarity;
+      }
+    }
+    return false;
+  };
   std::vector<const world::WorldEntityView*> entities;
   entities.reserve(ids.size());
   for (auto id : ids) {
@@ -844,7 +862,7 @@ std::vector<const world::WorldEntityView*> world_interest_entities(const Logical
     if (!entity) {
       continue;
     }
-    if (hidden_other_petal(state, *entity)) {
+    if (hidden_other_petal(state, *entity) || hidden_ghost(*entity)) {
       continue;
     }
     if (entity->kind == world::EntityKind::drop && entity->owner.valid() &&

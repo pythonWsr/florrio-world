@@ -120,7 +120,10 @@ void WorldInstance::launch_petal(PetalAction& action) {
       }
       const auto* target_profile = profile(other->id);
       if (!target_profile || other->id == player->body || other->id == slot.entity ||
-          target_profile->health <= 0 || target_profile->invisible ||
+          target_profile->health <= 0 ||
+          (target_profile->kind == EntityKind::mob
+               ? !can_see_ghost_life(player->life, *target_profile)
+               : target_profile->invisible) ||
           target_profile->status.burrow_until > elapsed_ || mob_underground(other->id) ||
           (target_profile->kind != EntityKind::mob &&
            target_profile->kind != EntityKind::player)) {

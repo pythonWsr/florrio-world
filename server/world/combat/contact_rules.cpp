@@ -59,6 +59,27 @@ bool linked(const InteractionRules::Collider& part, const InteractionRules::Coll
           (value.mob == Mob::fly && other.profile->mob == Mob::garbage));
 }
 
+bool invisible_ghost_blocked(const WorldInstance& world, const EntityProfile& a,
+                             const EntityProfile& b) {
+  const auto ghost_of = [&](const EntityProfile& entity) -> const EntityProfile* {
+    if (entity.kind == EntityKind::mob && entity.invisible) {
+      return &entity;
+    }
+    if (entity.hostile && entity.projectile_source.valid()) {
+      if (const auto* parent = world.profile(entity.projectile_source);
+          parent && parent->kind == EntityKind::mob && parent->invisible) {
+        return parent;
+      }
+    }
+    return nullptr;
+  };
+  const auto blocked = [&](const EntityProfile& maybe_ghost, const EntityProfile& other) {
+    const auto* ghost = ghost_of(maybe_ghost);
+    return ghost && other.owner.valid() && !world.can_see_ghost(other.owner, *ghost);
+  };
+  return blocked(a, b) || blocked(b, a);
+}
+
 }  // namespace
 
 bool InteractionRules::in_contact_index(const EntityProfile& value, bool bodies_only) {
@@ -155,6 +176,7 @@ InteractionRules::damage_contact(Source role, const sim::Body& body, const Entit
       (target.mob == Mob::tomb && target.health <= 0) ||
       (source.native_projectile_type == 13 && target.kind == EntityKind::player) ||
       (target.native_projectile_type == 13 && source.kind == EntityKind::player) ||
+      invisible_ghost_blocked(world_, source, target) ||
       !contact_layer(other, target)) {
     return {};
   }
@@ -312,7 +334,8 @@ InteractionRules::Response InteractionRules::collision(const Collider& left,
                                                        const Collider& right) {
   const auto& a = *left.profile;
   const auto& b = *right.profile;
-  if (left.underground != right.underground || (!left.dynamic && !right.dynamic)) {
+  if (left.underground != right.underground || (!left.dynamic && !right.dynamic) ||
+      invisible_ghost_blocked(world_, a, b)) {
     return Response::ignore;
   }
   if (a.kind == EntityKind::player && b.kind == EntityKind::player && !pvp_target(a.owner, b)) {

@@ -1130,7 +1130,7 @@ void player_face_visibility(const std::filesystem::path& path) {
   actor.send(requests({{5, client_command::input, input(3.14159265359f, 0, 4)}}));
   publish_both();
   check_face(0, 128);
-  for (const auto kind : {w::Mob::mecha_flower, w::Mob::gambler, w::Mob::digger, w::Mob::ghost}) {
+  for (const auto kind : {w::Mob::mecha_flower, w::Mob::gambler, w::Mob::digger}) {
     const auto mob = world.spawn_mob_from_catalog(kind, w::Rarity::common,
         world.bodies().find(body)->position + core::Vec2{300, 0});
     world.profile(mob)->damage = 0;
@@ -1143,6 +1143,41 @@ void player_face_visibility(const std::filesystem::path& path) {
                        item.second.name.empty() && !item.second.has_name_component;
               }), "Flower-shaped mobs must omit component 15 (name) so native Alt player pointers ignore them");
     }
+  }
+  {
+    const auto ghost = world.spawn_mob_from_catalog(w::Mob::ghost, w::Rarity::rare,
+        world.bodies().find(body)->position + core::Vec2{300, 0});
+    world.profile(ghost)->damage = 0;
+    world.profile(ghost)->status.slow_factor = 0;
+    world.profile(ghost)->status.slow_until = 10000;
+    const auto sees_ghost = [&](const Client& viewer) {
+      return std::ranges::any_of(viewer.entities, [&](const auto& item) {
+        return item.second.mob_type == w::client_mob(w::Mob::ghost);
+      });
+    };
+    publish_both();
+    require(!sees_ghost(actor) && !sees_ghost(observer),
+            "Ghost must remain hidden from players without Paranormal Goggles");
+    w::Loadout weak_goggles{};
+    weak_goggles[0] = {w::Petal::goggles, w::Rarity::common};
+    world.enqueue_loadout(actor.session.account(), weak_goggles);
+    publish_both();
+    require(!sees_ghost(actor) && !sees_ghost(observer),
+            "Lower-rarity Goggles must not reveal a higher-rarity Ghost");
+    w::Loadout matching_goggles{};
+    matching_goggles[0] = {w::Petal::goggles, w::Rarity::rare};
+    world.enqueue_loadout(actor.session.account(), matching_goggles);
+    publish_both();
+    require(std::ranges::any_of(actor.entities, [&](const auto& item) {
+              return item.second.mob_type == w::client_mob(w::Mob::ghost) &&
+                     item.second.name.empty() && !item.second.has_name_component;
+            }), "Matching-rarity Goggles must reveal Ghost without component 15 (name)");
+    require(!sees_ghost(observer),
+            "Ghost must stay hidden from another observer without Goggles");
+    world.enqueue_loadout(actor.session.account(), {});
+    publish_both();
+    require(!sees_ghost(actor),
+            "Unequipping Goggles must hide Ghost again");
   }
   require(actor.entities.at(handle).has_name_component,
           "Real player entities must retain component 15 (name)");

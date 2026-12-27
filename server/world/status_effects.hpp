@@ -237,6 +237,7 @@ struct PlayerStats {
   double collision_resistance{};
   double petal_attraction{};
   double attack_range_bonus{};
+  std::optional<Rarity> goggles_rarity;
 };
 
 }  // namespace florr::world

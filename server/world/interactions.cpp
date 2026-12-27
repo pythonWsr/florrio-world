@@ -121,6 +121,20 @@ bool InteractionRules::pvp_target(core::AccountId owner, const EntityProfile& ta
 bool InteractionRules::can_target(AttackSource source, const EntityProfile& target,
                                   Attack attack) const {
   const bool wild = source.side == AttackSource::Side::wild;
+  if (source.side == AttackSource::Side::player) {
+    const EntityProfile* ghost = nullptr;
+    if (target.kind == EntityKind::mob && target.invisible) {
+      ghost = &target;
+    } else if (target.hostile && target.projectile_source.valid()) {
+      if (const auto* parent = world_.profile(target.projectile_source);
+          parent && parent->kind == EntityKind::mob && parent->invisible) {
+        ghost = parent;
+      }
+    }
+    if (ghost && !world_.can_see_ghost(source.owner, *ghost)) {
+      return false;
+    }
+  }
   switch (attack) {
     // These two mob abilities use PvE sides even in Hel. The aura reaches
     // owned bodies that do not have an ordinary attackable hitbox.
@@ -180,6 +194,9 @@ bool InteractionRules::summon_target(const EntityProfile& source, const EntityPr
   }
   if (target.kind != EntityKind::mob || target.mob == Mob::termite_mound ||
       target.mob == Mob::assembler) {
+    return false;
+  }
+  if (target.invisible && !world_.can_see_ghost(source.owner, target)) {
     return false;
   }
   if (target.owner.valid()) {

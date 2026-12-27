@@ -258,6 +258,10 @@ class WorldInstance {
     sacrifice_handler_ = std::move(handler);
   }
   [[nodiscard]] PlayerStats player_stats(core::LifeId life) const;
+  [[nodiscard]] bool player_attracts_with_bulb(core::LifeId life, core::Vec2 target_position,
+                                               double target_radius) const;
+  [[nodiscard]] bool can_see_ghost_life(core::LifeId life, const EntityProfile& target) const;
+  [[nodiscard]] bool can_see_ghost(core::AccountId account, const EntityProfile& target) const;
   [[nodiscard]] int absorb_charges(core::LifeId life) const;
   void set_combat_rules(const CombatRules& rules);
   // nullopt keeps this batch in flight. Poll with the same defeat prefix or

@@ -395,6 +395,8 @@ struct WorldEntityView {
   std::uint64_t teleport_revision{};
   std::uint64_t hel_score{};
   PlayerStatusBars status_bars{};
+  bool invisible{};
+  std::optional<Rarity> goggles_rarity;
 };
 
 struct PetalStateView {

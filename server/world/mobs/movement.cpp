@@ -1006,8 +1006,13 @@ void WorldInstance::MobMotion::pursue(bool fleeing) {
     }
     case MobPursuit::flee: {
       const double fraction = mob.max_health > 0 ? mob.health / mob.max_health : 1;
+      const auto* target_profile = world.profile(target_body->id);
+      const bool bulb_attracted =
+          mob.mob == Mob::moth && target_profile && target_profile->kind == EntityKind::player &&
+          world.player_attracts_with_bulb(target_profile->owner_life, body->position, mob.radius);
       const bool wounded =
-          mob.mob == Mob::moth ? brain.fled : fraction < behavior.mechanic("fleeBelow", 0.5);
+          !bulb_attracted &&
+          (mob.mob == Mob::moth ? brain.fled : fraction < behavior.mechanic("fleeBelow", 0.5));
       if (wounded) {
         auto heading = direction * -1;
         if (mob.mob == Mob::moth) {

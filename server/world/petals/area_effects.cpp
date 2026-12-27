@@ -197,7 +197,9 @@ void WorldInstance::apply_radiation(std::vector<core::EntityId>& radiation_sourc
       const auto* other = store_.find_slot(candidate);
       const auto* target = other ? profile(other->id) : nullptr;
       if (!target || !other->alive ||
-          !InteractionRules::radiation_target(value->owner_life, *target)) {
+          !InteractionRules::radiation_target(value->owner_life, *target) ||
+          (target->kind == EntityKind::mob && target->invisible &&
+           !can_see_ghost(value->owner, *target))) {
         continue;
       }
       const double distance = (other->position - body->position).length();
