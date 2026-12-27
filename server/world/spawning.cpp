@@ -386,6 +386,11 @@ void WorldInstance::update_spawn_areas() {
         core::EntityId entity;
         if (definition) {
           entity = spawn_mob_with_radius(choice->kind, rarity, position, radius);
+          if (auto* spawned_body = store_.find(entity);
+              spawned_body && catalog_->mob_behavior(choice->kind).segment_body == Mob::none) {
+            const double heading = rng_.unit(core::RngStream::ecology) * tau;
+            spawned_body->facing = {std::cos(heading), std::sin(heading)};
+          }
           if (spawn_rarity.consumes_super_slot) {
             natural_supers_[choice->kind].living.insert(entity);
           }
@@ -699,6 +704,11 @@ WorldInstance::AdminSpawnBatch WorldInstance::spawn_mobs_at_tracked(
     if (store_.size() + required > maximum_entities) break;
     const auto entity = spawn_mob_near(kind, rarity, position);
     if (!entity.valid()) break;
+    if (auto* spawned_body = store_.find(entity);
+        spawned_body && catalog_->mob_behavior(kind).segment_body == Mob::none) {
+      const double heading = rng_.unit(core::RngStream::ecology) * tau;
+      spawned_body->facing = {std::cos(heading), std::sin(heading)};
+    }
     announce_spawn(kind, rarity);
     batch.positions.push_back(store_.find(entity)->position);
     batch.entities.push_back(entity);

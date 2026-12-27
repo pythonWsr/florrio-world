@@ -272,7 +272,38 @@ void WorldInstance::try_sacrifice(const sim::PlayerRecord& player, const PetalSl
   // inventory. The world is paused during the synchronous store callback.
   const auto required = static_cast<std::size_t>(std::max(1, behavior(kind).segment_count));
   if (store_.size() + required > maximum_entities) return;
-  const auto placement = plan_mob_spawn(kind, rarity, position + core::Vec2{40, 0}, 1);
+  auto placement = plan_mob_spawn(kind, rarity, position + core::Vec2{40, 0}, 1);
+  if (!placement) {
+    // Narrow corridors or crowded rooms can block body-clear placement even
+    // when the flower died in valid playable space. Fall back to terrain-only
+    // search, finer rings around the death point, and finally the death point
+    // itself so Sacrifice never silently fails in tight geometry.
+    const double radius = sample_mob_radius(kind, rarity, 1);
+    const double clearance = GardenMap::mob_wall_radius(radius);
+    const core::QuadTree terrain_only(map_->bounds());
+    auto point = free_near(position, radius, {}, &terrain_only, kind == Mob::worm);
+    if (!point) {
+      for (unsigned ring = 0; ring <= 16 && !point; ++ring) {
+        const unsigned samples = ring == 0 ? 1 : 16 * ring;
+        const double distance = 32.0 * ring;
+        for (unsigned sample = 0; sample < samples; ++sample) {
+          const double angle = tau * sample / samples;
+          const auto candidate = position + core::Vec2{std::cos(angle), std::sin(angle)} * distance;
+          if (candidate.finite() && !map_->shortcut(candidate) &&
+              !map_->mob_blocked(candidate, radius) && map_->reachable(candidate, clearance)) {
+            point = candidate;
+            break;
+          }
+        }
+      }
+    }
+    if (!point && !map_->shortcut(position)) {
+      point = position;
+    }
+    if (point) {
+      placement = MobPlacement{*point, radius};
+    }
+  }
   if (!placement) return;
 
   if (slot.loadout_slot < active_loadout_slots) {
@@ -297,6 +328,11 @@ void WorldInstance::try_sacrifice(const sim::PlayerRecord& player, const PetalSl
     item = {};
   }
   const auto summoned = spawn_mob_with_radius(kind, rarity, placement->position, placement->radius);
+  if (auto* summoned_body = store_.find(summoned);
+      summoned_body && catalog_->mob_behavior(kind).segment_body == Mob::none) {
+    const double heading = rng_.unit(core::RngStream::ecology) * tau;
+    summoned_body->facing = {std::cos(heading), std::sin(heading)};
+  }
   sacrifice_mobs_[player.life] = summoned;
   queue_chat(MobSacrificeAnnouncement{{kind, rarity}});
   record(event::Sacrifice{kind}, summoned, player.life, position);

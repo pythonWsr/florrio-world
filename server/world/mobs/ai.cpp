@@ -181,7 +181,7 @@ void WorldInstance::update_mobs(double dt, const TickTasks& tasks) {
         brain.burrow_until = elapsed_ + brain.behavior->mechanic("burrowSeconds", 2.0);
       }
       brain.home = body->position;
-      brain.wander_direction = {1, 0};
+      brain.wander_direction = core::normalized_or(body->facing, {1, 0}, 1e-9);
       if (mob.mob == Mob::starfish) {
         // Ocean-2 keeps the same spin direction across successive attacks.
         brain.strafe_direction = rng_.unit(core::RngStream::ecology) < .5 ? -1 : 1;

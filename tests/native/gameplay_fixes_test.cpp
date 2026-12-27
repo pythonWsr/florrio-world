@@ -1769,6 +1769,86 @@ void jungle_spawns_eternal_target_dummy_above_super() {
         "Spawning Target Dummies never emits a Super/Eternal spawn announcement");
 }
 
+void egg_break_near_wall_and_random_mob_facing() {
+  // 1. Naturally spawned Shells (and other ecology mobs) must not all face {1, 0}.
+  {
+    auto map = w::GardenMap::load_from_text(
+        R"({"schema":"world.compiled-map/1","mapId":"shell-facing",
+            "source":{"sha256":"shell-facing"},
+            "grid":{"width":20,"height":20,"tileWidth":256},
+            "bounds":{"minX":0,"minY":0,"maxX":5120,"maxY":5120},
+            "playableRegion":{"minX":0,"minY":0,"maxX":5120,"maxY":5120},
+            "spawn":[2500,2500],"collision":[],"checkpoints":[],"warps":[],
+            "spawnAreas":[{"id":"shells","points":[[200,200],[4900,200],[4900,4900],[200,4900]],
+                           "shape":{"kind":"rectangle","points":[[200,200],[4900,200],[4900,4900],[200,4900]]},
+                           "mobs":"shell","density":2,"difficulty":0,"team":0,"extraSpawnDelay":0}],
+            "respawnAreas":[{"x":2400,"y":2400,"width":200,"height":200,"center":[2500,2500],
+                            "shape":{"kind":"rectangle","points":[[2400,2400],[2600,2400],[2600,2600],[2400,2600]]}}]})");
+    w::WorldInstance instance(core::WorldInstanceId(298), std::move(map), 17, catalog());
+    instance.step(.05);
+    std::vector<core::Vec2> facings;
+    for (const auto& body : instance.bodies().snapshot()) {
+      const auto* prof = instance.profile(body.id);
+      if (prof && prof->kind == w::EntityKind::mob && prof->mob == w::Mob::shell) {
+        facings.push_back(body.facing);
+      }
+    }
+    check(facings.size() >= 4, "ecology map must spawn multiple Shells");
+    bool varied = false;
+    for (std::size_t i = 1; i < facings.size(); ++i) {
+      if ((facings[i] - facings[0]).length() > 0.1) {
+        varied = true;
+        break;
+      }
+    }
+    check(varied, "naturally spawned Shells must start with randomized facing directions");
+  }
+
+  // 2. An Egg breaking while its orbiting position pokes into a wall clamps back
+  // along owner->egg instead of silently failing to hatch.
+  {
+    auto map = w::GardenMap::load_from_text(
+        R"({"schema":"world.compiled-map/1","mapId":"egg-wall",
+            "source":{"sha256":"egg-wall"},
+            "grid":{"width":20,"height":20,"tileWidth":256},
+            "bounds":{"minX":0,"minY":0,"maxX":5120,"maxY":5120},
+            "playableRegion":{"minX":0,"minY":0,"maxX":5120,"maxY":5120},
+            "spawn":[2500,2500],
+            "collision":[[[2600,0],[5120,0],[5120,5120],[2600,5120]]],
+            "spawnAreas":[],"checkpoints":[],"warps":[],
+            "respawnAreas":[{"x":2400,"y":2400,"width":150,"height":200,"center":[2500,2500],
+                            "shape":{"kind":"rectangle","points":[[2400,2400],[2550,2400],[2550,2600],[2400,2600]]}}]})");
+    w::WorldInstance instance(core::WorldInstanceId(299), std::move(map), 11, catalog());
+    w::Loadout eq{};
+    eq[0] = {w::Petal::beetle_egg, w::Rarity::common};
+    instance.enqueue_loadout(core::AccountId(1), eq);
+    instance.enqueue_join(core::AccountId(1), core::ConnectionId(1));
+    instance.enqueue_fixture("empty");
+    instance.step(.05);
+    const auto p = *instance.players().find_account(core::AccountId(1));
+    instance.bodies().find(p.body)->position = {2520, 2500};
+    instance.profile(p.body)->previous_position = {2520, 2500};
+    const auto egg = instance.petal_states().front().entity;
+    check(egg.valid(), "Beetle Egg must spawn");
+    // Place the Egg inside the wall on the east side and break it.
+    instance.bodies().find(egg)->position = {2620, 2500};
+    instance.profile(egg)->health = 0;
+    instance.step(.05);
+    bool hatched = false;
+    for (const auto& body : instance.bodies().snapshot()) {
+      const auto* prof = instance.profile(body.id);
+      if (prof && prof->kind == w::EntityKind::mob && prof->owner == core::AccountId(1) &&
+          prof->mob == w::Mob::beetle) {
+        hatched = true;
+        check(!instance.map().mob_blocked(body.position, prof->radius) &&
+                  body.position.x > 2500 && body.position.x < 2600,
+              "Wall-clamped Egg hatchling must spawn near the wall edge rather than disappearing");
+      }
+    }
+    check(hatched, "Breaking an Egg against a wall edge must still hatch its summon");
+  }
+}
+
 int main() {
   try {
     bean_fixed_damage_and_allied_bonus();
@@ -1805,6 +1885,7 @@ int main() {
     missile_auto_aim_leads_moving_targets_and_pvp();
     compass_ignores_super_and_eternal_target_dummies();
     jungle_spawns_eternal_target_dummy_above_super();
+    egg_break_near_wall_and_random_mob_facing();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;
