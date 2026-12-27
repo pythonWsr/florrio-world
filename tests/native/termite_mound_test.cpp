@@ -323,6 +323,69 @@ void blocked_evacuation_retains_survivors_until_space_is_available() {
     }
   }
 }
+
+void allied_termite_summons_and_blocked_return_still_burst() {
+  {
+    Fixture fixture;
+    fixture.join(1);
+    const auto mound = fixture.mound();
+    auto& inside = fixture.enter(1, mound);
+    // An allied summoned Termite Soldier (e.g. Ant Egg + Relic) must not block clearing.
+    const auto ally = inside.spawn_mob_from_catalog(
+        w::Mob::termite_soldier, w::Rarity::common, inside.spawn_point() + core::Vec2{120, 0});
+    inside.profile(ally)->owner = core::AccountId(1);
+    inside.profile(ally)->owner_life = fixture.player(1, inside).life;
+    for (const auto& entity : inside.visible_entities()) {
+      const auto* value = inside.profile(entity.id);
+      if (entity.kind == w::EntityKind::mob && value && !value->owner.valid()) {
+        inside.erase_entity(entity.id);
+      }
+    }
+    fixture.router.step(.001);
+    check(fixture.router.world_for(core::AccountId(1)) == &fixture.outside &&
+              !fixture.outside.profile(mound),
+          "allied summoned termites must not prevent a cleared mound from bursting");
+    fixture.router.confirm_projection(core::AccountId(1), fixture.outside);
+    fixture.advance(.1);
+    check(std::ranges::count_if(fixture.defeats, [](const auto& defeat) {
+            return defeat.kind == w::Mob::termite_mound &&
+                   defeat.account == core::AccountId(1);
+          }) == 1,
+          "clearing with an allied termite summon still settles the mound reward once");
+  }
+  {
+    Fixture fixture;
+    fixture.join(1);
+    fixture.join(2);
+    const auto mound = fixture.mound(w::Rarity::legendary, {3200, 3200});
+    auto& inside = fixture.enter(1, mound);
+    (void)fixture.enter(2, mound);
+    // Disconnect player 2 inside the mound and block the exterior mound entrance.
+    inside.enqueue_leave(core::ConnectionId(2), sim::LeaveKind::disconnected);
+    fixture.router.step(.001);
+    const auto blocker = fixture.outside.spawn_mob(w::Mob::rock, {3200, 3200}, 720, 1e9);
+    (void)blocker;
+    for (int i = 0; i < 40; ++i) {
+      inside.spawn_drop(w::Petal::basic, w::Rarity::common, inside.spawn_point(),
+                        core::AccountId(1), 1);
+    }
+    for (const auto& entity : inside.visible_entities()) {
+      if (entity.kind == w::EntityKind::mob) inside.erase_entity(entity.id);
+    }
+    fixture.router.step(.001);
+    check(fixture.router.world_for(core::AccountId(1)) == &fixture.outside &&
+              fixture.router.world_for(core::AccountId(2)) == &fixture.outside &&
+              !fixture.outside.profile(mound),
+          "blocked entrance and disconnected player must fall back cleanly and burst the mound");
+    fixture.router.confirm_projection(core::AccountId(1), fixture.outside);
+    fixture.advance(.1);
+    check(std::ranges::count_if(fixture.defeats, [](const auto& defeat) {
+            return defeat.kind == w::Mob::termite_mound &&
+                   defeat.account == core::AccountId(1);
+          }) == 1,
+          "fallback return settles the cleared mound reward");
+  }
+}
 }  // namespace
 
 int main() {
@@ -334,6 +397,7 @@ int main() {
     timeout_releases_only_the_survivors_once();
     every_rarity_has_room_for_its_population();
     blocked_evacuation_retains_survivors_until_space_is_available();
+    allied_termite_summons_and_blocked_return_still_burst();
     std::cout << "Termite Mound entry, finite population, clear and timeout passed\n";
     return 0;
   } catch (const std::exception& error) {

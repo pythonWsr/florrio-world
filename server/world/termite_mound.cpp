@@ -3,8 +3,27 @@
 #include "world/combat_math.hpp"
 
 #include <algorithm>
+#include <limits>
 
 namespace florr::world {
+
+namespace {
+bool is_termite_resident(Mob mob) {
+  return mob == Mob::termite_baby || mob == Mob::termite_worker || mob == Mob::termite_soldier ||
+         mob == Mob::termite_overmind;
+}
+}  // namespace
+
+bool WorldInstance::has_living_wild_termite() const {
+  for (const auto& [id, value] : profiles_) {
+    (void)id;
+    if (value.kind == EntityKind::mob && !value.owner.valid() && value.health > 0 &&
+        is_termite_resident(value.mob)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 bool WorldInstance::populate_termite_mound(Rarity rarity) {
   if (!map_->map_id().starts_with("ant_hole") || store_.size() != 0) {
@@ -12,12 +31,10 @@ bool WorldInstance::populate_termite_mound(Rarity rarity) {
   }
   const auto* index = &live_index();
   const auto& bounds = map_->playable_region();
+  const double max_interior_radius =
+      behavior(Mob::termite_mound).mechanic("interiorOvermindMaxRadius", 720);
   const auto place = [&](Mob kind, Rarity tier) {
-    const double radius =
-        kind == Mob::termite_overmind
-            ? std::min(sample_mob_radius(kind, tier),
-                       behavior(Mob::termite_mound).mechanic("interiorOvermindMaxRadius", 720))
-            : sample_mob_radius(kind, tier);
+    const double radius = std::min(sample_mob_radius(kind, tier), max_interior_radius);
     for (unsigned attempt = 0; attempt < limits::spawn_random_attempts; ++attempt) {
       const core::Vec2 point{
           bounds.min_x + rng_.unit(core::RngStream::ecology) * (bounds.max_x - bounds.min_x),
@@ -97,13 +114,28 @@ bool WorldInstance::evacuate_termite_mound(
     return time > elapsed_ ? destination.elapsed_ + time - elapsed_ : 0.0;
   };
   bool pending{};
-  for (const auto& entity : visible_entities()) {
-    const auto* original = profile(entity.id);
-    if (!original || entity.kind != EntityKind::mob || original->owner.valid()) {
+  std::vector<core::EntityId> wild_mobs;
+  wild_mobs.reserve(store_.size());
+  for (const auto& [id, value] : profiles_) {
+    if (value.kind == EntityKind::mob && !value.owner.valid()) {
+      wild_mobs.push_back(id);
+    }
+  }
+  double failed_mob_radius = std::numeric_limits<double>::infinity();
+  for (const auto id : wild_mobs) {
+    const auto* original = profile(id);
+    if (!original || original->kind != EntityKind::mob || original->owner.valid()) {
       continue;
     }
-    const auto spawned = destination.spawn_mob_near(entity.mob, entity.rarity, position);
+    const double required_radius =
+        radius_for_rarity(mob_definition(original->mob).simulation_radius_max, original->rarity);
+    if (required_radius >= failed_mob_radius - 1e-9) {
+      pending = true;
+      continue;
+    }
+    const auto spawned = destination.spawn_mob_near(original->mob, original->rarity, position);
     if (!spawned.valid()) {
+      failed_mob_radius = std::min(failed_mob_radius, required_radius);
       pending = true;
       continue;
     }
@@ -136,22 +168,23 @@ bool WorldInstance::evacuate_termite_mound(
     status.barrel_radiation_until = remap_time(status.barrel_radiation_until);
     status.monstera_heal_until = remap_time(status.monstera_heal_until);
     status.web_slow_factor = 1;
-    if (const auto found = contributions_.find(entity.id); found != contributions_.end()) {
+    if (const auto found = contributions_.find(id); found != contributions_.end()) {
       destination.contributions_[spawned] = found->second;
     }
-    if (const auto found = super_damage_.find(entity.id); found != super_damage_.end()) {
+    if (const auto found = super_damage_.find(id); found != super_damage_.end()) {
       destination.super_damage_[spawned] = std::move(found->second);
     }
-    erase_entity(entity.id);
+    erase_entity(id);
   }
   const auto drops = drops_;
+  bool drop_space_blocked{};
   for (const auto& drop : drops) {
     const auto* original = profile(drop.entity);
     if (!original || (original->lifetime > 0 && original->lifetime <= elapsed_)) {
       erase_entity(drop.entity);
       continue;
     }
-    if (destination.drops_.size() >= maximum_drops ||
+    if (drop_space_blocked || destination.drops_.size() >= maximum_drops ||
         destination.store_.size() >= maximum_entities) {
       pending = true;
       continue;
@@ -159,6 +192,9 @@ bool WorldInstance::evacuate_termite_mound(
     const auto point =
         destination.free_near(position, 35, {}, &destination.live_index());
     if (!point) {
+      // Every remaining drop shares the exact same target center and radius;
+      // stop immediately instead of repeating thousands of blocked probes.
+      drop_space_blocked = true;
       pending = true;
       continue;
     }

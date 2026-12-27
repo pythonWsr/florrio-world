@@ -236,6 +236,7 @@ class WorldInstance {
   bool detach_mark_transfer(core::AccountId account, core::LifeId expected_life);
   bool accept_transfer(const TransferPlayer& player, core::Vec2 position);
   [[nodiscard]] const auto& termite_mound_ids() const { return termite_mound_ids_; }
+  [[nodiscard]] bool has_living_wild_termite() const;
   bool populate_termite_mound(Rarity rarity);
   [[nodiscard]] std::optional<core::Vec2> termite_mound_landing(core::AccountId account);
   bool evacuate_termite_mound(WorldInstance& destination, core::Vec2 position,

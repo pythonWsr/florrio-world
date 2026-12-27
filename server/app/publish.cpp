@@ -514,9 +514,13 @@ Result Session::resume_world() {
   return {std::move(reliable), false, {}};
 }
 
+bool Session::evicted() const {
+  return identified_ && !closed_ && state_ && !state_->connections.contains(connection_);
+}
+
 bool Session::publishes() const {
-  return identified_ && !closed_ && !state_->connections.empty() &&
-         (state_->access.revoked() || *state_->connections.begin() == connection_);
+  return identified_ && !closed_ && state_ && state_->connections.contains(connection_) &&
+         (state_->access.revoked() || state_->active_publisher_connection == connection_);
 }
 
 Result Session::tick_projection(const store::PublishProfiles& profiles, bool& needs_world) {
@@ -646,6 +650,12 @@ void Sessions::publish(std::span<Publication> batch, const PublishOptions& optio
   for (auto& item : batch) {
     auto& session = *item.session;
     try {
+      if (session.evicted()) {
+        session.connection_ = 0;
+        session.closed_ = true;
+        item.result = {{}, true, "Evicted stale session connection"};
+        continue;
+      }
       if (session.identified_ && !session.closed_) session.update_ban();
       if (!session.publishes() || !current(session.state_)) continue;
       session.sync_world();
@@ -773,7 +783,7 @@ void Sessions::publish(std::span<Publication> batch, const PublishOptions& optio
   }
   std::map<const world::WorldInstance*, std::vector<Publication*>> groups;
   for (auto& item : batch) {
-    if (item.error) {
+    if (item.error || item.result.close) {
       continue;
     }
     try {
@@ -935,7 +945,7 @@ void Sessions::publish(std::span<Publication> batch, const PublishOptions& optio
   // Social state spans maps and references the newly allocated flower handles.
   publication_guild_revision_ = guests_.guild_revision();
   for (auto& item : batch) {
-    if (item.error) {
+    if (item.error || item.result.close) {
       continue;
     }
     try {

@@ -166,12 +166,15 @@ class WorldRouter {
     core::Vec2 position;
     std::string route;
     double deadline{};
+    double next_return_at{};
+    double next_evacuate_at{};
     std::uint64_t event_cursor{};
     bool closed{}, cleared{}, rewarded{}, finished{};
     std::map<core::AccountId, double> contributions;
     std::map<core::LifeId, core::AccountId> participants;
   };
   TermiteMound* open_termite_mound(world::WorldInstance& source, core::EntityId entrance);
+  std::map<core::EntityId, double> failed_mound_opens_;
   static std::optional<core::Vec2> safe_point(const world::GardenMap& map, core::Vec2 origin);
   world::WorldInstance& primary_;
   std::shared_ptr<const world::WorldCatalog> catalog_;
