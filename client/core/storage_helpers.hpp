@@ -1,73 +1,100 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
+#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <optional>
+#include <span>
 
 namespace florr::client::core {
 
-void initialize_invalid_record(LinearMemory memory, std::uint32_t destination,
-                               std::uint32_t ignored0, std::uint32_t ignored1,
-                               std::uint32_t ignored2) noexcept;  // f2999
-void initialize_invalid_record_with_payload(
-    LinearMemory memory, std::uint32_t destination, std::uint32_t ignored0,
-    std::int64_t ignored1, std::uint32_t ignored2,
-    std::uint32_t ignored3) noexcept;  // f3000
-std::uint32_t return_first_argument(std::uint32_t value,
-                                    std::uint32_t ignored0,
-                                    std::uint32_t ignored1) noexcept;  // f3001
-std::uint32_t store_word_at_32_return_zero(
-    LinearMemory memory, std::uint32_t ignored0, std::uint32_t destination,
-    std::uint32_t source) noexcept;  // f3040
-std::uint32_t read_first_byte(LinearMemory memory,
-                              std::uint32_t address) noexcept;  // f3240
-std::uint32_t set_record_active(LinearMemory memory,
-                                std::uint32_t record,
-                                std::uint32_t ignored) noexcept;  // f3268
-std::uint32_t read_nested_word_plus_8(LinearMemory memory,
-                                      std::uint32_t record) noexcept;  // f3275
-void clear_six_words(LinearMemory memory, std::uint32_t record) noexcept;  // f3326
-void clear_byte_edges_12(LinearMemory memory, std::uint32_t record,
-                         std::uint32_t ignored0,
-                         std::uint32_t ignored1) noexcept;  // f3381
-void clear_byte_edges_8(LinearMemory memory, std::uint32_t record,
-                        std::uint32_t ignored0,
-                        std::uint32_t ignored1) noexcept;  // f3463
-void copy_record_tail(LinearMemory memory, std::uint32_t destination,
-                      std::uint32_t source) noexcept;  // f3467
-std::uint32_t record_tail_is_kind_two(LinearMemory memory,
-                                      std::uint32_t record) noexcept;  // f3468
-void reset_byte_372(LinearMemory memory, std::uint32_t record) noexcept;  // f3476
-std::uint32_t record_payload_plus_3352(std::uint32_t record) noexcept;  // f3532
-void reset_payload_byte_3328(LinearMemory memory,
-                             std::uint32_t record) noexcept;  // f3536
-void move_record_with_reset(LinearMemory memory, std::uint32_t destination,
-                            std::uint32_t source) noexcept;  // f3605
-void reset_byte_1928(LinearMemory memory, std::uint32_t record) noexcept;  // f3616
-void store_negative_thousand(LinearMemory memory, std::uint32_t ignored,
-                             std::uint32_t destination) noexcept;  // f3623
-void copy_word_to_40_with_negative_991(LinearMemory memory,
-                                       std::uint32_t source,
-                                       std::uint32_t destination) noexcept;  // f3654
-void store_negative_992(LinearMemory memory, std::uint32_t ignored,
-                        std::uint32_t destination) noexcept;  // f3658
-void reset_bytes_1664_and_976(LinearMemory memory,
-                              std::uint32_t record) noexcept;  // f3661
-void copy_effect_record(LinearMemory memory, std::uint32_t destination,
-                        std::uint32_t source) noexcept;  // f3739
-void clear_two_leading_bytes(LinearMemory memory, std::uint32_t record,
-                             std::uint32_t ignored0,
-                             std::uint32_t ignored1) noexcept;  // f3776
-void clear_two_leading_bytes_alt(LinearMemory memory,
-                                 std::uint32_t record,
-                                 std::uint32_t ignored0,
-                                 std::uint32_t ignored1) noexcept;  // f3806
-void clear_three_words(LinearMemory memory, std::uint32_t record,
-                       std::uint32_t ignored0,
-                       std::uint32_t ignored1) noexcept;  // f3852
-void initialize_small_color_record(LinearMemory memory,
-                                   std::uint32_t record,
-                                   std::uint32_t ignored) noexcept;  // f3989
-void clear_byte_48(LinearMemory memory, std::uint32_t record) noexcept;  // f5169
+struct InvalidStorageRecord {
+  std::uint64_t value{};
+  std::int64_t marker{-1};
+};
+
+struct StorageWordAssignment {
+  std::uint32_t value{};
+  std::uint32_t result{};
+};
+
+struct ActiveStorageRecord {
+  bool active{};
+};
+
+struct NestedStorageValue {
+  std::uint32_t value{};
+};
+
+struct StorageByteEdges {
+  std::uint8_t first{};
+  std::uint8_t last{};
+};
+
+struct StorageTail {
+  std::uint64_t words{};
+  std::uint32_t value{};
+};
+
+struct DependentStorageFlags {
+  std::uint8_t primary{};
+  std::uint8_t secondary{};
+};
+
+// The copied fields are still opaque. Their extents are known, but neither
+// padding nor an external linear-memory layout is part of these records.
+struct MovableStorageRecord {
+  std::array<std::byte, 13> fields{};
+  std::uint32_t value{};
+};
+
+struct EffectStorageRecord {
+  std::array<std::byte, 30> fields{};
+  bool active{};
+};
+
+struct TaggedStorageWord {
+  std::int32_t tag{};
+  std::uint32_t value{};
+};
+
+struct SmallStorageColor {
+  std::array<std::uint8_t, 3> channels{};
+};
+
+using SixStorageWords = std::array<std::uint64_t, 6>;
+using ThreeStorageWords = std::array<std::uint64_t, 3>;
+
+inline constexpr std::int32_t kStorageNegativeThousand = -1000;
+inline constexpr std::int32_t kStorageNegative991 = -991;
+inline constexpr std::int32_t kStorageNegative992 = -992;
+
+[[nodiscard]] InvalidStorageRecord invalid_storage_record() noexcept;
+[[nodiscard]] std::uint32_t return_first_argument(std::uint32_t value) noexcept;
+[[nodiscard]] StorageWordAssignment assign_storage_word(
+    std::uint32_t value) noexcept;
+std::uint32_t activate_storage_record(ActiveStorageRecord& record) noexcept;
+[[nodiscard]] std::uint8_t read_first_byte(
+    std::span<const std::byte> bytes) noexcept;
+[[nodiscard]] std::uint32_t nested_storage_word(
+    NestedStorageValue record) noexcept;
+[[nodiscard]] SixStorageWords cleared_six_storage_words() noexcept;
+[[nodiscard]] ThreeStorageWords cleared_three_storage_words() noexcept;
+[[nodiscard]] StorageByteEdges cleared_storage_edges() noexcept;
+[[nodiscard]] StorageTail copy_storage_tail(StorageTail record) noexcept;
+[[nodiscard]] bool record_tail_is_kind_two(
+    std::optional<std::uint8_t> kind) noexcept;
+
+// The result states whether a write is needed, preserving the conditional
+// reset contract without exposing a storage address.
+[[nodiscard]] bool reset_storage_flag(std::uint8_t& flag) noexcept;
+void reset_dependent_storage_flags(DependentStorageFlags& flags) noexcept;
+void move_record_with_reset(MovableStorageRecord& destination,
+                            MovableStorageRecord& source) noexcept;
+void copy_effect_record(EffectStorageRecord& destination,
+                        const EffectStorageRecord& source) noexcept;
+[[nodiscard]] TaggedStorageWord negative_991_storage_word(
+    std::uint32_t value) noexcept;
+[[nodiscard]] SmallStorageColor small_storage_color() noexcept;
 
 }  // namespace florr::client::core

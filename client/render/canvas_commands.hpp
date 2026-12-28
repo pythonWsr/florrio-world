@@ -1,36 +1,14 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
 #include <array>
+#include <bit>
 #include <cstdint>
+#include <cstring>
+#include <span>
 #include <string_view>
+#include <type_traits>
 
 namespace florr::client::render {
-
-// The native client records drawing through this compact command stream; the
-// JavaScript host interprets it as CanvasRenderingContext2D operations.  This
-// class exposes those operations by their Canvas meaning.  The encoded byte
-// stream and the runtime object layout remain implementation details.
-struct CanvasMemoryCalls {
-  void* user;
-  std::uint32_t (*allocate)(void* user, std::uint32_t bytes) noexcept;  // f369
-  std::uint32_t (*copy)(void* user, std::uint32_t destination,
-                        std::uint32_t source, std::uint32_t bytes) noexcept;  // f365
-  void (*release)(void* user, std::uint32_t allocation) noexcept;  // f362
-};
-
-struct CanvasCommandAddresses {
-  std::uint32_t command_buffer = 4648940;  // pending, size, capacity, bytes
-  std::uint32_t next_surface_id = 4648956;
-  std::uint32_t free_surfaces = 4648960;  // size, capacity, ids
-  std::uint32_t next_gradient_id = 4648972;
-  std::uint32_t free_gradients = 4648976;
-  std::uint32_t next_image_id = 4649004;
-  std::uint32_t free_images = 4649008;
-  std::uint32_t next_path_id = 4649020;
-  std::uint32_t free_paths = 4649024;
-};
 
 enum class FillRule : std::uint8_t {
   nonzero = 0,
@@ -79,9 +57,26 @@ enum class CompositeOperation : std::uint8_t {
 
 class CanvasCommands {
  public:
-  CanvasCommands(core::LinearMemory memory, CanvasMemoryCalls calls,
-                 CanvasCommandAddresses addresses = {}) noexcept
-      : memory_(memory), calls_(calls), addresses_(addresses) {}
+  CanvasCommands() noexcept = default;
+
+  // The host consumes the command stream as an opaque byte sequence.  It no
+  // longer needs to know the candidate's linear-memory layout.
+  std::span<const std::byte> command_bytes() const noexcept {
+    return {bytes_.data(), size_};
+  }
+  const std::byte* command_data() const noexcept { return bytes_.data(); }
+  void clear() noexcept { size_ = 0; }
+  void reset() noexcept {
+    size_ = 0;
+    next_surface_id_ = 1;
+    next_gradient_id_ = 1;
+    next_path_id_ = 1;
+    free_surface_count_ = 0;
+    free_gradient_count_ = 0;
+    free_image_count_ = 0;
+    free_path_count_ = 0;
+  }
+  std::size_t command_size() const noexcept { return size_; }
 
   // Composition and the current path.
   void save(std::uint32_t context) const noexcept;                 // f408
@@ -158,6 +153,8 @@ class CanvasCommands {
   void quadratic_to_path(std::uint32_t context,
                          std::array<float, 4> points) const noexcept;  // f2413
   std::uint32_t create_path() const noexcept;
+  // Host-reserved handles are outside the automatically allocated range.
+  void create_path(std::uint32_t path) const noexcept;
   void release_path(std::uint32_t path) const noexcept;  // f372
   void path_move_to(std::uint32_t path, float x, float y) const noexcept;
   void path_line_to(std::uint32_t path, float x, float y) const noexcept;
@@ -215,22 +212,16 @@ class CanvasCommands {
                                std::uint32_t height) const noexcept;  // f1301
   void release_surface(std::uint32_t surface) const noexcept;  // f409
 
-  // f544 accepts any native byte-buffer object, not just the global command one.
-  void append_text(std::uint32_t buffer, std::uint32_t source,
-                   std::uint32_t maximum_length) const noexcept;
+  // f544 accepts any text buffer.  The semantic API takes its text directly;
+  // UTF-8 ownership remains with the caller.
+  void append_text(std::string_view text) const noexcept;
 
  private:
-  struct Allocation {
-    std::uint32_t write_base;
-    std::uint32_t stored_base;
-  };
-
-  void clear_pending(std::uint32_t buffer) const noexcept;
-  Allocation ensure(std::uint32_t buffer, std::uint32_t capacity,
-                     std::uint32_t required, std::uint32_t preserved) const noexcept;
   std::uint32_t begin(std::uint8_t opcode) const noexcept;
-  std::uint32_t take_id(std::uint32_t counter, std::uint32_t free_list) const noexcept;
-  void return_id(std::uint32_t free_list, std::uint32_t id) const noexcept;
+  std::uint32_t take_id(std::uint32_t& next, std::array<std::uint32_t, 4096>& free_ids,
+                        std::uint32_t& free_count) const noexcept;
+  void return_id(std::array<std::uint32_t, 4096>& free_ids,
+                 std::uint32_t& free_count, std::uint32_t id) const noexcept;
 
   void context(std::uint8_t opcode, std::uint32_t context) const noexcept;
   void scalar(std::uint8_t opcode, std::uint32_t context,
@@ -248,30 +239,37 @@ class CanvasCommands {
   void color(std::uint8_t opcode, std::uint32_t context,
              std::uint32_t red, std::uint32_t green,
              std::uint32_t blue) const noexcept;
-  void append_text_bytes(std::uint32_t buffer,
-                         std::string_view text) const noexcept;
+  void append_text_bytes(std::string_view text) const noexcept;
 
   template <class T>
-  std::uint32_t append(std::uint32_t offset, T value) const noexcept {
-    const auto buffer = addresses_.command_buffer;
-    clear_pending(buffer);
-    const auto capacity = memory_.load<std::uint32_t>(buffer, 8);
-    const auto next = offset + static_cast<std::uint32_t>(sizeof(T));
-    const auto allocation = ensure(buffer, capacity, next, offset);
-    memory_.store<T>(allocation.write_base + offset, 0, value);
-    memory_.store<std::uint32_t>(buffer, 4, next);
-    return next;
+  void append(T value) const noexcept {
+    static_assert(std::is_trivially_copyable_v<T>);
+    const auto encoded = std::bit_cast<std::array<std::byte, sizeof(T)>>(value);
+    if (size_ > bytes_.size() - encoded.size()) __builtin_trap();
+    std::memcpy(bytes_.data() + size_, encoded.data(), encoded.size());
+    size_ += static_cast<std::uint32_t>(encoded.size());
   }
 
   template <class... Fields>
   void record(std::uint8_t opcode, Fields... fields) const noexcept {
-    auto offset = begin(opcode);
-    ((offset = append(offset, fields)), ...);
+    begin(opcode);
+    (append(fields), ...);
   }
 
-  core::LinearMemory memory_;
-  CanvasMemoryCalls calls_;
-  CanvasCommandAddresses addresses_;
+  static constexpr std::size_t kCommandCapacity = 1u << 20;
+  mutable std::array<std::byte, kCommandCapacity> bytes_{};
+  mutable std::uint32_t size_{};
+  mutable std::uint32_t next_surface_id_ = 1;
+  mutable std::uint32_t next_gradient_id_ = 1;
+  mutable std::uint32_t next_path_id_ = 1;
+  mutable std::array<std::uint32_t, 4096> free_surfaces_{};
+  mutable std::array<std::uint32_t, 4096> free_gradients_{};
+  mutable std::array<std::uint32_t, 4096> free_images_{};
+  mutable std::array<std::uint32_t, 4096> free_paths_{};
+  mutable std::uint32_t free_surface_count_{};
+  mutable std::uint32_t free_gradient_count_{};
+  mutable std::uint32_t free_image_count_{};
+  mutable std::uint32_t free_path_count_{};
 };
 
 }  // namespace florr::client::render

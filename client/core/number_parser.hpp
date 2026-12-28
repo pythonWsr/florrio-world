@@ -1,21 +1,30 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
-#include <cstdint>
+#include <cstddef>
+#include <string_view>
 
 namespace florr::client::core {
 
-// f1533 consumes the two 64-bit words produced by the decimal accumulator and
-// rounds that extended value to an IEEE-754 binary64 bit pattern.
-double round_extended_to_double(std::uint64_t low, std::uint64_t high) noexcept;
+// A bounded number parse never reads past the supplied view. `end` is the
+// first unconsumed byte index, and is zero when no token is recognized.
+struct NumberParseResult {
+  double value{};
+  std::size_t end{};
+  bool recognized{};
+  bool range_error{};
 
-// f667/f1332: parse a number beginning at address. When end_output is non-zero,
-// write the first unconsumed byte address there, as the original parser does.
-double parse_number(LinearMemory memory, std::uint32_t address,
-                    std::uint32_t end_output = 0) noexcept;
+  [[nodiscard]] bool ok() const noexcept {
+    return recognized && !range_error;
+  }
+};
 
-// f460: parse a number without requesting the end pointer.
-double parse_number_at(LinearMemory memory, std::uint32_t address) noexcept;
+// Parse the C-family floating-point grammar used by the client. The Emscripten
+// libc implementation supplies decimal and hexadecimal forms, signs,
+// infinity, and NaN payload syntax; parsing stops at the first unconsumed byte.
+[[nodiscard]] NumberParseResult parse_number(std::string_view input) noexcept;
+
+// Narrow the Emscripten binary128 long double with the compiler-rt conversion
+// used by the generated client.
+[[nodiscard]] double narrow_extended(long double value) noexcept;
 
 }  // namespace florr::client::core

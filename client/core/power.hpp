@@ -1,7 +1,6 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
+#include <bit>
 #include <cstdint>
 
 namespace florr::client::core {
@@ -12,12 +11,19 @@ enum class IntegerParity : std::uint32_t {
   even = 2,
 };
 
-// f2447: classify an exponent by its binary64 representation.
+// Classify the binary64 exponent encoding as an integer (and, if so, its
+// parity). This is useful when applying the sign of a negative base; NaN and
+// infinity encodings intentionally follow the even-exponent path.
 IntegerParity classify_integer_exponent(std::uint64_t bits) noexcept;
 
-// f481: original table-driven power. Data at 7784..9943 supplies exponential
-// reconstruction; 9944..14111 supplies the logarithm approximation.
-double table_power(LinearMemory memory, std::uint32_t& stack_pointer,
-                   double base, double exponent) noexcept;
+inline IntegerParity classify_integer_exponent(double exponent) noexcept {
+  return classify_integer_exponent(std::bit_cast<std::uint64_t>(exponent));
+}
+
+double power_value(double base, double exponent) noexcept;
+
+// Value-semantic compatibility name for callers migrating from the old
+// table-backed entry point.
+double table_power(double base, double exponent) noexcept;
 
 }  // namespace florr::client::core

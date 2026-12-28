@@ -1,18 +1,30 @@
 #include "ui/settings.hpp"
 
+#include "net/packet_writer.hpp"
+
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 namespace florr::client::ui {
 
 namespace {
 
-constexpr std::uint8_t offset_for(std::uint32_t field) noexcept {
+constexpr std::array setting_fields{
+    SettingField::equip_drops, SettingField::receive_squad_invites,
+    SettingField::hide_other_petals};
+
+template <class Model>
+auto state_for(Model& model, std::uint32_t field) noexcept
+    -> decltype(&model.equip_drops) {
   switch (field) {
-    case static_cast<std::uint8_t>(SettingField::equip_drops): return 0;
-    case static_cast<std::uint8_t>(SettingField::receive_squad_invites): return 22;
-    case static_cast<std::uint8_t>(SettingField::hide_other_petals): return 28;
-    default: return 0xff;
+    case static_cast<std::uint8_t>(SettingField::equip_drops):
+      return &model.equip_drops;
+    case static_cast<std::uint8_t>(SettingField::receive_squad_invites):
+      return &model.receive_squad_invites;
+    case static_cast<std::uint8_t>(SettingField::hide_other_petals):
+      return &model.hide_other_petals;
+    default: return nullptr;
   }
 }
 
@@ -21,29 +33,32 @@ void enqueue(SettingsModel& model) noexcept {
   auto& command = model.queue[(model.queue_head + model.queue_size) % model.queue.size()];
   command = {};
   command.sequence = model.next_sequence++;
-  const auto append = [&](std::uint8_t byte) { command.bytes[command.length++] = byte; };
-  auto sequence = command.sequence;
-  do {
-    append(static_cast<std::uint8_t>((sequence & 127) | (sequence > 127 ? 128 : 0)));
-    sequence >>= 7;
-  } while (sequence);
-  append(0x2b);
+  net::PacketWriter writer(std::as_writable_bytes(std::span(command.bytes)));
+  if (!writer.write_varuint32(command.sequence) || !writer.write_byte(0x2b)) {
+    __builtin_trap();
+  }
   std::uint8_t payload_length = 1;
-  for (const std::uint8_t field : {3, 8, 11}) {
-    if (model.fields[offset_for(field) + 1]) payload_length += 3;
+  for (const auto field : setting_fields) {
+    if (state_for(model, static_cast<std::uint8_t>(field))->modified) {
+      payload_length += 3;
+    }
   }
-  append(payload_length);
+  if (!writer.write_byte(payload_length)) __builtin_trap();
   std::uint8_t previous = 0;
-  for (const std::uint8_t field : {3, 8, 11}) {
-    const auto offset = offset_for(field);
-    if (!model.fields[offset + 1]) continue;
-    append(static_cast<std::uint8_t>((field - previous) ^ 1));
-    append(1);
-    append(model.fields[offset]);
-    model.fields[offset + 1] = 0;
-    previous = field;
+  for (const auto field : setting_fields) {
+    auto& state = *state_for(model, static_cast<std::uint8_t>(field));
+    if (!state.modified) continue;
+    const auto id = static_cast<std::uint8_t>(field);
+    if (!writer.write_byte(static_cast<std::uint8_t>((id - previous) ^ 1)) ||
+        !writer.write_byte(1) ||
+        !writer.write_byte(static_cast<std::uint8_t>(state.enabled))) {
+      __builtin_trap();
+    }
+    state.modified = false;
+    previous = id;
   }
-  append(1);
+  if (!writer.write_byte(1)) __builtin_trap();
+  command.length = static_cast<std::uint8_t>(writer.size());
   ++model.queue_size;
 }
 
@@ -51,7 +66,7 @@ void enqueue(SettingsModel& model) noexcept {
 
 void reset(SettingsModel& model) noexcept {
   model = {};
-  model.fields[0] = model.fields[22] = 1;
+  model.equip_drops.enabled = model.receive_squad_invites.enabled = true;
   model.next_sequence = 3;
 }
 
@@ -90,12 +105,11 @@ bool interactive(const SettingsModel& model) noexcept {
 }
 
 bool set_field(SettingsModel& model, std::uint8_t field, bool value) noexcept {
-  const auto offset = offset_for(field);
-  if (offset == 0xff || !interactive(model) || !model.initialized) return false;
-  const auto next = static_cast<std::uint8_t>(value);
-  if (model.fields[offset] == next) return false;
-  model.fields[offset] = next;
-  model.fields[offset + 1] = 1;
+  auto* state = state_for(model, field);
+  if (!state || !interactive(model) || !model.initialized) return false;
+  if (state->enabled == value) return false;
+  state->enabled = value;
+  state->modified = true;
   model.dirty = 1;
   return true;
 }
@@ -107,8 +121,8 @@ void flush(SettingsModel& model) noexcept {
 }
 
 std::uint8_t value(const SettingsModel& model, std::uint32_t field) noexcept {
-  const auto offset = offset_for(field);
-  return offset == 0xff ? 0xff : model.fields[offset];
+  const auto* state = state_for(model, field);
+  return state ? static_cast<std::uint8_t>(state->enabled) : 0xff;
 }
 
 std::uint32_t queue_count(const SettingsModel& model) noexcept { return model.queue_size; }

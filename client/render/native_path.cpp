@@ -1,13 +1,22 @@
 #include "render/native_path.hpp"
 
-#include <array>
 #include <cmath>
 #include <cstdint>
+#include <utility>
+#include <vector>
 
 namespace florr::client::render {
 namespace {
 
 using Point = NativePoint;
+constexpr std::size_t kPathElementLimit = 1'048'576;
+
+template <class T>
+void append_limited(std::vector<T>& values, T value) noexcept {
+  if (values.size() >= kPathElementLimit) __builtin_trap();
+  values.push_back(value);
+}
+
 Point add(Point a, Point b) noexcept { return {a.x + b.x, a.y + b.y}; }
 Point subtract(Point a, Point b) noexcept { return {a.x - b.x, a.y - b.y}; }
 Point multiply(Point point, float scale) noexcept { return {point.x * scale, point.y * scale}; }
@@ -70,25 +79,25 @@ bool quadratic_near_line(const Segment& curve) noexcept {
 }
 
 void move(NativePath& path, Point point) noexcept {
-  path.points.append(point);
-  path.verbs.append(0);
+  append_limited(path.points, point);
+  append_limited(path.verbs, std::uint8_t{0});
 }
 void line(NativePath& path, Point point) noexcept {
-  path.points.append(point);
-  path.verbs.append(1);
+  append_limited(path.points, point);
+  append_limited(path.verbs, std::uint8_t{1});
 }
 void quadratic(NativePath& path, Point control, Point end) noexcept {
-  path.points.append(control);
-  path.points.append(end);
-  path.verbs.append(2);
+  append_limited(path.points, control);
+  append_limited(path.points, end);
+  append_limited(path.verbs, std::uint8_t{2});
 }
 void conic(NativePath& path, Point control, Point end, float weight) noexcept {
-  path.points.append(control);
-  path.points.append(end);
-  path.verbs.append(3);
-  path.conic_weights.append(weight);
+  append_limited(path.points, control);
+  append_limited(path.points, end);
+  append_limited(path.verbs, std::uint8_t{3});
+  append_limited(path.conic_weights, weight);
 }
-void close(NativePath& path) noexcept { path.verbs.append(5); }
+void close(NativePath& path) noexcept { append_limited(path.verbs, std::uint8_t{5}); }
 
 Point evaluate(const Segment& curve, float t) noexcept {
   const auto coordinate = [t](float first, float middle, float last) {
@@ -305,9 +314,9 @@ void round_cap(NativePath& path, Point pivot, Point radius_normal, Point end) no
 }
 
 void append_path(NativePath& destination, const NativePath& source) noexcept {
-  for (std::size_t index = 0; index < source.points.size(); ++index) destination.points.append(source.points[index]);
-  for (std::size_t index = 0; index < source.verbs.size(); ++index) destination.verbs.append(source.verbs[index]);
-  for (std::size_t index = 0; index < source.conic_weights.size(); ++index) destination.conic_weights.append(source.conic_weights[index]);
+  for (const auto point : source.points) append_limited(destination.points, point);
+  for (const auto verb : source.verbs) append_limited(destination.verbs, verb);
+  for (const auto weight : source.conic_weights) append_limited(destination.conic_weights, weight);
 }
 
 void split_conic(NativePath& destination, Point start, Point control, Point end,
@@ -358,7 +367,7 @@ void reverse_path(NativePath& destination, const NativePath& source, bool new_co
   }
 }
 
-void stroke_contour(NativePath& output, const PathBuffer<Segment>& segments,
+void stroke_contour(NativePath& output, const std::vector<Segment>& segments,
                     bool closed, float radius) noexcept {
   if (!segments.size()) return;
   NativePath outer, inner;
@@ -404,17 +413,17 @@ void stroke_contour(NativePath& output, const PathBuffer<Segment>& segments,
 
 NativePath stroke_path_round(NativePathView source, float width) noexcept {
   NativePath output;
-  for (std::size_t index = 0; index < source.point_count; ++index) {
+  for (std::size_t index = 0; index < source.points.size(); ++index) {
     if (!std::isfinite(source.points[index].x) || !std::isfinite(source.points[index].y)) return output;
   }
   if (!(width > 0.0f)) {
-    for (std::size_t index = 0; index < source.point_count; ++index) output.points.append(source.points[index]);
-    for (std::size_t index = 0; index < source.verb_count; ++index) output.verbs.append(source.verbs[index]);
+    for (const auto point : source.points) append_limited(output.points, point);
+    for (const auto verb : source.verbs) append_limited(output.verbs, verb);
     return output;
   }
   const float radius = width * 0.5f;
   if (!std::isfinite(width) || !(radius > 0.0f)) return output;
-  PathBuffer<Segment> segments;
+  std::vector<Segment> segments;
   Point position{}, contour_start{};
   std::size_t point = 0;
   bool has_contour = false;
@@ -424,17 +433,17 @@ NativePath stroke_path_round(NativePathView source, float width) noexcept {
   };
   const auto finish = [&](bool closed) {
     if (!segments.size() && (has_segment || closed)) {
-      segments.append({1, contour_start, {}, contour_start});
+      append_limited(segments, Segment{1, contour_start, {}, contour_start});
       stroke_contour(output, segments, false, radius);
     } else {
       stroke_contour(output, segments, closed, radius);
     }
   };
   const auto take = [&]() {
-    if (point >= source.point_count) __builtin_trap();
+    if (point >= source.points.size()) __builtin_trap();
     return source.points[point++];
   };
-  for (std::size_t index = 0; index < source.verb_count; ++index) {
+  for (std::size_t index = 0; index < source.verbs.size(); ++index) {
     switch (source.verbs[index]) {
       case 0:
         if (has_contour) finish(false);
@@ -446,7 +455,7 @@ NativePath stroke_path_round(NativePathView source, float width) noexcept {
       case 1: {
         if (!has_contour) __builtin_trap();
         const auto end = take();
-        if (!same_point(position, end)) segments.append({1, position, {}, end});
+        if (!same_point(position, end)) append_limited(segments, Segment{1, position, {}, end});
         position = end;
         has_segment = true;
         break;
@@ -466,13 +475,13 @@ NativePath stroke_path_round(NativePathView source, float width) noexcept {
             const float t = -numerator / denominator;
             if (numerator < 0.0f && denominator > -numerator && t != 0.0f && t != 1.0f) {
               const auto extremum = evaluate(curve, t);
-              segments.append({1, position, {}, extremum});
-              segments.append({1, extremum, {}, end});
+              append_limited(segments, Segment{1, position, {}, extremum});
+              append_limited(segments, Segment{1, extremum, {}, end});
             } else {
-              segments.append({1, position, {}, end});
+              append_limited(segments, Segment{1, position, {}, end});
             }
           } else {
-            segments.append(curve);
+            append_limited(segments, curve);
           }
         }
         position = end;
@@ -483,7 +492,7 @@ NativePath stroke_path_round(NativePathView source, float width) noexcept {
         if (!has_contour) __builtin_trap();
         if (std::abs(position.x - contour_start.x) > 0x1p-14f ||
             std::abs(position.y - contour_start.y) > 0x1p-14f) {
-          segments.append({1, position, {}, contour_start});
+          append_limited(segments, Segment{1, position, {}, contour_start});
         }
         finish(true);
         segments.clear();
@@ -493,7 +502,7 @@ NativePath stroke_path_round(NativePathView source, float width) noexcept {
     }
   }
   if (has_contour) finish(false);
-  if (point != source.point_count) __builtin_trap();
+  if (point != source.points.size()) __builtin_trap();
   return output;
 }
 
@@ -540,31 +549,3 @@ NativePath flatten_path_quadratics(const NativePath& source) noexcept {
 }
 
 }  // namespace florr::client::render
-
-namespace {
-std::array<std::uint32_t, 6> result_view;
-const std::uint32_t* publish_path(florr::client::render::NativePath result) noexcept {
-  for (std::size_t index = 3; index < result_view.size(); ++index) {
-    std::free(reinterpret_cast<void*>(result_view[index]));
-  }
-  result_view = {static_cast<std::uint32_t>(result.points.size()),
-    static_cast<std::uint32_t>(result.verbs.size()), static_cast<std::uint32_t>(result.conic_weights.size()),
-    reinterpret_cast<std::uint32_t>(result.points.release()), reinterpret_cast<std::uint32_t>(result.verbs.release()),
-    reinterpret_cast<std::uint32_t>(result.conic_weights.release())};
-  return result_view.data();
-}
-}
-
-extern "C" __attribute__((export_name("native_path_stroke_round")))
-const std::uint32_t* native_path_stroke_round(const florr::client::render::NativePoint* points,
-    std::uint32_t point_count, const std::uint8_t* verbs, std::uint32_t verb_count, float width) {
-  return publish_path(florr::client::render::stroke_path_round(
-      {points, point_count, verbs, verb_count}, width));
-}
-
-extern "C" __attribute__((export_name("native_path_stroke_round_flattened")))
-const std::uint32_t* native_path_stroke_round_flattened(const florr::client::render::NativePoint* points,
-    std::uint32_t point_count, const std::uint8_t* verbs, std::uint32_t verb_count, float width) {
-  const auto stroke = florr::client::render::stroke_path_round({points, point_count, verbs, verb_count}, width);
-  return publish_path(florr::client::render::flatten_path_quadratics(stroke));
-}

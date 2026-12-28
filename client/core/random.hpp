@@ -1,22 +1,12 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
 #include <cstdint>
+#include <random>
 #include <string_view>
 
 namespace florr::client::core {
 
 inline constexpr std::string_view random_device_token = "/dev/urandom";
-
-struct RandomStateAddresses {
-  std::uint32_t device_initialized;
-  std::uint32_t engine_state;
-  std::uint32_t engine_initialized;
-};
-
-inline constexpr RandomStateAddresses original_random_state{
-    5221881, 5221884, 5221888};
 
 struct RandomDeviceHooks {
   void* context;
@@ -25,40 +15,39 @@ struct RandomDeviceHooks {
   std::uint32_t (*word)(void* context) noexcept;
 };
 
-struct EntropyHost {
-  void* context;
-  // Import a.Ga / f86: fill the supplied linear-memory range; zero is success.
-  int (*fill)(void* context, std::uint32_t destination, std::uint32_t length) noexcept;
-  void (*fail)(void* context) noexcept;
+struct RandomState {
+  bool device_initialized{};
+  // Once initialized, minstd_rand state is in [1, 2147483646].
+  std::uint32_t engine_state{1};
+  bool engine_initialized{};
 };
 
-// f586: the caller supplies its native 16-byte stack frame.
-std::uint32_t random_device_word(LinearMemory memory, std::uint32_t stack_frame,
-                                 EntropyHost host) noexcept;
-
-// Inlined minstd_rand step shared by f425/f988.
+// Invalid seeds (zero or a multiple of 2147483647) follow minstd_rand's
+// normalization to state 1; this prevents the old zero-state rejection loop.
 std::uint32_t advance_random_state(std::uint32_t state) noexcept;
 
-// f988: inclusive range sampling with rejection; only the final state is stored.
-std::uint32_t random_integer(LinearMemory memory, std::uint32_t state_address,
-                             std::uint32_t minimum, std::uint32_t maximum) noexcept;
+// Inclusive spans wrap in uint32_t, including reversed bounds. Equal bounds do
+// not consume the engine; a full-width span returns an unshifted 32-bit sample.
+std::uint32_t random_integer(std::uint32_t& state, std::uint32_t minimum,
+                             std::uint32_t maximum) noexcept;
 
 class ClientRandom {
  public:
-  ClientRandom(LinearMemory memory, RandomStateAddresses addresses,
-               RandomDeviceHooks device) noexcept
-      : memory_(memory), addresses_(addresses), device_(device) {}
+  explicit ClientRandom(RandomDeviceHooks device) noexcept;
+  ClientRandom(RandomState state, RandomDeviceHooks device) noexcept;
 
   // f425 / f511: both routes lazily initialize the same engine.
   float uniform_float(float minimum, float maximum) const noexcept;
   std::uint32_t uniform_integer(std::uint32_t minimum,
                                 std::uint32_t maximum) const noexcept;
+  RandomState state() const noexcept { return state_; }
+  void reset(RandomState state = {}) noexcept;
 
  private:
-  std::uint32_t seed() const noexcept;
+  void initialize_engine() const noexcept;
 
-  LinearMemory memory_;
-  RandomStateAddresses addresses_;
+  mutable std::minstd_rand engine_;
+  mutable RandomState state_;
   RandomDeviceHooks device_;
 };
 

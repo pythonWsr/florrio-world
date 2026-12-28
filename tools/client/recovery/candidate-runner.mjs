@@ -13,16 +13,33 @@ export async function openCandidate(candidateDirectory, imports = {}) {
   const bytes = await fs.readFile(path.join(directory, manifest.wasm.path));
   assert.equal(hash(bytes), manifest.wasm.sha256, 'Candidate Wasm hash mismatch');
   const module = await WebAssembly.compile(bytes);
+  const requiredImports = WebAssembly.Module.imports(module);
+  let wasi;
+  if (requiredImports.some(entry => entry.module === 'wasi_snapshot_preview1')) {
+    const { WASI } = await import('node:wasi');
+    wasi = new WASI({
+      version: 'preview1', args: [], env: {}, preopens: {}, returnOnExit: true,
+    });
+  }
+  const runtimeImports = wasi?.getImportObject() ?? {};
   const bindings = {};
-  for (const entry of WebAssembly.Module.imports(module)) {
+  for (const entry of requiredImports) {
     assert.equal(entry.kind, 'function', 'Unsupported candidate import kind');
     bindings[entry.module] ??= {};
-    bindings[entry.module][entry.name] = imports[entry.module]?.[entry.name] ?? (() => {
+    bindings[entry.module][entry.name] = imports[entry.module]?.[entry.name] ??
+      runtimeImports[entry.module]?.[entry.name] ?? (() => {
       throw new Error(`Unexpected candidate host call ${entry.module}.${entry.name}`);
     });
   }
   const instance = await WebAssembly.instantiate(module, bindings);
-  instance.exports.Of();
+  if (wasi) {
+    // The ABI names memory Nf, and Of owns the one-time reactor initialization.
+    wasi.initialize({ exports: {
+      memory: instance.exports.Nf, _initialize: instance.exports.Of,
+    } });
+  } else {
+    instance.exports.Of();
+  }
   assert.equal(instance.exports.Nf.buffer.byteLength, 4096 * 65536);
   assert.equal(instance.exports.yg.length, 18302);
   return { manifest, module, instance, exports: instance.exports };

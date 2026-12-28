@@ -1,55 +1,90 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
+#include "core/localization_data.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
+#include <string>
+#include <string_view>
+#include <unordered_map>
+#include <vector>
 
 namespace florr::client::core {
 
-// f386/f399 pass a string view as one i64: the low word is the linear-memory
-// address and the high word is the byte length.
-struct PackedStringView {
-  std::uint32_t address;
-  std::uint32_t length;
+struct StringKeyHash {
+  using is_transparent = void;
+
+  std::size_t operator()(std::string_view key) const noexcept {
+    std::uint32_t hash = 2166136261u;
+    for (const auto byte : key) {
+      hash ^= static_cast<unsigned char>(byte);
+      hash *= 16777619u;
+    }
+    return static_cast<std::size_t>(hash);
+  }
+
+  std::size_t operator()(const std::string& key) const noexcept {
+    return (*this)(std::string_view(key));
+  }
 };
 
-constexpr std::uint64_t pack_string_view(std::uint32_t address,
-                                         std::uint32_t length) noexcept {
-  return static_cast<std::uint64_t>(address) |
-         (static_cast<std::uint64_t>(length) << 32);
-}
+struct StringKeyEqual {
+  using is_transparent = void;
 
-constexpr PackedStringView unpack_string_view(
-    std::uint64_t packed) noexcept {
-  return PackedStringView{static_cast<std::uint32_t>(packed),
-                          static_cast<std::uint32_t>(packed >> 32)};
-}
+  bool operator()(std::string_view left, std::string_view right) const noexcept {
+    return left == right;
+  }
+};
 
-// f902 is the lazy initializer called by f386. Its body owns localization
-// data construction and is intentionally supplied as a callback until that
-// larger routine is recovered.
+// The registry stores localization/content keys as owned byte strings. Keys
+// are not required to be NUL terminated: callers provide an explicit length,
+// which keeps UTF-8 and binary fixtures safe.
+struct StringLookupResult {
+  std::uint32_t value{};
+  bool found{};
+};
+
+// f902 is the lazy initializer called before the first lookup. Missing-key
+// reporting is kept as a callback because the formatter belongs to the wider
+// client runtime, not to the registry itself.
 struct StringRegistryHooks {
   void* context{};
-  void (*initialize)(void* context, LinearMemory memory) noexcept{};
-
-  // f381/f976/f1631 format a missing translation key. The original runtime
-  // owns that formatter; this callback receives the original format literal
-  // address (376503) and the packed key view.
-  void (*report_missing)(void* context, LinearMemory memory,
-                         std::uint32_t format_address,
-                         std::uint64_t packed_key) noexcept{};
+  void (*initialize)(void* context) noexcept{};
+  void (*report_missing)(void* context,
+                         std::string_view key) noexcept{};
 };
 
-// f386. Writes the resolved u32 value at result + 0 and a one-byte found flag
-// at result + 4. On a miss both fields are zero.
-void lookup_string_value(LinearMemory memory, std::uint32_t result,
-                         std::uint64_t packed_key,
-                         const StringRegistryHooks& hooks = {}) noexcept;
+class StringRegistry {
+ public:
+  StringRegistry() = default;
 
-// f399. Returns the resolved value, reports a missing key through f381's
-// unresolved runtime boundary, and returns zero on a miss.
-std::uint32_t lookup_translation(LinearMemory memory,
-                                 std::uint64_t packed_key,
-                                 const StringRegistryHooks& hooks = {}) noexcept;
+  void reset() noexcept;
+  void reserve(std::size_t capacity);
+  void set(std::string_view key, std::uint32_t value);
+  bool erase(std::string_view key) noexcept;
+  void initialize_resources(std::span<const LocaleResource> resources);
+
+  StringLookupResult lookup(
+      std::string_view key, const StringRegistryHooks& hooks = {}) noexcept;
+  std::uint32_t translation(
+      std::string_view key, const StringRegistryHooks& hooks = {}) noexcept;
+  [[nodiscard]] std::string_view key_at(std::size_t index) const noexcept;
+  [[nodiscard]] std::string_view locale_name(
+      std::string_view locale) const noexcept;
+
+  bool initialized() const noexcept { return initialized_; }
+  std::size_t size() const noexcept { return values_.size(); }
+
+ private:
+  void ensure_initialized(const StringRegistryHooks& hooks) noexcept;
+
+  std::unordered_map<std::string, std::uint32_t, StringKeyHash, StringKeyEqual>
+      values_;
+  std::vector<std::string> keys_;
+  std::unordered_map<std::string, std::string, StringKeyHash, StringKeyEqual>
+      locale_names_;
+  bool initialized_{};
+};
 
 }  // namespace florr::client::core

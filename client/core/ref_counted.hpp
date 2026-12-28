@@ -1,38 +1,47 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
 #include <cstdint>
+#include <limits>
+#include <memory>
 
 namespace florr::client::core {
 
-// wasm call_indirect tables are represented by a host-side resolver.  The
-// resolver receives the table index loaded from the object's vtable and the
-// address that was passed as the receiver.
-struct IndirectCallImport {
-  void* context;
-  void (*invoke)(void* context, std::uint32_t table_index,
-                 std::uint32_t receiver) noexcept;
+// The ABI observed two distinct release protocols. Object releases treat a
+// zero count as the terminal decision and leave that value unchanged; shared
+// holder releases underflow zero to UINT32_MAX and then drive a holder
+// finalizer before the owner destructor.
+enum class ReleaseDecision : std::uint8_t {
+  retain,
+  finalize,
 };
 
-// f419: decrement the optional counter at object+8 and invoke the object's
-// vtable destructor when the counter wraps from zero to -1.
-void release_object(LinearMemory memory, std::uint32_t object,
-                    const IndirectCallImport& indirect) noexcept;
+struct ObjectReleaseState {
+  std::uint32_t count{};
+  bool terminal_release{};
 
-// f534: release the holder stored at object+8.  The holder's count is at +4
-// and its finalizer index is at *(holder)+8.
-void release_shared_holder(LinearMemory memory, std::uint32_t object,
-                           const IndirectCallImport& indirect) noexcept;
+  [[nodiscard]] ReleaseDecision release() noexcept;
+  [[nodiscard]] bool terminal() const noexcept { return terminal_release; }
+};
 
-// f578 is the same holder protocol using object+4.
-void release_shared_holder_at_four(LinearMemory memory, std::uint32_t object,
-                                   const IndirectCallImport& indirect) noexcept;
+struct SharedReleaseState {
+  std::uint32_t count{};
 
-// f669 installs the small vtable pointer used by this wrapper and decrements
-// the holder at object+4.  The callback is invoked when the holder reaches -1.
-std::uint32_t release_tagged_holder(
-    LinearMemory memory, std::uint32_t object,
-    const IndirectCallImport& indirect) noexcept;
+  [[nodiscard]] ReleaseDecision release() noexcept;
+  [[nodiscard]] bool terminal() const noexcept {
+    return count == std::numeric_limits<std::uint32_t>::max();
+  }
+};
+
+[[nodiscard]] ReleaseDecision release_object(
+    ObjectReleaseState& state) noexcept;
+[[nodiscard]] ReleaseDecision release_shared_holder(
+    SharedReleaseState& state) noexcept;
+
+// Candidate-facing objects use the standard library's ownership semantics.
+// This alias is deliberately only a spelling for std::shared_ptr; the
+// recovered Wasm count values above are not a replacement shared-pointer
+// implementation.
+template <class T>
+using CandidateOwner = std::shared_ptr<T>;
 
 }  // namespace florr::client::core

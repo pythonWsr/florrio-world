@@ -1,9 +1,8 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
-#include <array>
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 
 namespace florr::client::core {
 
@@ -13,22 +12,21 @@ enum class DecimalParseError : std::uint32_t {
   ResultOutOfRange = 68,
 };
 
-// Native return record: first unparsed character +0, error code +4.
-struct DecimalParseResult {
-  std::uint32_t end;
-  DecimalParseError error;
+// Typed result used by the candidate runtime. `end` is a byte index into the
+// supplied view, not a linear-memory address.
+struct ParsedDecimal32 {
+  std::size_t end{};
+  DecimalParseError error{DecimalParseError::InvalidArgument};
+  std::int32_t value{};
+
+  [[nodiscard]] bool ok() const noexcept {
+    return error == DecimalParseError::None;
+  }
 };
-static_assert(sizeof(DecimalParseResult) == 8);
 
-// Original data at 4610128; the first word is zero-filled rather than one.
-inline constexpr std::uint32_t kDecimalLeadingScaleAddress = 4610128;
-inline constexpr std::array<std::uint32_t, 10> kDecimalLeadingScales{
-    0, 10, 100, 1000, 10000, 100000, 1000000, 10000000, 100000000, 1000000000};
-
-// f596: parse [first,last), writing the i32 bit pattern only on success.
-// stack_pointer is WASM global 0; its 48-byte scratch frame does not update that global.
-void parse_signed_decimal32(LinearMemory memory, std::uint32_t result,
-                            std::uint32_t first, std::uint32_t last,
-                            std::uint32_t value, std::uint32_t stack_pointer) noexcept;
+// Parse one signed decimal i32 value from the bounded view. The accepted
+// grammar matches the client parser: optional '-' followed by one or more
+// decimal digits; parsing stops at the first non-digit after a valid prefix.
+ParsedDecimal32 parse_signed_decimal32(std::string_view input) noexcept;
 
 }  // namespace florr::client::core

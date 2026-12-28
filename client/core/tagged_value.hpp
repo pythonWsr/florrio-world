@@ -1,26 +1,34 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
 #include <cstdint>
+#include <variant>
 
 namespace florr::client::core {
 
-// Writes the boxed scalar payload at destination + 8 and its wasm type tag at
-// destination + 0. The third argument is a linear-memory source address.
-void write_u32_value(LinearMemory memory, std::uint32_t destination,
-                     std::uint32_t ignored, std::uint32_t source) noexcept;  // f5465
-void write_u16_value(LinearMemory memory, std::uint32_t destination,
-                     std::uint32_t ignored, std::uint32_t source) noexcept;  // f5466
-void write_u8_value(LinearMemory memory, std::uint32_t destination,
-                    std::uint32_t ignored, std::uint32_t source) noexcept;  // f5467
-void write_i32_value(LinearMemory memory, std::uint32_t destination,
-                     std::uint32_t ignored, std::uint32_t source) noexcept;  // f5468
-void write_i16_value(LinearMemory memory, std::uint32_t destination,
-                     std::uint32_t ignored, std::uint32_t source) noexcept;  // f5469
-void write_i8_value(LinearMemory memory, std::uint32_t destination,
-                    std::uint32_t ignored, std::uint32_t source) noexcept;  // f5470
-void write_byte_value(LinearMemory memory, std::uint32_t destination,
-                      std::uint32_t ignored, std::uint32_t source) noexcept;  // f5471
+enum class TaggedValueTag : std::uint32_t {
+  byte = 1,
+  integer = 6,
+};
+
+struct TaggedByte {
+  std::uint8_t value{};
+};
+
+struct TaggedInteger {
+  std::int64_t value{};
+};
+
+// The integer alternatives normalize their input width and signedness. A byte
+// keeps its distinct tag and does not imply normalization to bool.
+using TaggedValue = std::variant<TaggedByte, TaggedInteger>;
+
+TaggedValueTag tagged_value_tag(const TaggedValue& value) noexcept;
+TaggedValue make_integer_value(std::uint32_t value) noexcept;  // f5465
+TaggedValue make_integer_value(std::uint16_t value) noexcept;  // f5466
+TaggedValue make_integer_value(std::uint8_t value) noexcept;   // f5467
+TaggedValue make_integer_value(std::int32_t value) noexcept;   // f5468
+TaggedValue make_integer_value(std::int16_t value) noexcept;   // f5469
+TaggedValue make_integer_value(std::int8_t value) noexcept;    // f5470
+TaggedValue make_byte_value(std::uint8_t value) noexcept;      // f5471
 
 }  // namespace florr::client::core

@@ -2,22 +2,25 @@
 
 Target build: `52618caec8c835bda88ce34c17aa6214ef3f7f84`.
 
-This is a partial implementation and an evidence toolkit, not a replacement
-client. None of the A/H/B/P work packages is signed as fully accepted. The
-production startup still selects the original client. No server behavior or
-new client display has been added.
+This is an active, partial implementation and an evidence toolkit, not yet a
+replacement client. None of the A/H/B/P work packages is signed as fully
+accepted. The production startup still selects the original client. No server
+behavior or new client display has been added.
 
 ## Status
 
 The current evidence was collected on December 27, 2026 (UTC+08:00).
-The paused snapshot is based on `54ac32603d0a7eb01a3a21215cd31c38fdb350f8`;
+The active recovery line is based on `54ac32603d0a7eb01a3a21215cd31c38fdb350f8`;
 earlier evidence recorded base commit `bc89f70e3204bbded2b8800c9600bc9cdce153c3`.
 Each report records its actual input and driver hashes.
 Task identifiers below are reporting labels, not runtime inputs.
 
-Recovery is paused at the user's request. The current source, tests and
-documentation are archived on local branch `client-recovery-paused-20261227`.
-No subsequent runtime or browser-calibration batch was started.
+Recovery is active. New work is being implemented on top of the current source
+using the pinned Emscripten runtime and standard runtime libraries. The goal is
+to restore high-level client semantics and data contracts; direct frozen-heap
+address-plus-offset code, broad handwritten standard-library replacements, and
+new client visuals are out of scope. The historical reports retain their
+original conclusions and are not rewritten by this status update.
 
 | Task | Delivered | Still Required |
 | --- | --- | --- |
@@ -29,7 +32,7 @@ No subsequent runtime or browser-calibration batch was started.
 | H3 | Exact RGBA comparator, original Web command bytes and unchanged-JS layer/pixel replay | Natural browser frames, input routes, login/map/interaction samples and full renderer matrix |
 | H4 | Nineteen single-error comparator controls, ten identity/incomplete-input rejections, real original negative control | Faults through actual browser/game paths, complete H3 and semantic coverage prerequisites |
 | B1 | Independent C++20 diagnostic/release builds, locked compiler, strict floats and host ABI subset roundtrips | Complete-client host compatibility and independent acceptance |
-| B2 | XP numeric subset, player-byte reader/decoder/renderer, bounded native path stroker/flattener including original near-line quadratic reduction, Web cache/commands and bounded Settings input/state | Remaining numeric/path domains, bytes/objects, containers, clock/random, text/resources, allocator and lifetime semantics |
+| B2 | Typed numeric/clock/random primitives, packet readers/writers, localized arguments and catalogs, ordered string/resource registry, tutorial progress, player-byte reader/decoder/renderer, owned world entity/player-byte lifecycle, typed player-frame projection, bounded native path stroker/flattener, Web cache/commands, input registry, Checkbox and bounded Settings state | Complete-client startup, remaining world/renderer/object/container consumers, allocator equivalence and cross-subsystem lifetime semantics |
 | P1 | Both configurations match 398 XP boundary inputs and stateful/extreme-i64 cases; 512 seeded prior-state cases | Full-client entry/consumer evidence, side-effect order and prerequisite acceptance |
 | P2 | All 256 byte values, absence/adjacent records, full/sparse readers, 1,048 explicit decoder-to-renderer bridges and 1,901 bounded native-frame comparisons per configuration | Natural frame routes, all consumer/alias meaning, view changes and complete lifecycle |
 | P3 | Original/candidate Web command and unchanged-JS pixel replay; prior-state, phase, visibility and value-change cases; original deletion/reuse observations | Natural entry, full renderer variants, candidate lifecycle/reuse and complete environment matrix |
@@ -55,8 +58,16 @@ npm run client:diff -- --baseline build/client/example-original --candidate buil
 npm run client:diff -- --baseline build/client/example-original --candidate build/client/example-release --suite experience-boundaries --out build/client/example-release-diff
 npm run client:probe-world -- --case player-sparse-byte --out reports/local/client/example-player-byte
 npm run client:probe-world -- --case web-arrival --out reports/local/client/example-web
+npm run test:client-semantic
 npm run test:client-recovery
 ```
+
+`test:client-semantic` is the active candidate-only verification entry point.
+It exercises the independently compiled candidate through its public semantic
+exports and does not run the frozen client or compare candidate output with a
+frozen baseline. `test:client-recovery` remains available for the archived
+recovery suites; those suites include original-client differential probes and
+are not the validation command for this active phase.
 
 The C++ build reads `client/` and its pinned toolchain, not the original Wasm,
 WAT, plans, protocol specifications or server. Original binaries are used only
@@ -90,9 +101,9 @@ provide reproducible contracts and record their limitations:
 
 ## Verification Boundary
 
-The final paused snapshot passed all 138 recovery tests with zero failures
-or skipped tests. This includes the candidate-audit coverage integration and
-six new original lifecycle-boundary tests. The preceding frozen
+The historical snapshot passed all 138 recovery tests with zero failures or
+skipped tests. This includes the candidate-audit coverage integration and six
+new original lifecycle-boundary tests. The preceding frozen
 `geometry-review` batch passed all 131 tests using its diagnostic/release
 builds and the retained natural Settings browser sample.
 A prior run passed 130/131 because its sample path
@@ -103,8 +114,11 @@ these runs from later source changes and retains the failed contention run.
 Both configurations also passed 4,320 Web arrival frames and 1,235 Web
 prior-state/cache frames through the unchanged JS command interpreter, with
 zero command or pixel differences in the bounded replay domain.
-These results do not establish natural browser equivalence, full A/H/B/P
-completion, performance acceptance or permission to replace the original.
+Those historical results do not establish natural browser equivalence, full
+A/H/B/P completion, performance acceptance or permission to replace the
+original. Active-phase verification is reported separately by
+`test:client-semantic`; its result must not be merged into the historical
+differential counts.
 
 The optional partial cards can be checked with:
 
@@ -118,7 +132,10 @@ not replace the independent original denominator. The browser evidence is
 split between an original-only cold-start probe and a synthetic, parser-domain
 loopback discovery/profile fixture; neither is a production startup replacement.
 
-The next acceptance blockers are complete value/consumer tracing, feasible
+The next recovery blockers are complete value/consumer tracing, feasible
 indirect-target sets, full foundational client startup, natural settings
-candidate O/R comparison, and the remaining renderer/lifecycle/environment
-matrix. No fabricated reviewer signature or future task result is included.
+candidate entry, and the remaining renderer/lifecycle/environment matrix.
+No fabricated reviewer signature or future task result is included.
+
+See [Semantic Runtime Recovery](recovery/semantic-runtime.md) for the active
+candidate-only contract and its verification boundary.

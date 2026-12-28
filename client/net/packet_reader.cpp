@@ -1,208 +1,239 @@
 #include "net/packet_reader.hpp"
 
+#include <algorithm>
 #include <bit>
+#include <cstddef>
+#include <cstdint>
+#include <limits>
 
 namespace florr::client::net {
 
-std::uint32_t PacketReader::align() const noexcept {
-  if (!memory_.load<std::uint32_t>(address_, 12)) {
-    return memory_.load<std::uint32_t>(address_, 8);
+std::uint8_t PacketReader::byte_at(std::uint32_t index) const noexcept {
+  if (index >= bytes_.size()) return 0;
+  return std::to_integer<std::uint8_t>(bytes_[index]);
+}
+
+std::uint32_t PacketReader::align() noexcept {
+  if (!bit_cursor_) return cursor_;
+  bit_cursor_ = 0;
+  if (cursor_ == std::numeric_limits<std::uint32_t>::max()) {
+    failed_ = true;
+    return cursor_;
   }
-  memory_.store<std::uint32_t>(address_, 12, 0);
-  const auto cursor = memory_.load<std::uint32_t>(address_, 8) + 1;
-  memory_.store<std::uint32_t>(address_, 8, cursor);
-  return cursor;
+  ++cursor_;
+  return cursor_;
 }
 
-PacketReader::Input PacketReader::begin_variable() const noexcept {
-  // f1234/f1283 capture these fields before discarding a partial bit byte.
-  const auto data = memory_.load<std::uint32_t>(address_);
-  const auto length = memory_.load<std::uint32_t>(address_, 4);
-  return {data, length, align()};
+std::size_t PacketReader::remaining() const noexcept {
+  const auto position = static_cast<std::size_t>(cursor_) + (bit_cursor_ ? 1 : 0);
+  return position < bytes_.size() ? bytes_.size() - position : 0;
 }
 
-bool PacketReader::take(Input& input, std::uint8_t& value) const noexcept {
-  const auto cursor = input.cursor;
-  const auto next = cursor + 1;
-  if (next > input.length) {
+bool PacketReader::take(std::uint8_t& value) noexcept {
+  const auto current = cursor_;
+  if (current >= bytes_.size() ||
+      current == std::numeric_limits<std::uint32_t>::max()) {
     value = 0;
+    failed_ = true;
     return false;
   }
-  input.cursor = next;
-  memory_.store<std::uint32_t>(address_, 8, next);
-  value = memory_.load<std::uint8_t>(input.data + cursor);
+  cursor_ = current + 1;
+  value = byte_at(current);
   return true;
 }
 
-PacketReader::Variable32 PacketReader::variable32(Input& input, bool low_byte_only) const noexcept {
-  std::uint8_t byte;
-  if (!take(input, byte)) return {0, false};
-  std::uint32_t value = byte & 127;
-  for (std::uint32_t shift = 7; (byte & 128) && input.cursor != input.length;
+PacketReader::Variable32 PacketReader::variable32(bool low_byte_only) noexcept {
+  std::uint8_t byte{};
+  (void)align();
+  if (!take(byte)) return {};
+  std::uint32_t value = byte & 127u;
+  bool discarded_low_byte = false;
+  for (std::uint32_t shift = 7; (byte & 128u) && cursor_ < bytes_.size();
        shift += 7) {
-    // f479/f856 discard the fifth byte without loading its unused payload.
     if (shift == 28 && low_byte_only) {
-      const auto next = input.cursor + 1;
-      if (next <= input.length) {
-        input.cursor = next;
-        memory_.store<std::uint32_t>(address_, 8, next);
-      }
+      std::uint8_t discarded{};
+      (void)take(discarded);
+      discarded_low_byte = true;
       break;
     }
-    if (!take(input, byte)) break;
+    if (!take(byte)) break;
     if (shift == 28) {
       value |= static_cast<std::uint32_t>(byte) << 28;
+      if (byte > 15u) failed_ = true;
       break;
     }
-    value |= static_cast<std::uint32_t>(byte & 127) << shift;
+    value |= static_cast<std::uint32_t>(byte & 127u) << shift;
   }
+  if (!discarded_low_byte && (byte & 128u) && cursor_ >= bytes_.size()) failed_ = true;
   return {value, true};
 }
 
-// Unsigned accumulation shared by f1234 and the inlined f1538/f1568 readers.
-std::uint32_t PacketReader::read_varuint32() const noexcept {
-  auto input = begin_variable();
-  return variable32(input).value;
+std::uint32_t PacketReader::read_varuint32() noexcept {
+  return variable32().value;
 }
 
-// f1234: zigzag decoding is applied even when the encoded value was truncated.
-std::int32_t PacketReader::read_varint32() const noexcept {
+std::uint32_t PacketReader::read_sparse_delta() noexcept {
+  const auto encoded = variable32();
+  // An absent first tag byte is the sparse-list terminator, not field one.
+  return (encoded.present ? encoded.value : 1u) ^ 1u;
+}
+
+std::int32_t PacketReader::read_varint32() noexcept {
   const auto value = read_varuint32();
-  return std::bit_cast<std::int32_t>((0u - (value & 1)) ^ (value >> 1));
+  return std::bit_cast<std::int32_t>((0u - (value & 1u)) ^ (value >> 1));
 }
 
-// Unsigned accumulation stage of f1283, including the tenth-byte truncation.
-std::uint64_t PacketReader::read_varuint64() const noexcept {
-  auto input = begin_variable();
+std::uint64_t PacketReader::read_varuint64() noexcept {
+  (void)align();
   std::uint64_t value = 0;
   for (std::uint32_t shift = 0; shift <= 63; shift += 7) {
-    std::uint8_t byte;
-    if (!take(input, byte)) break;
-    value |= static_cast<std::uint64_t>(byte & 127) << shift;
-    if (!(byte & 128) || input.cursor == input.length) break;
+    std::uint8_t byte{};
+    if (!take(byte)) break;
+    value |= static_cast<std::uint64_t>(byte & 127u) << shift;
+    if (shift == 63 && (byte > 1u || (byte & 128u))) failed_ = true;
+    if (!(byte & 128u)) break;
+    if (cursor_ >= bytes_.size()) {
+      failed_ = true;
+      break;
+    }
   }
   return value;
 }
 
-// f1283.
-std::int64_t PacketReader::read_varint64() const noexcept {
+std::int64_t PacketReader::read_varint64() noexcept {
   const auto value = read_varuint64();
-  return std::bit_cast<std::int64_t>((std::uint64_t{0} - (value & 1)) ^ (value >> 1));
+  return std::bit_cast<std::int64_t>((std::uint64_t{0} - (value & 1u)) ^
+                                     (value >> 1));
 }
 
-// f1568, aligned byte sequence at body lines +7843..7885.
-std::uint8_t PacketReader::read_byte() const noexcept {
-  const auto cursor = align();
-  const auto next = cursor + 1;
-  if (next > memory_.load<std::uint32_t>(address_, 4)) return 0;
-  memory_.store<std::uint32_t>(address_, 8, next);
-  const auto data = memory_.load<std::uint32_t>(address_);
-  return memory_.load<std::uint8_t>(data + cursor);
+std::uint8_t PacketReader::read_byte() noexcept {
+  (void)align();
+  std::uint8_t value{};
+  (void)take(value);
+  return value;
 }
 
-// f2545, LSB-first bit sequence at body lines +1524..1564.
-std::uint32_t PacketReader::read_bit() const noexcept {
-  const auto cursor = memory_.load<std::uint32_t>(address_, 8);
-  const auto next = cursor + 1;
-  if (next > memory_.load<std::uint32_t>(address_, 4)) return 0;
-  const auto data = memory_.load<std::uint32_t>(address_);
-  const auto byte = memory_.load<std::uint8_t>(data + cursor);
-  const auto bit = memory_.load<std::uint32_t>(address_, 12);
+std::uint32_t PacketReader::read_bit() noexcept {
+  const auto current = cursor_;
+  const auto next = current + 1;
+  if (current >= bytes_.size() || next > bytes_.size() || next < current) {
+    failed_ = true;
+    return 0;
+  }
+  const auto byte = byte_at(current);
+  const auto bit = bit_cursor_;
   const auto next_bit = bit + 1;
-  memory_.store<std::uint32_t>(address_, 12, next_bit);
-  const auto value = (static_cast<std::uint32_t>(byte) >> (bit & 31)) & 1;
+  bit_cursor_ = next_bit;
+  const auto value = (static_cast<std::uint32_t>(byte) >> (bit & 31u)) & 1u;
   if (next_bit == 8) {
-    memory_.store<std::uint32_t>(address_, 12, 0);
-    memory_.store<std::uint32_t>(address_, 8, next);
+    bit_cursor_ = 0;
+    cursor_ = next;
   }
   return value;
 }
 
-// f1568, fixed little-endian word sequence at body lines +1414..1501.
-std::uint32_t PacketReader::read_fixed_u32() const noexcept {
-  const auto cursor = align();
-  const auto end = cursor + 4;
-  if (end > memory_.load<std::uint32_t>(address_, 4)) return 0;
-  memory_.store<std::uint32_t>(address_, 8, cursor + 1);
-  const auto data = memory_.load<std::uint32_t>(address_);
-  const auto first = memory_.load<std::uint8_t>(data + cursor);
-  memory_.store<std::uint32_t>(address_, 8, cursor + 2);
-  const auto second = memory_.load<std::uint8_t>(data + (cursor + 1));
-  memory_.store<std::uint32_t>(address_, 8, cursor + 3);
-  const auto third = memory_.load<std::uint8_t>(data + (cursor + 2));
-  memory_.store<std::uint32_t>(address_, 8, end);
-  const auto fourth = memory_.load<std::uint8_t>(data + (cursor + 3));
-  return static_cast<std::uint32_t>(first) |
-         (static_cast<std::uint32_t>(second) << 8) |
-         (static_cast<std::uint32_t>(third) << 16) |
-         (static_cast<std::uint32_t>(fourth) << 24);
+std::uint16_t PacketReader::read_fixed_u16() noexcept {
+  const auto current = align();
+  if (remaining() < 2 ||
+      current > std::numeric_limits<std::uint32_t>::max() - 2) {
+    failed_ = true;
+    return 0;
+  }
+  cursor_ = current + 2;
+  return static_cast<std::uint16_t>(byte_at(current)) |
+         (static_cast<std::uint16_t>(byte_at(current + 1)) << 8);
 }
 
-// f1568 rotates the on-wire entity word by fifteen bits after reading it.
-std::uint32_t PacketReader::read_entity_handle() const noexcept {
+std::uint32_t PacketReader::read_fixed_u32() noexcept {
+  const auto current = align();
+  if (remaining() < 4 ||
+      current > std::numeric_limits<std::uint32_t>::max() - 4) {
+    failed_ = true;
+    return 0;
+  }
+  cursor_ = current + 4;
+  return static_cast<std::uint32_t>(byte_at(current)) |
+         (static_cast<std::uint32_t>(byte_at(current + 1)) << 8) |
+         (static_cast<std::uint32_t>(byte_at(current + 2)) << 16) |
+         (static_cast<std::uint32_t>(byte_at(current + 3)) << 24);
+}
+
+std::uint32_t PacketReader::read_entity_handle() noexcept {
   return std::rotl(read_fixed_u32(), 15);
 }
 
-// f1568, sanitized f32 sequence at body lines +4588..4647.
-float PacketReader::read_finite_float32() const noexcept {
-  const auto cursor = align();
-  const auto end = cursor + 4;
-  if (end > memory_.load<std::uint32_t>(address_, 4)) return 0.0f;
-  const auto data = memory_.load<std::uint32_t>(address_);
-  const auto value = memory_.load<float>(data + cursor);
-  memory_.store<std::uint32_t>(address_, 8, end);
-  const auto exponent = (std::bit_cast<std::uint32_t>(value) >> 23) & 255;
+float PacketReader::read_finite_float32() noexcept {
+  const auto value = std::bit_cast<float>(read_fixed_u32());
+  const auto exponent = (std::bit_cast<std::uint32_t>(value) >> 23) & 255u;
   return exponent == 0 || exponent == 255 ? 0.0f : value;
 }
 
-void PacketReader::read_type_rarity(
-    std::uint32_t destination, std::uint8_t maximum_type) const noexcept {
-  auto input = begin_variable();
-  const auto encoded = variable32(input, true);
-  if (!encoded.present) {
-    memory_.store<std::uint16_t>(destination, 0, 0);
-    return;
+double PacketReader::read_float64() noexcept {
+  const auto current = align();
+  if (remaining() < 8 ||
+      current > std::numeric_limits<std::uint32_t>::max() - 8) {
+    failed_ = true;
+    return 0.0;
   }
+  std::uint64_t bits{};
+  for (std::uint32_t index = 0; index < 8; ++index) {
+    bits |= static_cast<std::uint64_t>(byte_at(current + index)) << (index * 8);
+  }
+  cursor_ = current + 8;
+  return std::bit_cast<double>(bits);
+}
+
+std::string_view PacketReader::read_cstring(std::size_t maximum_bytes) noexcept {
+  (void)align();
+  if (cursor_ > bytes_.size()) {
+    failed_ = true;
+    return {};
+  }
+  const auto count = std::min(remaining(), maximum_bytes);
+  if (!count) {
+    failed_ = true;
+    return {};
+  }
+  const auto bytes = bytes_.subspan(cursor_, count);
+  const auto terminator = std::find(bytes.begin(), bytes.end(), std::byte{});
+  const auto length = static_cast<std::size_t>(terminator - bytes.begin());
+  cursor_ += static_cast<std::uint32_t>(length);
+  if (terminator == bytes.end()) {
+    failed_ = true;
+  } else {
+    ++cursor_;
+  }
+  return {reinterpret_cast<const char*>(bytes.data()), length};
+}
+
+TypeRarity PacketReader::read_type_rarity(std::uint8_t maximum_type) noexcept {
+  const auto encoded = variable32(true);
+  if (!encoded.present) return {};
 
   const auto type = static_cast<std::uint8_t>(encoded.value);
-  memory_.store<std::uint8_t>(destination, 0, type);
-  std::uint8_t rarity = 0;
-  if (type) take(input, rarity);
-  memory_.store<std::uint8_t>(destination, 1, rarity);
-  if (!type || type > maximum_type || rarity >= 10) {
-    memory_.store<std::uint16_t>(destination, 0, 0);
-  }
+  const auto rarity = static_cast<std::uint8_t>(type ? read_byte() : 0);
+  if (!type || type > maximum_type || rarity >= 10) return {};
+  return {type, rarity};
 }
 
-// f479: the packed result is {petal type:u8, rarity:u8}.
-void PacketReader::read_petal_pair(std::uint32_t destination) const noexcept {
-  read_type_rarity(destination, 118);
+TypeRarity PacketReader::read_petal_pair() noexcept {
+  return read_type_rarity(118);
 }
 
-// f856: the packed result is {mob type:u8, rarity:u8}.
-void PacketReader::read_mob_pair(std::uint32_t destination) const noexcept {
-  read_type_rarity(destination, 84);
+TypeRarity PacketReader::read_mob_pair() noexcept {
+  return read_type_rarity(84);
 }
 
-// f597: consume a length-delimited payload and keep its first byte's low bit.
-void PacketReader::read_length_prefixed_bool(std::uint32_t destination) const noexcept {
-  const auto data = memory_.load<std::uint32_t>(address_);
-  const auto length = memory_.load<std::uint32_t>(address_, 4);
-  std::uint32_t cursor;
-  if (memory_.load<std::uint32_t>(address_, 12)) {
-    memory_.store<std::uint32_t>(address_, 12, 0);
-    cursor = memory_.load<std::uint32_t>(address_, 8) + 1;
-  } else {
-    cursor = memory_.load<std::uint32_t>(address_, 8);
-  }
-  // Unlike begin_variable(), f597 defers the aligned cursor store until a read succeeds.
-  Input input{data, length, cursor};
-  const auto requested = variable32(input).value;
-  const auto remaining = length - input.cursor;
+bool PacketReader::read_length_prefixed_bool() noexcept {
+  const auto requested = variable32().value;
+  const auto remaining = cursor_ <= bytes_.size()
+                             ? static_cast<std::uint32_t>(bytes_.size()) - cursor_
+                             : 0u;
   const auto count = remaining < requested ? remaining : requested;
-  memory_.store<std::uint32_t>(address_, 8, input.cursor + count);
-  const auto value = count ? memory_.load<std::uint8_t>(data + input.cursor) & 1 : 0;
-  memory_.store<std::uint8_t>(destination, 0, static_cast<std::uint8_t>(value));
+  if (count < requested) failed_ = true;
+  const auto value = count ? (byte_at(cursor_) & 1u) != 0 : false;
+  cursor_ += count;
+  return value;
 }
 
 }  // namespace florr::client::net

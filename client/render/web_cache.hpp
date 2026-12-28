@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace florr::client::render {
 
@@ -30,12 +31,7 @@ class WebCache {
     bool grayscale;
     bool valid;
   };
-  struct Entries {
-    Entry* data{};
-    std::uint32_t count{};
-    std::uint32_t capacity{};
-  };
-  std::array<Entries, 3> entries_{};
+  std::array<std::vector<Entry>, 3> entries_{};
   std::uint32_t next_surface_{1};
   WebCacheSelection selection_{};
 };

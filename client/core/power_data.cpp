@@ -2,11 +2,6 @@
 
 namespace florr::client::core {
 
-void write_power_data(LinearMemory memory) noexcept {
-  for (std::uint32_t i = 0; i < power_data_bits.size(); ++i) {
-    memory.store<std::uint64_t>(PowerDataLayout::begin, i * sizeof(std::uint64_t),
-                                power_data_bits[i]);
-  }
-}
+void initialize_power_data() noexcept {}
 
 }  // namespace florr::client::core

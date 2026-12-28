@@ -5,52 +5,12 @@ namespace {
 
 constexpr float full_turn = 0x1.921fb6p+2f;
 
-std::uint32_t grown_capacity(std::uint32_t capacity, std::uint32_t required,
-                            std::uint32_t initial) noexcept {
-  auto next = capacity ? capacity << 1 : initial;
-  std::uint32_t selected;
-  do {
-    selected = next;
-    next <<= 1;
-  } while (selected < required);
-  return selected;
-}
-
 }  // namespace
 
-void CanvasCommands::clear_pending(std::uint32_t buffer) const noexcept {
-  if (memory_.load<std::uint32_t>(buffer)) {
-    memory_.store<std::uint32_t>(buffer, 0, 0);
-  }
-}
-
-CanvasCommands::Allocation CanvasCommands::ensure(
-    std::uint32_t buffer, std::uint32_t capacity, std::uint32_t required,
-    std::uint32_t preserved) const noexcept {
-  if (capacity >= required) {
-    const auto data = memory_.load<std::uint32_t>(buffer, 12);
-    return {data, data};
-  }
-  const auto next = grown_capacity(capacity, required, 64);
-  const auto previous = memory_.load<std::uint32_t>(buffer, 12);
-  const auto allocation = calls_.allocate(calls_.user, next);
-  const auto copied = calls_.copy(calls_.user, allocation, previous, preserved);
-  calls_.release(calls_.user, previous);
-  memory_.store<std::uint32_t>(buffer, 12, copied);
-  memory_.store<std::uint32_t>(buffer, 8, next);
-  return {allocation, copied};
-}
-
 std::uint32_t CanvasCommands::begin(std::uint8_t opcode) const noexcept {
-  const auto buffer = addresses_.command_buffer;
-  clear_pending(buffer);
-  const auto capacity = memory_.load<std::uint32_t>(buffer, 8);
-  const auto size = memory_.load<std::uint32_t>(buffer, 4);
-  const auto next = size + 1;
-  const auto allocation = ensure(buffer, capacity, next, size);
-  memory_.store<std::uint8_t>(allocation.write_base + size, 0, opcode);
-  memory_.store<std::uint32_t>(buffer, 4, next);
-  return next;
+  if (size_ >= bytes_.size()) __builtin_trap();
+  bytes_[size_++] = static_cast<std::byte>(opcode);
+  return size_;
 }
 
 void CanvasCommands::context(std::uint8_t opcode,
@@ -312,14 +272,18 @@ void CanvasCommands::quadratic_to_path(
 }
 
 std::uint32_t CanvasCommands::create_path() const noexcept {
-  const auto id = take_id(addresses_.next_path_id, addresses_.free_paths);
-  record(61, id);
+  const auto id = take_id(next_path_id_, free_paths_, free_path_count_);
+  create_path(id);
   return id;
+}
+
+void CanvasCommands::create_path(std::uint32_t path) const noexcept {
+  record(61, path);
 }
 
 void CanvasCommands::release_path(std::uint32_t path) const noexcept {
   record(62, path);
-  return_id(addresses_.free_paths, path);
+  return_id(free_paths_, free_path_count_, path);
 }
 
 void CanvasCommands::path_move_to(std::uint32_t path, float x,
@@ -410,13 +374,13 @@ void CanvasCommands::draw_image(
 
 void CanvasCommands::release_image(std::uint32_t image) const noexcept {
   record(72, image);
-  return_id(addresses_.free_images, image);
+  return_id(free_images_, free_image_count_, image);
 }
 
 std::uint32_t CanvasCommands::create_linear_gradient(
     std::uint32_t context, float x0, float y0, float x1,
     float y1) const noexcept {
-  const auto id = take_id(addresses_.next_gradient_id, addresses_.free_gradients);
+  const auto id = take_id(next_gradient_id_, free_gradients_, free_gradient_count_);
   record(56, id, context, x0, y0, x1, y1);
   return id;
 }
@@ -430,14 +394,14 @@ std::uint32_t CanvasCommands::create_radial_gradient(
 std::uint32_t CanvasCommands::create_radial_gradient(
     std::uint32_t context, float x0, float y0, float radius0, float x1,
     float y1, float radius1) const noexcept {
-  const auto id = take_id(addresses_.next_gradient_id, addresses_.free_gradients);
+  const auto id = take_id(next_gradient_id_, free_gradients_, free_gradient_count_);
   record(57, id, context, x0, y0, radius0, x1, y1, radius1);
   return id;
 }
 
 std::uint32_t CanvasCommands::create_conic_gradient(
     std::uint32_t context, float start, float x, float y) const noexcept {
-  const auto id = take_id(addresses_.next_gradient_id, addresses_.free_gradients);
+  const auto id = take_id(next_gradient_id_, free_gradients_, free_gradient_count_);
   record(58, id, context, start, x, y);
   return id;
 }
@@ -453,60 +417,43 @@ void CanvasCommands::add_gradient_color_stop(
 
 void CanvasCommands::release_gradient(std::uint32_t gradient) const noexcept {
   record(60, gradient);
-  return_id(addresses_.free_gradients, gradient);
+  return_id(free_gradients_, free_gradient_count_, gradient);
 }
 
 void CanvasCommands::fill_text(std::uint32_t context, std::string_view text,
                                float x, float y) const noexcept {
   record(40, context, x, y);
-  append_text_bytes(addresses_.command_buffer, text);
+  append_text_bytes(text);
 }
 
 void CanvasCommands::stroke_text(std::uint32_t context, std::string_view text,
                                  float x, float y) const noexcept {
   record(41, context, x, y);
-  append_text_bytes(addresses_.command_buffer, text);
+  append_text_bytes(text);
 }
 
 std::uint32_t CanvasCommands::take_id(
-    std::uint32_t counter, std::uint32_t free_list) const noexcept {
-  const auto count = memory_.load<std::uint32_t>(free_list);
-  if (count) {
-    const auto data = memory_.load<std::uint32_t>(free_list, 8);
-    const auto id = memory_.load<std::uint32_t>(data + (count << 2) - 4);
-    memory_.store<std::uint32_t>(free_list, 0, count - 1);
+    std::uint32_t& next, std::array<std::uint32_t, 4096>& free_ids,
+    std::uint32_t& free_count) const noexcept {
+  if (free_count != 0) {
+    const auto id = free_ids[--free_count];
     return id;
   }
-  const auto id = memory_.load<std::uint32_t>(counter);
-  memory_.store<std::uint32_t>(counter, 0, id + 1);
-  return id;
+  if (next == 0) __builtin_trap();
+  return next++;
 }
 
-void CanvasCommands::return_id(std::uint32_t free_list,
+void CanvasCommands::return_id(std::array<std::uint32_t, 4096>& free_ids,
+                               std::uint32_t& free_count,
                                std::uint32_t id) const noexcept {
-  const auto capacity = memory_.load<std::uint32_t>(free_list, 4);
-  const auto count = memory_.load<std::uint32_t>(free_list);
-  const auto required = count + 1;
-  std::uint32_t data;
-  if (capacity >= required) {
-    data = memory_.load<std::uint32_t>(free_list, 8);
-  } else {
-    const auto next = grown_capacity(capacity, required, 16);
-    const auto previous = memory_.load<std::uint32_t>(free_list, 8);
-    data = calls_.allocate(calls_.user, next << 2);
-    const auto copied = calls_.copy(calls_.user, data, previous, count << 2);
-    calls_.release(calls_.user, previous);
-    memory_.store<std::uint32_t>(free_list, 8, copied);
-    memory_.store<std::uint32_t>(free_list, 4, next);
-  }
-  memory_.store<std::uint32_t>(data + (count << 2), 0, id);
-  memory_.store<std::uint32_t>(free_list, 0, required);
+  if (free_count >= free_ids.size()) __builtin_trap();
+  free_ids[free_count++] = id;
 }
 
 std::uint32_t CanvasCommands::create_surface(
     std::uint32_t flags, std::uint32_t option, std::uint32_t width,
     std::uint32_t height) const noexcept {
-  const auto id = take_id(addresses_.next_surface_id, addresses_.free_surfaces);
+  const auto id = take_id(next_surface_id_, free_surfaces_, free_surface_count_);
   record(0, id, width, height,
          static_cast<std::uint8_t>(option ? flags | 2 : flags));
   return id;
@@ -514,70 +461,20 @@ std::uint32_t CanvasCommands::create_surface(
 
 void CanvasCommands::release_surface(std::uint32_t surface) const noexcept {
   record(1, surface);
-  return_id(addresses_.free_surfaces, surface);
+  return_id(free_surfaces_, free_surface_count_, surface);
 }
 
-void CanvasCommands::append_text_bytes(
-    std::uint32_t buffer, std::string_view text) const noexcept {
+void CanvasCommands::append_text_bytes(std::string_view text) const noexcept {
   if (!text.empty() && text.size() >= 0xffffffffu) __builtin_trap();
-  const auto count = static_cast<std::uint32_t>(text.size());
-  clear_pending(buffer);
-  const auto capacity = memory_.load<std::uint32_t>(buffer, 8);
-  const auto size = memory_.load<std::uint32_t>(buffer, 4);
-  const auto required = size + count;
-  const auto allocation = ensure(buffer, capacity, required, size);
-  for (std::uint32_t index = 0; index < count; ++index) {
-    memory_.store<std::uint8_t>(
-        allocation.write_base + size + index, 0,
-        static_cast<std::uint8_t>(static_cast<unsigned char>(text[index])));
-  }
-  memory_.store<std::uint32_t>(buffer, 4, required);
-
-  clear_pending(buffer);
-  const auto trailing_capacity = memory_.load<std::uint32_t>(buffer, 8);
-  const auto next = required + 1;
-  const auto trailing = ensure(buffer, trailing_capacity, next, required);
-  memory_.store<std::uint8_t>(trailing.write_base + required, 0, 0);
-  memory_.store<std::uint32_t>(buffer, 4, next);
+  const auto count = text.size();
+  if (size_ >= bytes_.size() || count > bytes_.size() - size_ - 1u) __builtin_trap();
+  std::memcpy(bytes_.data() + size_, text.data(), count);
+  size_ += static_cast<std::uint32_t>(count);
+  bytes_[size_++] = std::byte{0};
 }
 
-void CanvasCommands::append_text(std::uint32_t buffer, std::uint32_t source,
-                                 std::uint32_t maximum_length) const noexcept {
-  if (maximum_length) {
-    const auto end = source + maximum_length;
-    auto cursor = source;
-    std::uint32_t count = 0;
-    do {
-      ++count;
-      if (memory_.load<std::uint8_t>(cursor) == 0) {
-        clear_pending(buffer);
-        const auto capacity = memory_.load<std::uint32_t>(buffer, 8);
-        const auto size = memory_.load<std::uint32_t>(buffer, 4);
-        const auto required = size + count;
-        const auto allocation = ensure(buffer, capacity, required, size);
-        // This branch uses f365's return, unlike the ordinary append branch.
-        calls_.copy(calls_.user, allocation.stored_base + size, source, count);
-        memory_.store<std::uint32_t>(buffer, 4, required);
-        return;
-      }
-      ++cursor;
-    } while (cursor != end);
-  }
-
-  clear_pending(buffer);
-  const auto capacity = memory_.load<std::uint32_t>(buffer, 8);
-  const auto size = memory_.load<std::uint32_t>(buffer, 4);
-  const auto required = size + maximum_length;
-  const auto allocation = ensure(buffer, capacity, required, size);
-  calls_.copy(calls_.user, allocation.write_base + size, source, maximum_length);
-  memory_.store<std::uint32_t>(buffer, 4, required);
-
-  clear_pending(buffer);
-  const auto trailing_capacity = memory_.load<std::uint32_t>(buffer, 8);
-  const auto next = required + 1;
-  const auto trailing = ensure(buffer, trailing_capacity, next, required);
-  memory_.store<std::uint8_t>(trailing.write_base + required, 0, 0);
-  memory_.store<std::uint32_t>(buffer, 4, next);
+void CanvasCommands::append_text(std::string_view text) const noexcept {
+  append_text_bytes(text);
 }
 
 }  // namespace florr::client::render

@@ -1,5 +1,7 @@
 #include "core/runtime_constants.hpp"
 
+#include "core/tutorial_progress.hpp"
+
 namespace florr::client::core {
 
 float constant_590(std::uint32_t) noexcept { return 0x1.388p+11f; }
@@ -56,7 +58,9 @@ std::uint64_t constant_3011(std::uint32_t, std::uint64_t,
 }
 std::int32_t constant_3012(std::uint32_t) noexcept { return 10; }
 std::int32_t constant_3333(std::uint32_t) noexcept { return 9; }
-std::int32_t constant_3371(std::uint32_t) noexcept { return 416743; }
+std::string_view constant_3371(std::uint32_t) noexcept {
+  return "SkTrimPE";
+}
 std::int32_t constant_3372(std::uint32_t) noexcept { return 1401; }
 std::int32_t constant_3382(std::uint32_t, std::uint32_t, std::uint32_t,
                            std::uint32_t, std::uint32_t, std::uint32_t) noexcept {
@@ -68,17 +72,39 @@ std::int32_t constant_5389(std::uint32_t, std::uint32_t,
                            std::uint32_t) noexcept {
   return 1;
 }
-std::int32_t constant_7138(std::uint32_t) noexcept { return 370556; }
-std::int32_t constant_7142(std::uint32_t) noexcept { return 370151; }
-std::int32_t constant_7144(std::uint32_t) noexcept { return 423051; }
-std::int32_t constant_7146(std::uint32_t) noexcept { return 422556; }
-std::int32_t constant_7148(std::uint32_t) noexcept { return 421621; }
-std::int32_t constant_7150(std::uint32_t) noexcept { return 421198; }
-std::int32_t constant_7152(std::uint32_t) noexcept { return 419964; }
-std::int32_t constant_7154(std::uint32_t) noexcept { return 419271; }
-std::int32_t constant_7156(std::uint32_t) noexcept { return 418936; }
-std::int32_t constant_7167(std::uint32_t) noexcept { return 394306; }
-std::int32_t constant_7177(std::uint32_t) noexcept { return 418716; }
+std::string_view constant_7138(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::init);
+}
+std::string_view constant_7142(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::start);
+}
+std::string_view constant_7144(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_0);
+}
+std::string_view constant_7146(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_1);
+}
+std::string_view constant_7148(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_2);
+}
+std::string_view constant_7150(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_3);
+}
+std::string_view constant_7152(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_5);
+}
+std::string_view constant_7154(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_6);
+}
+std::string_view constant_7156(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_7);
+}
+std::string_view constant_7167(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::complete);
+}
+std::string_view constant_7177(std::uint32_t) noexcept {
+  return tutorial_stage_key(TutorialStage::achievement_8);
+}
 float constant_7237(std::uint32_t) noexcept { return 0x1.b58p+12f; }
 float constant_7326(std::uint32_t) noexcept { return 0x1.d4cp+15f; }
 float constant_7369(std::uint32_t) noexcept { return 0x1.7cf3dp+5f; }

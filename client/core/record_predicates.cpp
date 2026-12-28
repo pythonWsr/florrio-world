@@ -1,169 +1,104 @@
 #include "core/record_predicates.hpp"
 
+#include "core/animation_tables.hpp"
+
+#include <algorithm>
+
 namespace florr::client::core {
 
-float descriptor_scale_5(LinearMemory memory,
-                         std::uint32_t descriptor) noexcept {
-  const auto table = memory.load<std::uint8_t>(descriptor, 28) != 0 ? 4422848u
-                                                                      : 4422928u;
-  const auto index = memory.load<std::uint8_t>(descriptor, 5);
-  return static_cast<float>(
-      memory.load<double>(table + index * 8u) * 5.0);
+bool record_ready_or_flag(RecordReadiness state) noexcept {
+  return state.primary_flag == 0 || (state.secondary_flags & 16u) == 0;
 }
 
-std::uint32_t record_ready_or_flag(LinearMemory memory, std::uint32_t,
-                                   std::uint32_t record) noexcept {
-  const auto first = memory.load<std::uint32_t>(record, 64);
-  if (memory.load<std::uint8_t>(first, 12) == 0) return 1;
-  const auto second = memory.load<std::uint32_t>(record, 96);
-  return (memory.load<std::uint8_t>(second, 12) & 16u) == 0;
+bool copy_byte_range(std::span<const std::byte> source,
+                     std::span<std::byte> destination) noexcept {
+  if (destination.size() < source.size()) return false;
+  std::copy(source.begin(), source.end(), destination.begin());
+  return true;
 }
 
-std::uint32_t copy_byte_range(LinearMemory memory, std::uint32_t,
-                              std::uint32_t source_begin,
-                              std::uint32_t source_end,
-                              std::uint32_t destination) noexcept {
-  auto source = source_begin;
-  auto target = destination;
-  while (source != source_end) {
-    memory.store<std::uint8_t>(target++, 0, memory.load<std::uint8_t>(source++));
-  }
-  return source_end;
+bool widen_signed_byte_range(
+    std::span<const std::int8_t> source,
+    std::span<std::int32_t> destination) noexcept {
+  if (destination.size() < source.size()) return false;
+  std::transform(source.begin(), source.end(), destination.begin(),
+                 [](std::int8_t value) {
+                   return static_cast<std::int32_t>(value);
+                 });
+  return true;
 }
 
-std::uint32_t widen_signed_byte_range(LinearMemory memory, std::uint32_t,
-                                      std::uint32_t source_begin,
-                                      std::uint32_t source_end,
-                                      std::uint32_t destination) noexcept {
-  auto source = source_begin;
-  auto target = destination;
-  while (source != source_end) {
-    memory.store<std::int32_t>(target, 0,
-                               memory.load<std::int8_t>(source++));
-    target += 4;
-  }
-  return source_end;
+std::optional<std::uint8_t> select_byte_or_record(
+    std::uint32_t value) noexcept {
+  if ((value & 0x80u) != 0) return std::nullopt;
+  return static_cast<std::uint8_t>(value);
 }
 
-std::int32_t read_signed_byte_at_9(LinearMemory memory,
-                                   std::uint32_t record) noexcept {
-  return memory.load<std::int8_t>(record, 9);
+std::optional<std::uint32_t> select_word_or_pointer(
+    RecordWordSelection value) noexcept {
+  if (!value.indirect) return std::nullopt;
+  return value.word;
 }
 
-std::int32_t read_signed_byte_at_8(LinearMemory memory,
-                                   std::uint32_t record) noexcept {
-  return memory.load<std::int8_t>(record, 8);
+bool nested_record_has_payload(RecordPayloadState state) noexcept {
+  return state.descriptor_present && state.payload != 0;
 }
 
-std::uint32_t read_word_at_12(LinearMemory memory,
-                              std::uint32_t record) noexcept {
-  return memory.load<std::uint32_t>(record, 12);
+bool less_x(RecordFloatPosition left, RecordFloatPosition right) noexcept {
+  return right.x < left.x;
 }
 
-std::uint32_t read_word_at_8(LinearMemory memory,
-                             std::uint32_t record) noexcept {
-  return memory.load<std::uint32_t>(record, 8);
+bool greater_x(RecordFloatPosition left, RecordFloatPosition right) noexcept {
+  return left.x < right.x;
 }
 
-std::uint32_t select_byte_or_record(LinearMemory memory, std::uint32_t record,
-                                    std::uint32_t value) noexcept {
-  return (value & 0x80u) != 0 ? record : (value & 0xffu);
+bool less_y(RecordFloatPosition left, RecordFloatPosition right) noexcept {
+  return right.y < left.y;
 }
 
-std::uint32_t select_word_or_pointer(LinearMemory memory,
-                                     std::uint32_t record) noexcept {
-  const auto word = memory.load<std::uint32_t>(record);
-  const auto bit = (memory.load<std::uint8_t>(record, 11) & 0x80u) >> 7;
-  return bit != 0 ? word : record;
+bool greater_y(RecordFloatPosition left, RecordFloatPosition right) noexcept {
+  return left.y < right.y;
 }
 
-std::uint32_t nested_record_has_payload(LinearMemory memory,
-                                        std::uint32_t record) noexcept {
-  const auto nested = memory.load<std::uint32_t>(record - 25347u);
-  const auto descriptor = memory.load<std::uint32_t>(nested, 1096);
-  if (descriptor == 0) return 0;
-  const auto payload = memory.load<std::uint32_t>(nested, 1104);
-  return memory.load<std::uint32_t>(payload) != 0;
+double subtract_position_component(double begin, double end) noexcept {
+  return end - begin;
 }
 
-std::uint32_t less_x(LinearMemory memory, std::uint32_t left,
-                     std::uint32_t right) noexcept {
-  return memory.load<float>(right, 8) < memory.load<float>(left, 8);
+RecordPosition subtract_position(RecordPosition begin,
+                                 RecordPosition end) noexcept {
+  return {subtract_position_component(begin.x, end.x),
+          subtract_position_component(begin.y, end.y)};
 }
 
-std::uint32_t greater_x(LinearMemory memory, std::uint32_t left,
-                        std::uint32_t right) noexcept {
-  return memory.load<float>(left, 8) < memory.load<float>(right, 8);
+bool record_matches_pair(RecordPairMatch record,
+                         RecordBytePair other) noexcept {
+  return !record.blocked && record.key.first == other.first &&
+         record.key.second == other.second;
 }
 
-std::uint32_t less_y(LinearMemory memory, std::uint32_t left,
-                     std::uint32_t right) noexcept {
-  return memory.load<float>(right, 12) < memory.load<float>(left, 12);
+bool record_fields_differ(const RecordFieldKey& left,
+                          const RecordFieldKey& right) noexcept {
+  return left != right;
 }
 
-std::uint32_t greater_y(LinearMemory memory, std::uint32_t left,
-                        std::uint32_t right) noexcept {
-  return memory.load<float>(left, 12) < memory.load<float>(right, 12);
+bool record_fields_equal(const RecordFieldKey& left,
+                         const RecordFieldKey& right) noexcept {
+  return left == right;
 }
 
-void subtract_position(LinearMemory memory, std::uint32_t destination,
-                       std::uint32_t source, double) noexcept {
-  memory.store<double>(destination, 0, memory.load<double>(source, 16) -
-                                          memory.load<double>(source));
-  memory.store<double>(destination, 8, memory.load<double>(source, 24) -
-                                          memory.load<double>(source, 8));
+bool animation_bucket(std::uint8_t value) noexcept {
+  return value < 10;
 }
 
-std::uint32_t record_matches_pair(LinearMemory memory, std::uint32_t record,
-                                  std::uint32_t pair) noexcept {
-  if (memory.load<std::uint8_t>(record, 27) != 0) return 0;
-  return memory.load<std::uint8_t>(record, 24) == memory.load<std::uint8_t>(pair) &&
-         memory.load<std::uint8_t>(record, 25) ==
-             memory.load<std::uint8_t>(pair, 1);
+float animation_time_scale(std::uint8_t index) noexcept {
+  return kAnimationTimeScaleTable.value(index);
 }
 
-std::uint32_t read_second_byte(LinearMemory memory, std::uint32_t,
-                               std::uint32_t record) noexcept {
-  return memory.load<std::uint8_t>(record, 1);
-}
-
-std::uint32_t record_fields_differ(LinearMemory memory, std::uint32_t,
-                                   std::uint32_t left,
-                                   std::uint32_t right) noexcept {
-  return memory.load<std::uint16_t>(left) != memory.load<std::uint16_t>(right) ||
-         memory.load<std::uint32_t>(left, 4) != memory.load<std::uint32_t>(right, 4) ||
-         memory.load<std::uint32_t>(left, 16) != memory.load<std::uint32_t>(right, 16);
-}
-
-std::uint32_t record_fields_equal(LinearMemory memory, std::uint32_t,
-                                  std::uint32_t left,
-                                  std::uint32_t right) noexcept {
-  return memory.load<std::uint16_t>(left) == memory.load<std::uint16_t>(right) &&
-         memory.load<std::uint32_t>(left, 4) == memory.load<std::uint32_t>(right, 4) &&
-         memory.load<std::uint32_t>(left, 16) == memory.load<std::uint32_t>(right, 16);
-}
-
-std::uint32_t read_byte_2096(LinearMemory memory,
-                             std::uint32_t record) noexcept {
-  return memory.load<std::uint8_t>(record, 2096);
-}
-
-std::uint32_t animation_bucket(LinearMemory memory,
-                               std::uint32_t record) noexcept {
-  return memory.load<std::uint8_t>(record, 104) < 10;
-}
-
-float animation_time_scale(LinearMemory memory,
-                           std::uint32_t record) noexcept {
-  const auto index = memory.load<std::uint8_t>(record, 5);
-  return memory.load<float>(4533952u + (index << 2));
-}
-
-float rarity_time_scale(LinearMemory memory,
-                        std::uint32_t record) noexcept {
-  const auto value = memory.load<std::uint8_t>(record, 5);
-  const auto selected = value < 8 ? 8u : value;
-  return static_cast<float>((9u - selected) * 1000.0);
+float rarity_time_scale(std::uint8_t rarity) noexcept {
+  const auto selected =
+      rarity < 8 ? 8u : static_cast<std::uint32_t>(rarity);
+  const auto wrapped = static_cast<std::uint8_t>(9u - selected);
+  return static_cast<float>(wrapped * 1000.0);
 }
 
 }  // namespace florr::client::core

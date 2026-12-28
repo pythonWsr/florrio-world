@@ -3,14 +3,15 @@
 #include "ui/settings.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace florr::client::input {
 
 struct SettingsPointer {
   float x{};
   float y{};
-  std::uint8_t down{};
-  std::uint8_t pressed_field{0xff};
+  bool down{};
+  std::optional<ui::SettingField> pressed_field{};
 };
 
 void reset(SettingsPointer& pointer) noexcept;

@@ -1,44 +1,59 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
 #include "core/scalar_animation.hpp"
 
 #include <cstdint>
+#include <optional>
 
 namespace florr::client::world {
 
-struct TransformTrigonometry {
-  void* context;
-  // Original f400 and f405, respectively.
-  double (*sine)(void* context, double angle) noexcept;
-  double (*cosine)(void* context, double angle) noexcept;
+struct TransformPoint {
+  double x{};
+  double y{};
+
+  bool operator==(const TransformPoint&) const = default;
 };
 
-class TransformResolver {
- public:
-  TransformResolver(core::LinearMemory memory, core::ScalarClock clock,
-                    TransformTrigonometry trigonometry,
-                    std::uint32_t& stack_pointer) noexcept
-      : memory_(memory), clock_(clock), trigonometry_(trigonometry),
-        stack_pointer_(stack_pointer) {}
-
-  // f452: resolve cached world coordinates at +360/+368 and angle at +376.
-  void resolve_world(std::uint32_t transform) const noexcept;
-
-  // f2548: update map binding, sample local XY, and apply the selected-view offset.
-  void sample_local_position(std::uint32_t destination, std::uint32_t transform) const noexcept;
-
- private:
-  std::uint32_t map_for_reference(std::uint32_t entity) const noexcept;
-  void rebind_map(std::uint32_t transform, std::uint32_t temporary) const noexcept;
-  void replace_map_reference(std::uint32_t binding, std::uint32_t desired_map,
-                             std::uint32_t temporary) const noexcept;
-
-  core::LinearMemory memory_;
-  core::ScalarClock clock_;
-  TransformTrigonometry trigonometry_;
-  // Shared mutable WASM global 0.
-  std::uint32_t& stack_pointer_;
+struct TransformPose {
+  TransformPoint position{};
+  double angle{};
 };
+
+struct TransformMapId {
+  std::uint32_t value{};
+
+  bool operator==(const TransformMapId&) const = default;
+};
+
+struct TransformState {
+  core::TransformAnimation animation{};
+  std::optional<TransformMapId> bound_map{};
+  TransformState* parent{};
+  bool independent_angle{};
+  bool resolved{};
+  TransformPose world{};
+};
+
+struct TransformView {
+  std::optional<TransformMapId> active_map{};
+  const TransformState* selected{};
+  TransformPoint selected_offset{};
+};
+
+bool rebind_transform_map(TransformState& transform,
+                          std::optional<TransformMapId> desired_map,
+                          core::ScalarClock clock) noexcept;
+TransformPoint sample_local_position(TransformState& transform,
+                                    const TransformView& view,
+                                    core::ScalarClock clock) noexcept;
+TransformPose compose_world_transform(TransformPoint local, double angle,
+                                     const TransformPose& parent,
+                                     bool independent_angle) noexcept;
+const TransformPose& update_world(TransformState& transform,
+                                 const TransformView& view,
+                                 core::ScalarClock clock) noexcept;
+const TransformPose& resolve_world(TransformState& transform,
+                                  const TransformView& view,
+                                  core::ScalarClock clock) noexcept;
 
 }  // namespace florr::client::world

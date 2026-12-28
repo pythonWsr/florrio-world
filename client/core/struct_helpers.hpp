@@ -1,88 +1,186 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
+#include "core/numeric_format.hpp"
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace florr::client::core {
 
-// Raw little-endian integer readers from the binary codec family.
-std::uint32_t load_u32(LinearMemory memory, std::uint32_t address) noexcept;  // f3236
-std::uint32_t load_u24(LinearMemory memory, std::uint32_t address) noexcept;  // f3237
-std::uint32_t load_u16(LinearMemory memory, std::uint32_t address) noexcept;  // f3238
+// These records describe the values exchanged by the recovered helper family.
+// Wasm addresses and field offsets are decoded by the host ABI adapter.
+struct BytePair {
+  std::uint8_t first{};
+  std::uint8_t second{};
+};
 
-std::uint32_t read_nested_plus_4(LinearMemory memory, std::uint32_t address,
-                                 std::uint32_t ignored) noexcept;  // f872
-std::uint32_t indexed_record_address(LinearMemory memory, std::uint32_t base,
-                                     std::uint32_t index) noexcept;  // f932
-void copy_nested_word_pair(LinearMemory memory, std::uint32_t destination,
-                           std::uint32_t base,
-                           std::uint32_t ignored) noexcept;  // f942
-std::uint32_t store_argument_return_three(
-    LinearMemory memory, std::uint32_t ignored0, std::uint32_t ignored1,
-    std::uint32_t value, std::uint32_t ignored3,
-    std::uint32_t destination) noexcept;  // f1007
-float read_nested_f32(LinearMemory memory, std::uint32_t base,
-                      std::uint32_t ignored) noexcept;  // f1030
-void write_tagged_eleven(LinearMemory memory, std::uint32_t destination,
-                         std::uint32_t ignored0,
-                         std::uint32_t ignored1) noexcept;  // f1100
-void copy_two_words(LinearMemory memory, std::uint32_t destination,
-                    std::uint32_t source,
-                    std::uint32_t ignored) noexcept;  // f1145
-std::uint32_t equal_loaded_words(LinearMemory memory, std::uint32_t ignored,
-                                 std::uint32_t left,
-                                 std::uint32_t right) noexcept;  // f1551
-std::uint32_t read_byte_628(LinearMemory memory,
-                            std::uint32_t address) noexcept;  // f1574
-std::uint32_t read_byte_629(LinearMemory memory,
-                            std::uint32_t address) noexcept;  // f2440
-std::uint32_t read_byte_632(LinearMemory memory,
-                            std::uint32_t address) noexcept;  // f5243
-std::uint32_t read_byte_1801(LinearMemory memory,
-                             std::uint32_t address) noexcept;  // f4015
-std::uint32_t greater_than_point_9999(
-    LinearMemory memory, std::uint32_t ignored,
-    std::uint32_t address) noexcept;  // f1951
-std::uint32_t equal_two_bytes(LinearMemory memory, std::uint32_t ignored,
-                              std::uint32_t left,
-                              std::uint32_t right) noexcept;  // f1952
-void clear_edge_bytes(LinearMemory memory, std::uint32_t destination,
-                      std::uint32_t ignored0,
-                      std::uint32_t ignored1) noexcept;  // f1953
-void copy_u16(LinearMemory memory, std::uint32_t destination,
-              std::uint32_t ignored, std::uint32_t source) noexcept;  // f2101
-std::uint32_t select_record_or_zero(LinearMemory memory, std::uint32_t record,
-                                    std::uint32_t other) noexcept;  // f2345
-void copy_u32(LinearMemory memory, std::uint32_t ignored0,
-              std::uint32_t destination, std::uint32_t source) noexcept;  // f2392
-std::uint32_t unequal_loaded_words(LinearMemory memory, std::uint32_t ignored,
-                                   std::uint32_t left,
-                                   std::uint32_t right) noexcept;  // f2396
-void write_six_and_copy_pair(LinearMemory memory, std::uint32_t destination,
-                             std::uint32_t ignored,
-                             std::uint32_t source) noexcept;  // f2437
+struct EdgeBytes {
+  std::uint8_t first{};
+  std::uint8_t last{};
+};
 
-// Small field/record helpers used by the client-side animation structures.
-float read_f32_field(LinearMemory memory, std::uint32_t ignored,
-                     std::uint32_t address) noexcept;  // f3513
-float read_f32_or_90(LinearMemory memory, std::uint32_t ignored,
-                     std::uint32_t address) noexcept;  // f3514
-void copy_record_word_pair(LinearMemory memory, std::uint32_t destination,
-                           std::uint32_t ignored,
-                           std::uint32_t record) noexcept;  // f3515
-void copy_selected_word_pair_plus_4(
-    LinearMemory memory, std::uint32_t destination, std::uint32_t owner,
-    std::uint32_t record) noexcept;  // f3516
-void copy_selected_word_pair(
-    LinearMemory memory, std::uint32_t destination, std::uint32_t owner,
-    std::uint32_t record) noexcept;  // f3517
-std::uint32_t read_field_plus_8(LinearMemory memory, std::uint32_t ignored,
-                                std::uint32_t address) noexcept;  // f3518
-std::int32_t constant_minus_two(LinearMemory memory, std::uint32_t ignored,
-                                std::uint32_t address) noexcept;  // f3519
-std::uint32_t equal_first_bytes(LinearMemory memory, std::uint32_t ignored,
-                                std::uint32_t left,
-                                std::uint32_t right) noexcept;  // f3520
+struct IndexedValueRecord {
+  WordPair metadata{};
+  WordPair value{};
+};
+
+struct StoredWord {
+  std::uint32_t value{};
+  std::uint32_t status{3};
+};
+
+struct TaggedFloat {
+  float value{};
+  bool present{};
+};
+
+struct PairKey {
+  std::uint8_t first{};
+  std::uint8_t second{};
+};
+
+struct PairMatchRecord {
+  PairKey key{};
+  std::uint32_t selected{};
+};
+
+struct OptionalFloat {
+  float value{};
+  bool present{};
+};
+
+struct ConditionalWordPair {
+  bool alternate{};
+  WordPair primary{};
+  WordPair secondary{};
+};
+
+struct OwnerWordPairSelection {
+  bool record_selected{};
+  WordPair record_pair{};
+  WordPair owner_pair{};
+};
+
+struct TaggedWordPair {
+  std::uint32_t tag{};
+  WordPair words{};
+};
+
+[[nodiscard]] std::uint16_t read_u16_le(
+    std::span<const std::byte> bytes) noexcept;
+[[nodiscard]] std::uint32_t read_u24_le(
+    std::span<const std::byte> bytes) noexcept;
+[[nodiscard]] std::uint32_t read_u32_le(
+    std::span<const std::byte> bytes) noexcept;
+
+[[nodiscard]] std::uint16_t read_u16_le(
+    std::span<const std::uint8_t> bytes) noexcept;
+[[nodiscard]] std::uint32_t read_u24_le(
+    std::span<const std::uint8_t> bytes) noexcept;
+[[nodiscard]] std::uint32_t read_u32_le(
+    std::span<const std::uint8_t> bytes) noexcept;
+
+[[nodiscard]] const WordPair& indexed_record_value(
+    std::span<const IndexedValueRecord> records, std::size_t index) noexcept;
+
+[[nodiscard]] constexpr WordPair copy_word_pair(WordPair value) noexcept {
+  return value;
+}
+
+[[nodiscard]] constexpr StoredWord store_argument(
+    std::uint32_t value) noexcept {
+  return {value, 3};
+}
+
+[[nodiscard]] constexpr TaggedFloat tagged_eleven() noexcept {
+  return {11.0f, true};
+}
+
+[[nodiscard]] constexpr TaggedWordPair tagged_six(WordPair words) noexcept {
+  return {6, words};
+}
+
+[[nodiscard]] constexpr bool equal_word(std::uint32_t left,
+                                        std::uint32_t right) noexcept {
+  return left == right;
+}
+
+[[nodiscard]] constexpr bool unequal_word(std::uint32_t left,
+                                          std::uint32_t right) noexcept {
+  return left != right;
+}
+
+[[nodiscard]] bool greater_than_point_9999(float value) noexcept;
+
+[[nodiscard]] constexpr bool equal_bytes(BytePair left,
+                                         BytePair right) noexcept {
+  return left.first == right.first && left.second == right.second;
+}
+
+[[nodiscard]] constexpr EdgeBytes clear_edges(EdgeBytes value) noexcept {
+  value.first = 0;
+  value.last = 0;
+  return value;
+}
+
+[[nodiscard]] constexpr std::uint16_t copy_u16(
+    std::uint16_t value) noexcept {
+  return value;
+}
+
+[[nodiscard]] constexpr std::uint32_t copy_u32(
+    std::uint32_t value) noexcept {
+  return value;
+}
+
+[[nodiscard]] constexpr std::uint32_t select_record_or_zero(
+    PairMatchRecord record, PairKey other) noexcept {
+  return record.key.first == other.first && record.key.second == other.second
+             ? record.selected
+             : 0;
+}
+
+[[nodiscard]] constexpr float select_float(OptionalFloat value) noexcept {
+  return value.present ? value.value : 90.0f;
+}
+
+[[nodiscard]] constexpr WordPair select_conditional_pair(
+    ConditionalWordPair value) noexcept {
+  return value.alternate ? value.secondary : value.primary;
+}
+
+[[nodiscard]] constexpr WordPair select_owner_pair(
+    OwnerWordPairSelection value) noexcept {
+  return value.record_selected ? value.record_pair : value.owner_pair;
+}
+
+[[nodiscard]] constexpr float read_f32_or_90(OptionalFloat value) noexcept {
+  return select_float(value);
+}
+
+[[nodiscard]] constexpr WordPair copy_record_word_pair(
+    ConditionalWordPair value) noexcept {
+  return select_conditional_pair(value);
+}
+
+[[nodiscard]] constexpr WordPair copy_selected_word_pair_plus_4(
+    OwnerWordPairSelection value) noexcept {
+  return select_owner_pair(value);
+}
+
+[[nodiscard]] constexpr WordPair copy_selected_word_pair(
+    OwnerWordPairSelection value) noexcept {
+  return select_owner_pair(value);
+}
+
+[[nodiscard]] constexpr std::int32_t constant_minus_two() noexcept {
+  return -2;
+}
+
+[[nodiscard]] constexpr bool equal_first_bytes(std::uint8_t left,
+                                               std::uint8_t right) noexcept {
+  return left == right;
+}
 
 }  // namespace florr::client::core

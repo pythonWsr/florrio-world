@@ -27,6 +27,7 @@
     "client:web-render-compare": "node tools/client/recovery/web-render-compare.mjs",
     "client:probe-browser": "node tools/client/recovery/browser-original.mjs",
     "client:browser-settings": "node tools/client/recovery/browser-settings.mjs",
+    "test:client-semantic": "node tools/client/recovery/test-semantic.mjs",
     "test:client-recovery": "node --test tests/client/*.test.mjs",
     "build": "npm run protocol:check && cmake -S . -B build/world/native -DCMAKE_BUILD_TYPE=Release && cmake --build build/world/native --parallel 4",
     "build:dev": "npm run build && cmake --build build/world/native --parallel 4 --target world_host_dev",

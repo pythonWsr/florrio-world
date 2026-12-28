@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <string_view>
 
 namespace florr::client::core {
 
@@ -52,7 +53,7 @@ std::uint64_t constant_3011(std::uint32_t ignored0, std::uint64_t ignored1,
                             std::uint32_t ignored2) noexcept;  // f3011
 std::int32_t constant_3012(std::uint32_t ignored) noexcept;  // f3012
 std::int32_t constant_3333(std::uint32_t ignored) noexcept;  // f3333
-std::int32_t constant_3371(std::uint32_t ignored) noexcept;  // f3371
+std::string_view constant_3371(std::uint32_t ignored) noexcept;  // f3371
 std::int32_t constant_3372(std::uint32_t ignored) noexcept;  // f3372
 std::int32_t constant_3382(std::uint32_t ignored0, std::uint32_t ignored1,
                            std::uint32_t ignored2, std::uint32_t ignored3,
@@ -61,17 +62,17 @@ std::int32_t constant_3383(std::uint32_t ignored) noexcept;  // f3383
 std::int32_t constant_3533(std::uint32_t ignored0, float ignored1) noexcept;  // f3533
 std::int32_t constant_5389(std::uint32_t ignored0, std::uint32_t ignored1,
                            std::uint32_t ignored2) noexcept;  // f5389
-std::int32_t constant_7138(std::uint32_t ignored) noexcept;  // f7138
-std::int32_t constant_7142(std::uint32_t ignored) noexcept;  // f7142
-std::int32_t constant_7144(std::uint32_t ignored) noexcept;  // f7144
-std::int32_t constant_7146(std::uint32_t ignored) noexcept;  // f7146
-std::int32_t constant_7148(std::uint32_t ignored) noexcept;  // f7148
-std::int32_t constant_7150(std::uint32_t ignored) noexcept;  // f7150
-std::int32_t constant_7152(std::uint32_t ignored) noexcept;  // f7152
-std::int32_t constant_7154(std::uint32_t ignored) noexcept;  // f7154
-std::int32_t constant_7156(std::uint32_t ignored) noexcept;  // f7156
-std::int32_t constant_7167(std::uint32_t ignored) noexcept;  // f7167
-std::int32_t constant_7177(std::uint32_t ignored) noexcept;  // f7177
+std::string_view constant_7138(std::uint32_t ignored) noexcept;  // f7138
+std::string_view constant_7142(std::uint32_t ignored) noexcept;  // f7142
+std::string_view constant_7144(std::uint32_t ignored) noexcept;  // f7144
+std::string_view constant_7146(std::uint32_t ignored) noexcept;  // f7146
+std::string_view constant_7148(std::uint32_t ignored) noexcept;  // f7148
+std::string_view constant_7150(std::uint32_t ignored) noexcept;  // f7150
+std::string_view constant_7152(std::uint32_t ignored) noexcept;  // f7152
+std::string_view constant_7154(std::uint32_t ignored) noexcept;  // f7154
+std::string_view constant_7156(std::uint32_t ignored) noexcept;  // f7156
+std::string_view constant_7167(std::uint32_t ignored) noexcept;  // f7167
+std::string_view constant_7177(std::uint32_t ignored) noexcept;  // f7177
 float constant_7237(std::uint32_t ignored) noexcept;  // f7237
 float constant_7326(std::uint32_t ignored) noexcept;  // f7326
 float constant_7369(std::uint32_t ignored) noexcept;  // f7369

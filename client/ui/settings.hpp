@@ -17,8 +17,15 @@ struct SettingsCommand {
   std::array<std::uint8_t, 32> bytes{};
 };
 
+struct SettingToggle {
+  bool enabled{};
+  bool modified{};
+};
+
 struct SettingsModel {
-  std::array<std::uint8_t, 61> fields{};
+  SettingToggle equip_drops{};
+  SettingToggle receive_squad_invites{};
+  SettingToggle hide_other_petals{};
   std::array<SettingsCommand, 16> queue{};
   std::uint8_t queue_head{};
   std::uint8_t queue_size{};

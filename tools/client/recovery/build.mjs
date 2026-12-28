@@ -196,18 +196,88 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
   const module = await WebAssembly.compile(wasm);
   const exports = WebAssembly.Module.exports(module);
   const imports = WebAssembly.Module.imports(module);
-  const subsystemExports = ['experience_update', 'experience_state', 'web_arrival_step',
+  const subsystemExports = ['experience_update', 'experience_state',
+    'level_growth', 'level_base_health', 'level_body_damage',
+    'level_health_with_talent', 'web_arrival_step',
     'web_geometry_build', 'web_animation_step', 'web_cache_select', 'web_cache_reset', 'web_cache_invalidate',
     'web_render_frame', 'web_render_reset',
     'player_byte_render', 'player_render_reset', 'player_render_commands',
     'player_render_command_bytes', 'player_render_set_clock', 'player_byte_decode_prefix',
-    'player_byte_decode_sparse', 'player_byte_reset_fields', 'player_byte_read_u32'];
+    'player_byte_decode_sparse', 'player_byte_reset_fields', 'player_byte_read_u32',
+    'player_frame_render'];
   subsystemExports.push(
+    'tutorial_reset', 'tutorial_restore', 'tutorial_stage', 'tutorial_active',
+    'tutorial_skip_completed', 'tutorial_advance_requested',
+    'tutorial_request_advance', 'tutorial_advance', 'tutorial_finish',
+    'tutorial_saved_key_size', 'tutorial_saved_key_copy',
+    'tutorial_storage_key_copy',
     'input_rectangle', 'input_rectangle_hit',
     'settings_reset', 'settings_readiness', 'settings_sequence', 'settings_page',
     'settings_advance', 'settings_alpha_step', 'settings_flush', 'settings_interactive', 'settings_hit', 'settings_pointer_press',
     'settings_pointer_move', 'settings_pointer_release', 'settings_value', 'settings_dirty',
-    'settings_queue_count', 'settings_queue_read', 'settings_queue_pop');
+    'settings_queue_count', 'settings_queue_read', 'settings_queue_pop',
+    'canvas_reset', 'canvas_command_size', 'canvas_command_data',
+    'canvas_save', 'canvas_restore', 'canvas_fill_text',
+    'canvas_create_path', 'canvas_release_path',
+    'decimal_parse_signed32',
+    'string_registry_reset', 'string_registry_reserve', 'string_registry_set',
+    'string_registry_erase', 'string_registry_lookup', 'string_registry_lookup_value',
+    'string_registry_translate', 'string_registry_size', 'string_registry_initialized',
+    'string_registry_initialize_embedded', 'string_registry_initialize_count',
+    'string_registry_missing_count', 'string_registry_missing_copy',
+    'string_registry_key_copy', 'string_registry_locale_name_copy',
+    'native_path_stroke_round', 'native_path_stroke_round_flattened',
+    'numeric_format_four', 'numeric_stream_base',
+    'numeric_parse_value', 'numeric_parse_end', 'numeric_parse_status',
+    'numeric_shift_left', 'numeric_shift_right', 'numeric_scan_first_different');
+  subsystemExports.push(
+    'byte_memory_copy', 'byte_memory_move', 'byte_memory_fill',
+    'byte_memory_compare', 'byte_memory_find', 'byte_memory_string_length',
+    'byte_memory_compare_strings', 'byte_memory_compare_strings_n',
+    'byte_memory_compare_ascii_folded', 'byte_memory_compare_ascii_folded_n',
+    'byte_memory_decode_utf8',
+    'array_copy_words_forward', 'array_reverse_bytes', 'array_reverse_words');
+  subsystemExports.push(
+    'localized_arguments_decode', 'localized_arguments_release', 'localized_arguments_error',
+    'localized_arguments_count', 'localized_arguments_kind', 'localized_arguments_i32',
+    'localized_arguments_u32', 'localized_arguments_f64', 'localized_arguments_string_copy',
+    'localized_arguments_entity_kind', 'localized_arguments_entity_type',
+    'localized_arguments_entity_rarity');
+  subsystemExports.push(
+    'world_state_reset', 'world_entity_install', 'world_entity_remove',
+    'world_entity_contains', 'world_entity_count', 'world_entity_sparse',
+    'world_entity_last_unknown_field', 'world_entity_last_packet_failed',
+    'world_entity_last_packet_cursor', 'world_player_full',
+    'world_player_sparse', 'world_player_byte', 'world_player_owner',
+    'world_player_set_owner', 'world_player_last_unknown_field',
+    'world_player_last_packet_failed', 'world_vitals_sparse',
+    'world_vitals_present', 'world_vitals_health', 'world_vitals_shield',
+    'world_vitals_flags', 'world_vitals_health_flags', 'world_vitals_mana',
+    'world_vitals_last_unknown_field', 'world_vitals_last_packet_failed',
+    'world_recharge_sparse', 'world_recharge_present', 'world_recharge_counter',
+    'world_recharge_health', 'world_recharge_index',
+    'world_recharge_last_unknown_field', 'world_recharge_last_packet_failed',
+    'world_transform_sparse', 'world_transform_present', 'world_transform_x',
+    'world_transform_y', 'world_transform_angle',
+    'world_transform_last_unknown_field', 'world_transform_last_packet_failed',
+    'world_set_primary',
+    'world_web_attach', 'world_web_sparse', 'world_web_begin_update',
+    'world_web_remove', 'world_web_present', 'world_web_value',
+    'world_web_count', 'world_web_handle', 'world_web_render',
+    'world_set_selection', 'world_set_collection', 'world_set_group',
+    'world_set_current_map', 'world_current_map_ready', 'world_primary_handle',
+    'world_selection_count', 'world_selection_handle', 'world_collection_count',
+    'world_collection_handle', 'world_group_handle', 'world_group_active',
+    'world_frame_count', 'world_frame_handle');
+  subsystemExports.push(
+    'localization_reset', 'localization_load_embedded', 'localization_load',
+    'localization_load_skipped', 'localization_load_invalid', 'localization_select',
+    'localization_locale_size', 'localization_locale_copy', 'localization_key_count',
+    'localization_contains', 'localization_touch_input',
+    'localization_alt_pressed', 'localization_random_seed',
+    'localization_translate',
+    'localization_format', 'localization_result_size', 'localization_result_copy',
+    'localization_result_error', 'localization_result_errors');
   for (const [name, kind] of [['Nf', 'memory'], ['yg', 'table'], ['Of', 'function'],
     ['Qf', 'function'], ['Pf', 'function'], ...subsystemExports.map(name => [name, 'function'])]) {
     assert(exports.some(entry => entry.name === name && entry.kind === kind), `Missing ABI export ${name}`);
@@ -218,8 +288,12 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
     assert.equal(exports.some(entry => entry.name === name), config === 'diagnostic',
       `Diagnostic ABI ${name} has the wrong configuration`);
   }
-  assert(imports.every(entry => config === 'diagnostic' && entry.module === 'a' &&
-    entry.name === 'Ha' && entry.kind === 'function'), 'Unapproved candidate import');
+  const wasiImports = ['fd_close', 'fd_write', 'fd_seek',
+    'environ_sizes_get', 'environ_get'];
+  assert(imports.every(entry => entry.kind === 'function' &&
+    ((config === 'diagnostic' && entry.module === 'a' && entry.name === 'Ha') ||
+     (entry.module === 'wasi_snapshot_preview1' && wasiImports.includes(entry.name)))),
+  `Unapproved candidate import: ${JSON.stringify(imports)}`);
   const files = await Promise.all((await sourceFiles(path.join(ROOT, 'client'))).map(async absolute => {
     const bytes = await fs.readFile(absolute);
     return { path: path.relative(ROOT, absolute), bytes: bytes.length, sha256: hash(bytes) };
@@ -234,6 +308,8 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
       sha256: hash(await fs.readFile(fileURLToPath(import.meta.url))) },
     inputs: files, dependencies: dependencyManifest, imports, exports,
     abi: { memory: 'Nf', table: 'yg', constructors: 'Of', allocate: 'Qf', release: 'Pf',
+      runtimeInitialization: { entry: 'Of', reactor: '_initialize', once: true },
+      runtimeImports: { wasi: 'preview1', environment: 'empty', preopenedDirectories: [] },
       pages: 4096, tableSlots: 18302, metadataAdaptations: ['table-export-name', 'table-fixed-capacity'],
       subsystemExports,
       diagnosticExports: config === 'diagnostic' ? diagnosticExports : [],
@@ -285,6 +361,22 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
         symbol: 'florr::client::net::decode_player_byte_prefix', status: 'partial',
         scope: 'base-player-field-prefix-and-sparse-6-7-8',
         gap: 'Optional extensions, other sparse fields and complete entity lifecycle are not restored here.' },
+      { originalFunction: 1568, source: 'client/net/world_vitals_decode.cpp',
+        symbol: 'florr::client::net::decode_world_vitals_field', status: 'partial',
+        scope: 'typed-health-shield-flags-and-mana-sparse-fields',
+        gap: 'The full component wire prefix and remaining player fields are not restored here.' },
+      { originalFunction: 1568, source: 'client/net/recharge_decode.cpp',
+        symbol: 'florr::client::net::decode_recharge_field', status: 'partial',
+        scope: 'typed-slot-counter-health-and-index-sparse-fields',
+        gap: 'Slot recharge timing, petal references and complete widget consumers remain separate.' },
+      { originalFunction: 1568, source: 'client/net/world_transform_decode.cpp',
+        symbol: 'florr::client::net::decode_transform_field', status: 'partial',
+        scope: 'typed-position-and-angle-sparse-fields-with-interpolation',
+        gap: 'Full transform wire prefix, map/parent packet references and natural frame entry remain incomplete.' },
+      { originalFunction: 1568, source: 'client/world/world_sparse.cpp',
+        symbol: 'florr::client::world::WorldState::apply_sparse', status: 'partial',
+        scope: 'shared-entity-sparse-stream-for-recovered-components',
+        gap: 'The world envelope, component installation stream and other sparse handlers remain incomplete.' },
       { originalFunction: 3969, source: 'client/ui/settings.cpp',
         symbol: 'florr::client::ui::advance_alpha', status: 'partial',
         scope: 'settings-page-alpha-and-interaction-gate',

@@ -1,56 +1,43 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
 #include "core/scalar_animation.hpp"
 
 #include <cstdint>
 
 namespace florr::client::core {
 
-struct ClockImports {
+struct ClockSource {
   void* context;
-  std::uint32_t (*invoke_integer)(void* context, std::uint32_t code,
-                                  std::uint32_t signature,
-                                  std::uint32_t arguments) noexcept;  // f0, a.a
-  double (*invoke_double)(void* context, std::uint32_t code,
-                          std::uint32_t signature,
-                          std::uint32_t arguments) noexcept;  // f2, a.c
+  bool (*probe)(void* context) noexcept;
+  double (*sample)(void* context, bool preferred) noexcept;
 };
 
-struct ClockAddresses {
-  std::uint32_t source_available = 4648912;
-  std::uint32_t source_initialized = 4648913;
-  std::uint32_t initial_sample = 4648920;
-  std::uint32_t initial_sample_initialized = 4648928;
-  std::uint32_t cached_sample = 6236048;
-  std::uint32_t use_cached_sample = 6236056;
-  std::uint32_t source_probe = 4614215;
-  std::uint32_t probe_signature = 303300;
-  std::uint32_t preferred_source = 4614279;
-  std::uint32_t fallback_source = 4614309;
-  std::uint32_t sample_signature = 4601969;
+struct ClockState {
+  bool source_initialized{};
+  bool source_available{};
+  bool initial_sample_initialized{};
+  double initial_sample{};
+  bool use_cached_sample{};
+  double cached_sample{};
 };
 
 class ClientClock {
  public:
-  ClientClock(LinearMemory memory, ClockImports imports,
-              std::uint32_t& stack_pointer, ClockAddresses addresses = {}) noexcept
-      : memory_(memory), imports_(imports), stack_pointer_(stack_pointer),
-        addresses_(addresses) {}
+  ClientClock(ClockState state, ClockSource source) noexcept
+      : state_(state), source_(source) {}
 
   // f375: initialize the source once, then return the cached or host sample.
   double now() const noexcept;
   ScalarClock scalar_clock() noexcept;
+  ClockState state() const noexcept { return state_; }
+  void reset(ClockState state = {}) noexcept { state_ = state; }
 
  private:
-  std::uint32_t select_source(std::uint32_t frame,
-                              std::uint32_t offset) const noexcept;
-  double sample(std::uint32_t source_available) const noexcept;
+  void initialize_source() const noexcept;
+  double sample() const noexcept;
 
-  LinearMemory memory_;
-  ClockImports imports_;
-  std::uint32_t& stack_pointer_;
-  ClockAddresses addresses_;
+  mutable ClockState state_;
+  ClockSource source_;
 };
 
 }  // namespace florr::client::core

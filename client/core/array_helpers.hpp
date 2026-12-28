@@ -1,16 +1,30 @@
 #pragma once
 
-#include "core/linear_memory.hpp"
-
+#include <cstddef>
 #include <cstdint>
+#include <span>
 
 namespace florr::client::core {
 
-void copy_words_forward(LinearMemory memory, std::uint32_t destination,
-                        std::uint32_t source, std::uint32_t count) noexcept;  // f810
-void reverse_bytes(LinearMemory memory, std::uint32_t first,
-                   std::uint32_t end) noexcept;  // f862, [first, end)
-void reverse_words(LinearMemory memory, std::uint32_t first,
-                   std::uint32_t end) noexcept;  // f1117, [first, end)
+struct ConstWordSequence {
+  std::span<const std::byte> bytes;
+};
+
+struct WordSequence {
+  std::span<std::byte> bytes;
+};
+
+// Unlike std::copy, these operations deliberately support overlap. Every word
+// is read before it is written, in ascending sequence order (f810).
+// A short destination or a partial word is rejected without changing it.
+[[nodiscard]] bool copy_words_forward(
+    std::span<std::uint32_t> destination,
+    std::span<const std::uint32_t> source) noexcept;
+[[nodiscard]] bool copy_words_forward(WordSequence destination,
+                                      ConstWordSequence source) noexcept;
+
+void reverse_bytes(std::span<std::byte> values) noexcept;  // f862
+void reverse_words(std::span<std::uint32_t> values) noexcept;  // f1117
+[[nodiscard]] bool reverse_words(WordSequence values) noexcept;
 
 }  // namespace florr::client::core
