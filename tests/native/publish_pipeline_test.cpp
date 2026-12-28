@@ -451,10 +451,12 @@ void relic_feedback_is_bounded_by_visible_hits() {
     shot->lifetime = 1;
   }
   instance.step(.03);
-  check(instance.events().size() == count, "shared impacts must flash each flower only once");
+  check(instance.events().size() == 1,
+        "Eternal Relic no longer expands feedback to nearby ordinary flowers");
   for (const auto& event : instance.events()) {
     const auto* health = event.get<world::event::HealthChange>();
-    check(health && health->hit.damage == 1, "shared impacts must preserve the first hit amount");
+    check(health && health->hit.damage == 50,
+          "Eternal Relic feedback preserves the first unshared hit amount");
   }
 }
 

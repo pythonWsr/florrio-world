@@ -416,7 +416,6 @@ std::function<void()> WorldInstance::step_until_rewards(double dt, const TickTas
   }
   update_mobs(dt, tasks);
   update_npcs(dt);
-  apply_unique_corruption_aura();
   update_projectiles(dt, tasks);
   // Ground effects only enqueue damage and retire expired petals. Both passes
   // can use the same frozen positions; stale slots are checked against store_.

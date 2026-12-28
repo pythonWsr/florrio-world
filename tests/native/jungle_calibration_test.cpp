@@ -131,7 +131,7 @@ void relic_players_share_with_friendly_termite() {
         "far Relic wearer is outside the struck wearer's connection");
   check(near(world->profile(wild)->health, 1000), "player damage never spreads to wild termites");
 }
-void relic_pvp_squads_and_eternal_aura() {
+void relic_pvp_squads_and_eternal_connection() {
   for (const auto& map : {"fixture", "rift", "hel"}) {
     const bool pvp = std::string(map) != "fixture";
     const bool hel = std::string(map) == "hel";
@@ -165,11 +165,11 @@ void relic_pvp_squads_and_eternal_aura() {
     world->profile(shot)->lifetime = 10;
     world->step(.03);
     for (unsigned index = 1; index <= 2; ++index) {
-      const double portion = hel ? (index == 1 ? 0 : 90) : pvp ? 30 : 45;
+      const double portion = hel ? (index == 1 ? 0 : 90) : pvp ? 30 : (index == 1 ? 0 : 90);
       check(near(health[index - 1] - world->profile(player(*world, index).body)->health, portion),
             hel ? "Hel squad members remain enemies and never share Relic damage"
                 : pvp ? "Rift squad Relic wearers connect with an allied Soldier Termite"
-                      : "Eternal Relic grants its connection to a nearby ordinary flower");
+                      : "Eternal Relic keeps damage on the wearer instead of expanding to ordinary flowers");
     }
     check(near(health[2], world->profile(player(*world, 3).body)->health),
           "a flower outside the aura does not acquire a transitive connection");
@@ -179,6 +179,62 @@ void relic_pvp_squads_and_eternal_aura() {
       check(near(world->profile(enemy)->health, 1000), "enemy-owned termites never share PvP damage");
     }
   }
+}
+void unique_relic_does_not_share_damage() {
+  w::Loadout unique{};
+  unique[0] = {w::Petal::relic, w::Rarity::unique};
+  w::Loadout common{};
+  common[0] = {w::Petal::relic, w::Rarity::common};
+  auto world = make_world(3, false);
+  world->enqueue_loadout(core::AccountId(1), unique);
+  world->enqueue_loadout(core::AccountId(2), common);
+  world->step(.03);
+  const auto unique_body = player(*world, 1).body;
+  const auto common_body = player(*world, 2).body;
+  const auto ordinary_body = player(*world, 3).body;
+  world->bodies().find(unique_body)->position = {1000, 1000};
+  world->bodies().find(common_body)->position = {1300, 1000};
+  world->bodies().find(ordinary_body)->position = {1400, 1000};
+  world->profile(unique_body)->damage = 0;
+  world->profile(common_body)->damage = 0;
+  world->profile(ordinary_body)->damage = 0;
+  const auto summon = mob(*world, w::Mob::termite_soldier, {1500, 1000}, 1);
+  const double unique_max = world->profile(unique_body)->max_health;
+  const double common_max = world->profile(common_body)->max_health;
+  check(unique_max > common_max, "Unique Relic keeps its health bonus while sharing is disabled");
+  const double unique_before = world->profile(unique_body)->health;
+  const double common_before = world->profile(common_body)->health;
+  const double summon_before = world->profile(summon)->health;
+  const auto hit_unique = world->spawn_entity(w::EntityKind::projectile, "unique hit",
+                                               {1000, 1000}, 3, 100);
+  world->profile(hit_unique)->hostile = true;
+  world->profile(hit_unique)->damage = 90;
+  world->profile(hit_unique)->lifetime = 10;
+  world->step(.03);
+  check(near(unique_before - world->profile(unique_body)->health, 90),
+        "Unique Relic wearer takes the full hit");
+  check(near(common_before - world->profile(common_body)->health, 0) &&
+            near(summon_before - world->profile(summon)->health, 0),
+        "Unique Relic wearer does not share damage with nearby Relic players or psionic summons");
+
+  auto ordinary_hit_world = make_world(2, false);
+  ordinary_hit_world->enqueue_loadout(core::AccountId(1), unique);
+  ordinary_hit_world->step(.03);
+  const auto wearer = player(*ordinary_hit_world, 1).body;
+  const auto ordinary = player(*ordinary_hit_world, 2).body;
+  ordinary_hit_world->bodies().find(wearer)->position = {1000, 1000};
+  ordinary_hit_world->bodies().find(ordinary)->position = {1300, 1000};
+  ordinary_hit_world->profile(wearer)->damage = 0;
+  ordinary_hit_world->profile(ordinary)->damage = 0;
+  const double wearer_before = ordinary_hit_world->profile(wearer)->health;
+  const auto hit_ordinary = ordinary_hit_world->spawn_entity(
+      w::EntityKind::projectile, "ordinary hit", {1300, 1000}, 3, 100);
+  ordinary_hit_world->profile(hit_ordinary)->hostile = true;
+  ordinary_hit_world->profile(hit_ordinary)->damage = 90;
+  ordinary_hit_world->profile(hit_ordinary)->lifetime = 10;
+  ordinary_hit_world->step(.03);
+  check(near(wearer_before - ordinary_hit_world->profile(wearer)->health, 0),
+        "Nearby ordinary-player damage is not shared to a Unique Relic wearer");
 }
 void ant_detection_boundaries() {
   struct Sample { w::Mob kind; w::Rarity rarity; double distance; };
@@ -366,7 +422,8 @@ int main() {
   florr::world::WorldInstance::enable_event_diagnostics();
   psionic_wild_damage_and_team_boundary();
   relic_players_share_with_friendly_termite();
-  relic_pvp_squads_and_eternal_aura();
+  relic_pvp_squads_and_eternal_connection();
+  unique_relic_does_not_share_damage();
   ant_detection_boundaries();
   egg_provokes_babies_without_connecting_egg();
   worm_emerges_at_wall_endpoints();

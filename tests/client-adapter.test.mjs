@@ -262,7 +262,7 @@ test('preRun patches embedded Corruption petal descriptions without mutating arc
         'Petals/corruption/Name=腐化\n' +
         'Petals/corruption/Description=腐蚀花朵的灵魂，堕落的自我让他们与同类为敌。\n' +
         'Petals/corruption/Py=fuhua\n',
-      expected: '仅唯一（Unique）稀有度可腐化周围花朵并允许之间互相 PvP；其他稀有度不可开启 PvP。',
+      expected: '腐化不再使周围花朵进入腐化状态；Unique 腐化佩戴者仍可互相 PvP。',
     },
     {
       index: 1,
@@ -272,7 +272,7 @@ test('preRun patches embedded Corruption petal descriptions without mutating arc
       body:
         'Petals/corruption/Name=Corruption\n' +
         "Petals/corruption/Description=Corrupts one's soul, turning them against their own kind.\n",
-      expected: 'Only Unique rarity corrupts nearby flowers and enables mutual PvP; other rarities do not enable PvP.',
+      expected: 'Corruption no longer corrupts nearby flowers. Unique Corruption wearers can still fight each other in mutual PvP.',
     },
   ];
   for (const item of fixtures) {

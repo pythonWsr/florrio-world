@@ -1914,7 +1914,7 @@ void egg_break_near_wall_and_random_mob_facing() {
   }
 }
 
-void relic_aura_appearance_and_unique_corruption_pvp() {
+void relic_appearance_and_unique_corruption_pvp() {
   const auto make_coop = [](std::initializer_list<std::pair<unsigned, w::Loadout>> players) {
     auto it = players.begin();
     auto instance = world(it->second, {}, 0, "garden");
@@ -1972,8 +1972,7 @@ void relic_aura_appearance_and_unique_corruption_pvp() {
           "Eternal Corruption must NOT corrupt nearby players");
   }
 
-  // 3. Unique Corruption corrupts nearby players (within 1200) and enables PvP between
-  //    wearer & corrupted bystanders, as well as between two corrupted bystanders.
+  // 3. Unique Corruption no longer corrupts nearby players or enables aura-induced PvP.
   {
     w::Loadout q_corr{};
     q_corr[0] = {w::Petal::corruption, w::Rarity::unique};
@@ -1983,30 +1982,48 @@ void relic_aura_appearance_and_unique_corruption_pvp() {
     const auto p3 = instance->players().find_account(core::AccountId(3))->body;
     const auto p4 = instance->players().find_account(core::AccountId(4))->body;
     instance->bodies().find(p1)->position = {2000, 3000};
-    instance->bodies().find(p2)->position = {2500, 3000};  // within 1200
-    instance->bodies().find(p3)->position = {2520, 3000};  // touching p2, within 1200 of p1
-    instance->bodies().find(p4)->position = {4500, 3000};  // outside 1200
+    instance->bodies().find(p2)->position = {2500, 3000};  // within the old aura range
+    instance->bodies().find(p3)->position = {2520, 3000};  // touching p2
+    instance->bodies().find(p4)->position = {4500, 3000};  // distant
     for (const auto body : {p1, p2, p3, p4}) {
       instance->profile(body)->status.corrupted_until = 0;
       instance->profile(body)->status.corrupted_duration = 0;
     }
+    const double before_hp1 = instance->profile(p1)->health;
     const double before_hp2 = instance->profile(p2)->health;
     const double before_hp3 = instance->profile(p3)->health;
     instance->step(.05);
-    check(instance->profile(p2)->status.corrupted_until > instance->elapsed() &&
-              instance->profile(p3)->status.corrupted_until > instance->elapsed() &&
-              (instance->view(p2)->appearance_flags & 512u) != 0 &&
+    check(instance->profile(p2)->status.corrupted_until <= instance->elapsed() &&
+              instance->profile(p3)->status.corrupted_until <= instance->elapsed() &&
+              (instance->view(p2)->appearance_flags & 512u) == 0 &&
+              (instance->view(p3)->appearance_flags & 512u) == 0 &&
               instance->profile(p4)->status.corrupted_until <= instance->elapsed(),
-          "Unique Corruption corrupts nearby players within 1200 units and spares distant players");
-    check(instance->profile(p2)->health < before_hp2 && instance->profile(p3)->health < before_hp3,
-          "Two bystanders corrupted by Unique Corruption can PvP each other");
-    // Now collide Unique Corruption wearer (p1) directly with corrupted bystander (p2).
+          "Unique Corruption does not corrupt nearby or distant players");
+    check(instance->profile(p1)->health == before_hp1 &&
+              instance->profile(p2)->health == before_hp2 &&
+              instance->profile(p3)->health == before_hp3,
+          "Unique Corruption does not enable PvP between bystanders or its wearer and a bystander");
+  }
+
+  // 4. Unique Corruption wearers retain their own mutual-PvP rule.
+  {
+    w::Loadout q_corr{};
+    q_corr[0] = {w::Petal::corruption, w::Rarity::unique};
+    auto instance = make_coop({{1, q_corr}, {2, q_corr}, {3, {}}});
+    const auto p1 = instance->players().find_account(core::AccountId(1))->body;
+    const auto p2 = instance->players().find_account(core::AccountId(2))->body;
+    const auto p3 = instance->players().find_account(core::AccountId(3))->body;
+    instance->bodies().find(p1)->position = {2000, 3000};
+    instance->bodies().find(p2)->position = {2030, 3000};
+    instance->bodies().find(p3)->position = {4500, 3000};
     const double hp1 = instance->profile(p1)->health;
     const double hp2 = instance->profile(p2)->health;
-    instance->bodies().find(p2)->position = {2030, 3000};
     instance->step(.05);
     check(instance->profile(p1)->health < hp1 && instance->profile(p2)->health < hp2,
-          "Unique Corruption wearer and corrupted bystander can PvP each other");
+          "Unique Corruption wearers retain mutual PvP without an aura");
+    check(instance->profile(p3)->status.corrupted_until <= instance->elapsed() &&
+              (instance->view(p3)->appearance_flags & 512u) == 0,
+          "Unique Corruption does not mark an un-equipped bystander");
   }
 }
 
@@ -2152,7 +2169,7 @@ void ghost_requires_matching_goggles_for_combat_and_collision() {
 }
 
 void corrupted_moon_pvp_and_plank_bonus() {
-  // 1. Under Corruption PvP (Unique Corruption aura), enemy Moon is in the body
+  // 1. Under Corruption PvP (Unique Corruption wearer plus explicit status), enemy Moon is in the body
   //    grid and breakable by orbiting petals (including Plank 20x), missiles,
   //    and lightning, even when the Moon owner stands outside flower aura range.
   w::Loadout attacker_loadout{};
@@ -2167,9 +2184,10 @@ void corrupted_moon_pvp_and_plank_bonus() {
   check(defender != nullptr, "defender joined");
   const auto defender_flower = defender->body;
   instance->profile(defender_flower)->status.invulnerable_until = 0;
+  instance->profile(defender_flower)->status.corrupted_until = instance->elapsed() + 10;
+  instance->profile(defender_flower)->status.corrupted_duration = 10;
 
-  // Park defender's flower far away (>1200) while placing Moon within Unique
-  // Corruption aura range and overlapping attacker's Plank.
+  // Keep the defender far from the attacker while overlapping the attacker's Plank.
   const auto attacker_pos = instance->bodies().find(attacker_flower)->position;
   instance->bodies().find(defender_flower)->position = attacker_pos + core::Vec2{1600, 0};
   const auto moon_pos = attacker_pos + core::Vec2{120, 0};
@@ -2181,7 +2199,7 @@ void corrupted_moon_pvp_and_plank_bonus() {
 
   const double moon_hp_before = instance->profile(moon_id)->health;
   const double plank_base_dmg = instance->profile(plank_id)->damage;
-  // Step once to apply Unique Corruption aura via Moon's proximity and resolve contact.
+  // Resolve contact; the defender's explicit status is the legitimate corruption source.
   instance->step(.02);
   if (auto* moon_body = instance->bodies().find(moon_id)) {
     if (const auto* plank_body = instance->bodies().find(plank_id)) {
@@ -2207,6 +2225,8 @@ void corrupted_moon_pvp_and_plank_bonus() {
     l_world->step(.01);
     const auto* def = l_world->players().find_account(core::AccountId(2));
     l_world->profile(def->body)->status.invulnerable_until = 0;
+    l_world->profile(def->body)->status.corrupted_until = l_world->elapsed() + 10;
+    l_world->profile(def->body)->status.corrupted_duration = 10;
     l_world->bodies().find(def->body)->position = l_att_pos + core::Vec2{1600, 0};
     const auto l_pos = l_att_pos + core::Vec2{120, 0};
     const auto l_light = l_world->spawn_petal_from_catalog(
@@ -2305,7 +2325,7 @@ int main() {
     carrot_radial_launch_range_and_bounces();
     grapes_and_peas_cluster_defend_and_poison();
     status_corrupted_players_pvp_without_corruption_petal();
-    relic_aura_appearance_and_unique_corruption_pvp();
+    relic_appearance_and_unique_corruption_pvp();
     poo_changes_acquisition_only();
     moon_orbit_and_bubble_recipient();
     moon_anchor_petal_reload_and_radial_direction();

@@ -156,7 +156,8 @@ reference/wiki/{en,zh}           证据（人工阅读，不做运行时依赖�
 * **法系**：生成时耗蓝、Orb / Magic Leaf 回蓝、Magic Cotton 吸伤、Magic Eye 闪电、
   Magic Stick 连续召唤和原客户端法力条已接线。已知证据边界及中英文冲突见
   [magic-mimic.md](magic-mimic.md)；基础容量的多来源合并及召唤上限归属仍有本地解释。
-* **Relic**：2000 半径内 100% 伤害分摊已实现（`relic-split`）；Termite Overmind 的连接仍只做禁槽近似。
+* **Relic**：Common–Super Relic 按原有连接规则分摊伤害（`relic-split`）；Eternal Relic 仍连接佩戴者自身的友方 psionic 召唤物，但不再把附近普通花朵扩展进共伤组；Unique Relic 不加入共伤组。Eternal/Unique 的 2000 半径视觉 tint（appearance flag 128）保持不变；Termite Overmind 的连接仍只做禁槽近似。
+* **Corruption**：Corruption 花瓣本身不会把附近花朵设置为临时腐化状态；Gambler 等合法状态来源仍可设置该状态。Unique Corruption 佩戴者保留自身的互相 PvP 规则，但不再通过光环让旁观者腐化或互相 PvP。
 * **Mimic**：仅复制直接左邻槽，最左回绕到最后一个已解锁主槽；保留 Mimic 的库存身份和自身品质，
   复制完整属性、能力、成本与 Duplicator 数量。空槽、其他 Mimic 和 Corruption 不可复制。
   不可叠加花瓣同品质时实体优先，更高品质 Mimic 则禁用实体。

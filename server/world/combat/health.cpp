@@ -292,40 +292,19 @@ void WorldInstance::HealthPass::collect_connections(std::span<const DamageEvent>
   if (std::ranges::all_of(changes, [](const auto& change) {
         return change.psionic_shared || change.amount > 0;
       })) return;
-  std::vector<core::LifeId> relic_auras;
   if (std::ranges::any_of(changes, [](const auto& change) {
         return change.amount < 0 && !change.psionic_shared;
       })) {
     for (const auto& slot : world.petal_slots_) {
-      if (slot.kind != Petal::relic || !world.petal_enabled(slot) ||
-          world.petals_disabled(slot.owner_life, slot.kind)) {
+      if (slot.kind != Petal::relic || slot.rarity == Rarity::unique ||
+          !world.petal_enabled(slot) || world.petals_disabled(slot.owner_life, slot.kind)) {
         continue;
       }
+      // Common through Eternal Relics keep their normal wearer/owned-psionic
+      // connection. Eternal no longer expands that connection to nearby
+      // ordinary players; Unique Relic is intentionally excluded above.
       psionic_players.insert(slot.owner_life);
-      if (slot.rarity >= Rarity::eternal) {
-        relic_auras.push_back(slot.owner_life);
-      }
     }
-  }
-  for (const auto aura_life : relic_auras) {
-    const auto* source = world.players_.find_life(aura_life);
-    const auto* source_body = source ? world.store_.find(source->body) : nullptr;
-    const auto* source_profile = source ? world.profile(source->body) : nullptr;
-    if (!source_body || !source_profile || source_profile->health <= 0) {
-      continue;
-    }
-    for (const auto& [account, player] : world.players_.present()) {
-      (void)account;
-      if (player.phase != sim::PlayerPhase::alive || psionic_players.contains(player.life)) continue;
-      const auto* body = world.store_.find(player.body);
-      const auto* candidate = world.profile(player.body);
-      if (body && candidate && candidate->health > 0 &&
-          (body->position - source_body->position).squared_length() <= 2000 * 2000 &&
-          interactions.shares_damage(*source_profile, *candidate)) {
-        psionic_players.insert(player.life);
-      }
-    }
-    if (psionic_players.size() == world.players_.present().size()) break;
   }
   // Wild termites never connect to owned bodies. Keep the smaller owned
   // group in the same slot order as the spatial query. HP stays live.

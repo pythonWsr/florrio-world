@@ -128,8 +128,9 @@ bool InteractionRules::pvp_target(core::AccountId owner, const EntityProfile& ta
   if (pvp_) {
     return relation(owner, target.owner) == Relation::enemy;
   }
-  // Status-corrupted flowers (e.g. Gambler or Unique Corruption aura) and Unique
-  // Corruption wearers can PvP each other; Eternal and lower Corruption cannot.
+  // Status-corrupted flowers (for example from a Gambler) and Unique Corruption
+  // wearers can PvP each other; Corruption's equipped rarity alone does not
+  // spread a status to nearby flowers.
   return pvp_corrupted_account(owner);
 }
 

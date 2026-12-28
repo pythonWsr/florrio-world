@@ -4095,13 +4095,13 @@
   }
   installExtendedSettingsAndTalentPresets();
   const corruptionDescriptions = Object.freeze({
-    'i18n/zh_CN/petals.txt': '仅唯一（Unique）稀有度可腐化周围花朵并允许之间互相 PvP；其他稀有度不可开启 PvP。',
-    'i18n/zh_TW/petals.txt': '僅唯一（Unique）稀有度可腐化周圍花朵並允許之間互相 PvP；其他稀有度不可開啟 PvP。',
-    'i18n/en_US/petals.txt': 'Only Unique rarity corrupts nearby flowers and enables mutual PvP; other rarities do not enable PvP.',
-    'i18n/ja_JP/petals.txt': 'ユニーク（Unique）レア度のみ周囲の花を汚染し相互PvPを有効にします。他のレア度ではPvPは有効になりません。',
-    'i18n/pt_BR/petals.txt': 'Apenas a raridade Unique corrompe flores próximas e habilita PvP mútuo; outras raridades não habilitam PvP.',
-    'i18n/ru_RU/petals.txt': 'Только уникальная (Unique) редкость оскверняет ближайшие цветы и включает взаимный PvP; остальные редкости PvP не включают.',
-    'i18n/vi_VN/petals.txt': 'Chỉ độ hiếm Unique mới làm tha hóa các bông hoa xung quanh và bật PvP lẫn nhau; các độ hiếm khác không bật PvP.',
+    'i18n/zh_CN/petals.txt': '腐化不再使周围花朵进入腐化状态；Unique 腐化佩戴者仍可互相 PvP。',
+    'i18n/zh_TW/petals.txt': '腐化不再使周圍花朵進入腐化狀態；Unique 腐化佩戴者仍可互相 PvP。',
+    'i18n/en_US/petals.txt': 'Corruption no longer corrupts nearby flowers. Unique Corruption wearers can still fight each other in mutual PvP.',
+    'i18n/ja_JP/petals.txt': '腐化は周囲の花を腐化状態にしません。Unique（ユニーク）腐化の装備者同士は相互PvPを行えます。',
+    'i18n/pt_BR/petals.txt': 'Corruption não corrompe mais as flores próximas. Usuários de Corruption Unique ainda podem lutar entre si em PvP mútuo.',
+    'i18n/ru_RU/petals.txt': 'Corruption больше не оскверняет ближайшие цветы. Обладатели Unique Corruption по-прежнему могут сражаться друг с другом в PvP.',
+    'i18n/vi_VN/petals.txt': 'Corruption không còn làm tha hóa các bông hoa xung quanh. Người chơi trang bị Corruption Unique vẫn có thể PvP lẫn nhau.',
   });
   function encodeUtf8(text) {
     const out = [];
