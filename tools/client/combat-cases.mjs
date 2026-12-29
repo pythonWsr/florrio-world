@@ -1103,7 +1103,9 @@ export function combatCases({ browser, output, temporary, devBinary, startHost, 
     async 'pickup'() {
       const database=path.join(temporary,'pickup.sqlite');
       await start('pickup',{database});
-      const a=await enter(), b=await enter(), c=await enter();
+      const a=await enter();
+      await post('fixture?name=empty');
+      const b=await enter(), c=await enter();
       let restored;
       try {
         const beforeDrop = (await state()).world.eventCursor;

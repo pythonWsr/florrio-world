@@ -379,10 +379,13 @@ export function travelCases({
 
   result['rescue'] = async () => {
     await start('rescue');
-    const rescuer = await enter(),
-      victim = await enter();
+    const rescuer = await enter();
+    let victim;
     try {
-      await fixture(rescuer, 'empty');
+      // Clear wild Garden mobs before the second client enters so idle rescuer stays alive.
+      assert.equal((await fixture(rescuer, 'empty')).queued, true);
+      victim = await enter();
+      assert.equal((await fixture(rescuer, 'empty')).queued, true);
       for (const observed of [rescuer, victim]) {
         await observed.page.bringToFront();
         await observed.page.mouse.move(640, 450);
@@ -390,7 +393,11 @@ export function travelCases({
       }
       const before = await session(victim.group);
       const beforeRescue = (await state()).world.eventCursor;
-      await fixture(rescuer, 'rescue', `&target=${victim.group}`);
+      assert.equal(
+        (await fixture(rescuer, 'rescue', `&target=${victim.group}`)).queued,
+        true,
+        'Rescue fixture must be accepted while both players are alive',
+      );
       const dead = await until(
         () => session(victim.group),
         (current) => current?.playerPhase === 2,
@@ -436,7 +443,7 @@ export function travelCases({
       await capture(rescuer, 'rescue-rescuer');
       await save('rescue', { before, dead, revived, scene, rescuerScene, native });
     } finally {
-      await Promise.all([rescuer.context.close(), victim.context.close()]);
+      await Promise.all([rescuer.context.close(), victim?.context.close()]);
     }
   };
 
@@ -954,6 +961,8 @@ export function travelCases({
       current => current?.physicalConnections > 0 && current.playing && current.life,
       'current controller after transfer/reconnect');
     try {
+      // Clear Garden wild mobs before transferring away and later returning here.
+      assert.equal((await fixture(observed, 'empty')).queued, true);
       const first = await transfer(observed, 'desert', 2, 'reconnect-desert');
       // Keep the transferred life out of random combat while sockets reconnect.
       assert.equal((await fixture(observed, 'empty')).queued, true);
@@ -1013,6 +1022,8 @@ export function travelCases({
           `resume after interrupted ${map} delivery`,
           20000,
         );
+        // Keep the recovered destination free of wild mobs during reconnect verification.
+        assert.equal((await fixture(observed, 'empty')).queued, true);
         const recovered = await waitMapScene(observed.page, type, { timeout: 20000 });
         const receipts = await until(
           state,
