@@ -3,15 +3,37 @@ import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const BUILD = '52618caec8c835bda88ce34c17aa6214ef3f7f84';
+const DEFAULT_CACHE = path.join(ROOT, 'build/client/emscripten-cache');
+const BROWSER_ASSETS = [
+  ['index.html', 'browser/index.html'],
+  ['home_runner.mjs', 'browser/home_runner.mjs'],
+  ['home_canvas_runtime.mjs', 'host/home_canvas_runtime.mjs'],
+  ['home_text_runtime.mjs', 'host/home_text_runtime.mjs'],
+  ['home_io_runtime.mjs', 'host/home_io_runtime.mjs'],
+  ['home_nickname_input_runtime.mjs', 'host/home_nickname_input_runtime.mjs'],
+  ['home_passkey_runtime.mjs', 'host/home_passkey_runtime.mjs'],
+  ['home_settings_preferences_runtime.mjs',
+   'host/home_settings_preferences_runtime.mjs'],
+  ['assets/fonts/Ubuntu-B.ttf', 'assets/fonts/Ubuntu-B.ttf'],
+  ['assets/fonts/ubuntu-LICENCE.txt', 'assets/fonts/ubuntu-LICENCE.txt'],
+  ['assets/icons/favicon-16x16.png', 'assets/icons/favicon-16x16.png'],
+  ['assets/icons/favicon-32x32.png', 'assets/icons/favicon-32x32.png'],
+  ['assets/icons/apple-touch-icon.png', 'assets/icons/apple-touch-icon.png'],
+];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
 function run(command, args, options = {}) {
   const result = spawnSync(command, args, { cwd: ROOT, encoding: 'utf8',
-    env: { ...process.env, EM_FROZEN_CACHE: process.env.EM_FROZEN_CACHE ?? '1' }, ...options });
+    env: {
+      ...process.env,
+      EM_CACHE: process.env.EM_CACHE ?? DEFAULT_CACHE,
+      EM_FROZEN_CACHE: process.env.EM_FROZEN_CACHE ?? '0',
+    },
+    ...options });
   if (result.error) throw result.error;
   assert.equal(result.status, 0, `${command} failed:\n${result.stdout}\n${result.stderr}`);
   return `${result.stdout}${result.stderr}`;
@@ -23,7 +45,7 @@ async function sourceFiles(directory) {
     const absolute = path.join(directory, entry.name);
     assert(!entry.isSymbolicLink(), `Candidate input cannot be a symlink: ${absolute}`);
     if (entry.isDirectory()) files.push(...await sourceFiles(absolute));
-    else if (/\.(cpp|hpp|json|txt)$/.test(entry.name)) files.push(absolute);
+    else if (/\.(cpp|hpp|json|txt|js|mjs)$/.test(entry.name)) files.push(absolute);
   }
   return files;
 }
@@ -132,8 +154,11 @@ function bindHostAbi(wasm) {
   return Buffer.concat(output);
 }
 
-export async function buildCandidate({ config = 'diagnostic', out, compiler = 'em++' }) {
+export async function buildCandidate({
+  config = 'diagnostic', runtime = 'standalone', out, compiler = 'em++',
+}) {
   assert(['diagnostic', 'release'].includes(config), `Unsupported configuration: ${config}`);
+  assert(['standalone', 'browser'].includes(runtime), `Unsupported runtime: ${runtime}`);
   assert(out, 'An output directory is required');
   const directory = path.resolve(out);
   const relative = path.relative(ROOT, directory);
@@ -154,6 +179,11 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
   catch { toolchainPath = path.join(path.dirname(compilerRealPath), 'cmake/Modules/Platform/Emscripten.cmake'); }
   await fs.access(toolchainPath);
   const toolchainRoot = path.resolve(path.dirname(toolchainPath), '../../..');
+  const cacheRoot = path.resolve(process.env.EM_CACHE ?? DEFAULT_CACHE);
+  if (!cacheRoot.startsWith(`${toolchainRoot}${path.sep}`) &&
+      !cacheRoot.startsWith(`${ROOT}${path.sep}build${path.sep}`)) {
+    throw new Error(`Emscripten cache must be under the SDK or workspace build tree: ${cacheRoot}`);
+  }
   const executables = [];
   for (const [file, expected] of Object.entries(lock.executables)) {
     const absolute = path.join(toolchainRoot, file);
@@ -164,7 +194,8 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
   const cmakeDirectory = path.join(directory, 'cmake');
   const configure = run('cmake', ['-S', path.join(ROOT, 'client'), '-B', cmakeDirectory,
     `-DCMAKE_TOOLCHAIN_FILE=${toolchainPath}`, `-DCLIENT_CONFIGURATION=${config}`,
-    `-DCMAKE_CXX_COMPILER=${compilerRealPath}`, '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON']);
+    `-DCMAKE_CXX_COMPILER=${compilerRealPath}`, '-DCMAKE_EXPORT_COMPILE_COMMANDS=ON',
+    ...(runtime === 'browser' ? ['-DCLIENT_RUNTIME=browser'] : [])]);
   const compile = run('cmake', ['--build', cmakeDirectory, '--parallel', '2']);
   const dependencies = new Set();
   for (const dependency of await dependencyFiles(cmakeDirectory)) {
@@ -185,13 +216,97 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
   for (const file of [...dependencies].sort()) {
     const sourceRelative = path.relative(path.join(ROOT, 'client'), file);
     const toolchainRelative = path.relative(toolchainRoot, file);
+    const cacheRelative = path.relative(cacheRoot, file);
     assert((sourceRelative && !sourceRelative.startsWith('..') && !path.isAbsolute(sourceRelative)) ||
-      (toolchainRelative && !toolchainRelative.startsWith('..') && !path.isAbsolute(toolchainRelative)),
+      (toolchainRelative && !toolchainRelative.startsWith('..') && !path.isAbsolute(toolchainRelative)) ||
+      (cacheRelative && !cacheRelative.startsWith('..') && !path.isAbsolute(cacheRelative)),
     `Unauthorized build dependency: ${file}`);
     const bytes = await fs.readFile(file);
     dependencyManifest.push({ path: file, bytes: bytes.length, sha256: hash(bytes) });
   }
   const emitted = await fs.readFile(path.join(cmakeDirectory, 'client.wasm'));
+  if (runtime === 'browser') {
+    const js = await fs.readFile(path.join(cmakeDirectory, 'client.mjs'));
+    const assets = await Promise.all(
+      BROWSER_ASSETS.map(async ([file]) => {
+        const bytes = await fs.readFile(path.join(cmakeDirectory, file));
+        return { file, bytes };
+      }));
+    const module = await WebAssembly.compile(emitted);
+    const exports = WebAssembly.Module.exports(module);
+    const imports = WebAssembly.Module.imports(module);
+    const { default: createRuntime } = await import(pathToFileURL(path.join(cmakeDirectory, 'client.mjs')).href);
+    const instance = await createRuntime({ wasmBinary: emitted });
+    assert.equal(typeof instance.createHomeApplication, 'function');
+    const app = instance.createHomeApplication(bytes => {
+      assert(bytes instanceof Uint8Array, 'Expected a typed drawing-command buffer');
+    });
+    assert.equal(typeof app.snapshot, 'function');
+    assert.equal(app.snapshot().initialized, false);
+    app.dispose();
+    app.delete();
+    const heapDescriptor = Object.getOwnPropertyDescriptor(instance, 'HEAPU8');
+    assert(!heapDescriptor?.get || /not exported/.test(heapDescriptor.get.toString()),
+      'The host must not export a usable heap interface');
+    assert(exports.some(entry => entry.kind === 'memory'),
+      'Missing Emscripten-owned browser memory');
+    assert(!exports.some(entry => entry.kind === 'memory' && entry.name === 'Nf'),
+      'Browser output must not use the standalone host ABI');
+    const forbidden = /\/(?:host\/(?:original_canvas|abi\.cpp|linear_memory\.hpp|browser_runtime\.cpp|keyboard_runtime\.cpp|socket_runtime\.cpp|home_session_runtime\.cpp)|core\/memory\.[ch]pp)/;
+    assert(dependencyManifest.every(dependency => !forbidden.test(dependency.path)),
+      'The browser dependency graph contains a retired bridge');
+    const inputs = new Set([
+      ...dependencyManifest.filter(file => file.path.startsWith(`${ROOT}/client/`))
+        .map(file => file.path),
+      ...['CMakeLists.txt', 'toolchain-lock.json',
+        ...BROWSER_ASSETS.map(([, source]) => source)]
+        .map(file => path.join(ROOT, 'client', file)),
+    ]);
+    const files = await Promise.all([...inputs].sort().map(async absolute => {
+      const bytes = await fs.readFile(absolute);
+      return { path: path.relative(ROOT, absolute), bytes: bytes.length, sha256: hash(bytes) };
+    }));
+    const compilation = JSON.parse(await fs.readFile(
+      path.join(cmakeDirectory, 'compile_commands.json'), 'utf8'));
+    const manifest = {
+      schema: 'florr.client-browser-candidate/2', build: BUILD, configuration: config,
+      maturity: 'homepage-in-progress', originalWasmRequired: false,
+      homepageComplete: false, productionSelected: false,
+      wasm: { path: 'client.wasm', bytes: emitted.length, sha256: hash(emitted) },
+      js: { path: 'client.mjs', bytes: js.length, sha256: hash(js) },
+      assets: assets.map(({ file, bytes }) => ({
+        path: file, bytes: bytes.length, sha256: hash(bytes),
+      })),
+      sources: compilation.map(entry => path.relative(ROOT, entry.file)).sort(),
+      compiler: { version: version.trim(), path: compilerRealPath, cmake: cmakeVersion, executables,
+        toolchain: toolchainPath, lockSha256: hash(await fs.readFile(path.join(ROOT, 'client/toolchain-lock.json'))) },
+      buildDriver: { path: 'tools/client/recovery/build.mjs',
+        sha256: hash(await fs.readFile(fileURLToPath(import.meta.url))) },
+      inputs: files, dependencies: dependencyManifest, imports, exports,
+      runtime: {
+        framework: 'Emscripten', module: 'es6', environments: ['web', 'node'],
+        constructors: 'generated-runtime', bindings: 'embind',
+        publicExports: ['createHomeApplication', 'HomeAuthorization', 'UiDevice', 'KeyLocation'],
+        memoryViews: [],
+        metadataAdaptations: [],
+      },
+      limitations: [
+        'Homepage composition and its complete interactions are not yet accepted.',
+        'This target has one generated Emscripten runtime and typed browser bindings.',
+        'This optional artifact is not selected by the production client host.',
+        'Complete account UI and WebAuthn login/linking are not yet accepted.',
+      ],
+    };
+    await fs.writeFile(path.join(directory, 'client.wasm'), emitted);
+    await fs.writeFile(path.join(directory, 'client.mjs'), js);
+    for (const asset of assets) {
+      await fs.mkdir(path.dirname(path.join(directory, asset.file)), { recursive: true });
+      await fs.writeFile(path.join(directory, asset.file), asset.bytes);
+    }
+    await fs.writeFile(path.join(directory, 'manifest.json'), `${JSON.stringify(manifest, null, 2)}\n`);
+    await fs.writeFile(path.join(directory, 'build.log'), `${configure}\n${compile}`);
+    return manifest;
+  }
   const wasm = bindHostAbi(emitted);
   const module = await WebAssembly.compile(wasm);
   const exports = WebAssembly.Module.exports(module);
@@ -206,6 +321,26 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
     'player_byte_decode_sparse', 'player_byte_reset_fields', 'player_byte_read_u32',
     'player_frame_render'];
   subsystemExports.push(
+    'account_authorization_reset', 'account_authorization_begin',
+    'account_authorization_cancel', 'account_authorization_host_failed',
+    'account_authorization_policy_response',
+    'account_authorization_storage_response',
+    'account_authorization_verification_response',
+    'account_authorization_persistence_response',
+    'account_authorization_link_cleanup_response',
+    'account_authorization_use_guest', 'account_authorization_generation',
+    'account_authorization_phase', 'account_authorization_action',
+    'account_authorization_error', 'account_authorization_source',
+    'account_authorization_storage', 'account_authorization_allow_guests',
+    'account_authorization_bearer_verified',
+    'account_authorization_can_start_session',
+    'account_authorization_profile_ready',
+    'account_authorization_token_length', 'account_authorization_token_copy',
+    'client_keyboard_reset', 'client_keyboard_finish_frame',
+    'client_keyboard_release_all', 'client_keyboard_held',
+    'client_keyboard_pressed', 'client_keyboard_released',
+    'client_keyboard_alt_held', 'client_keyboard_dispatch',
+    'client_keyboard_attached', 'client_keyboard_attach', 'client_keyboard_detach',
     'tutorial_reset', 'tutorial_restore', 'tutorial_stage', 'tutorial_active',
     'tutorial_skip_completed', 'tutorial_advance_requested',
     'tutorial_request_advance', 'tutorial_advance', 'tutorial_finish',
@@ -410,12 +545,12 @@ export async function buildCandidate({ config = 'diagnostic', out, compiler = 'e
 async function main() {
   const args = process.argv.slice(2);
   if (args.length === 1 && args[0] === '--help') {
-    console.log('Usage: node tools/client/recovery/build.mjs --config diagnostic|release --out <new-directory>');
+    console.log('Usage: node tools/client/recovery/build.mjs --config diagnostic|release [--runtime standalone|browser] --out <new-directory>');
     return;
   }
   const options = {};
   for (let index = 0; index < args.length; index += 2) {
-    assert(['--config', '--out'].includes(args[index]), `Unsupported option: ${args[index]}`);
+    assert(['--config', '--runtime', '--out'].includes(args[index]), `Unsupported option: ${args[index]}`);
     assert(args[index + 1] && !args[index + 1].startsWith('--'), `Missing value for ${args[index]}`);
     assert(!Object.hasOwn(options, args[index].slice(2)), `Duplicate option: ${args[index]}`);
     options[args[index].slice(2)] = args[index + 1];

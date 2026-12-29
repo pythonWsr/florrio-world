@@ -20,6 +20,9 @@ class PacketWriter {
   bool write_varuint32(std::uint32_t value) noexcept;
   bool write_cstring(std::string_view value) noexcept;
   bool write_type_rarity(TypeRarity value) noexcept;
+  bool write_bytes(std::span<const std::byte> bytes) noexcept {
+    return append(bytes);
+  }
 
   [[nodiscard]] std::span<const std::byte> bytes() const noexcept;
   [[nodiscard]] std::size_t size() const noexcept { return size_; }

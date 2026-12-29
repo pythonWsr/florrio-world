@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import vm from 'node:vm';
-import { BROWSER_SCENARIOS, DISCOVERY_FAILURE, discoveryDerivedFixture, installBrowserFixture,
+import { BROWSER_SCENARIOS, ORIGINAL_BROWSER_DEVICES, DISCOVERY_FAILURE, discoveryDerivedFixture, installBrowserFixture,
   probeOriginalBrowser } from '../../tools/client/recovery/browser-original.mjs';
 import { compareBrowserSamples, calibrateBrowser } from '../../tools/client/recovery/browser-stability.mjs';
 import { verifySettingsChain, decodeBrowserMessages } from '../../tools/client/recovery/browser-settings.mjs';
@@ -114,10 +114,18 @@ test('browser fixtures are immutable and reject incomplete or unknown input befo
     assert(Object.isFrozen(fixture) && Object.isFrozen(fixture.actions) && Object.isFrozen(fixture.captures));
     assert(fixture.actions.every(Object.isFrozen));
   }
+  assert(Object.isFrozen(ORIGINAL_BROWSER_DEVICES));
+  for (const device of Object.values(ORIGINAL_BROWSER_DEVICES))
+    assert(Object.isFrozen(device) && Object.isFrozen(device.viewport));
+  assert.deepEqual(ORIGINAL_BROWSER_DEVICES.phone.viewport, { width: 390, height: 844 });
+  assert.equal(ORIGINAL_BROWSER_DEVICES.phone.deviceScaleFactor, 3);
+  assert.equal(ORIGINAL_BROWSER_DEVICES.phone.isMobile, true);
+  assert.equal(ORIGINAL_BROWSER_DEVICES.phone.hasTouch, true);
   await assert.rejects(probeOriginalBrowser({ scenario: 'unknown', out: '/no-output' }), /Unknown original browser scenario/);
   await assert.rejects(probeOriginalBrowser({ scenario: 'login-guest', frames: 70, out: '/no-output' }), /capture fixture/);
   await assert.rejects(probeOriginalBrowser({ network: 'success', out: '/no-output' }), /Unknown original network fixture/);
   await assert.rejects(probeOriginalBrowser({ cache: 'empty-success', out: '/no-output' }), /Unknown browser cache capability/);
+  await assert.rejects(probeOriginalBrowser({ device: 'unknown', out: '/no-output' }), /Unknown original browser device/);
 });
 
 test('cache-unavailable is an explicit capability fixture, not a fabricated cache success', () => {

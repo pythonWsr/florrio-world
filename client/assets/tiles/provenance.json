@@ -1,0 +1,123 @@
+{
+  "schema": "client.home-background-resources/1",
+  "originalWasmSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "resourceFunction": 480,
+  "pathParserFunction": 410,
+  "transformation": {
+    "kind": "append-function-exports-only",
+    "exports": {
+      "observe_svg_path": 410,
+      "observe_materialize_path": 382,
+      "observe_fill_path": 385,
+      "observe_vector_icon_cache": 787
+    },
+    "instrumentedSha256": "d9a6843bc0b518dd86d656f534229708510903f7a5d97064d1193c038607df90",
+    "preservedSections": [
+      {
+        "section": 1,
+        "originalSha256": "bcb48922f0900fed9d2873e1a050b7b3994b086a4769829237b2d934ae7f27f5",
+        "patchedSha256": "bcb48922f0900fed9d2873e1a050b7b3994b086a4769829237b2d934ae7f27f5"
+      },
+      {
+        "section": 2,
+        "originalSha256": "25c24f26240d3bac134eae0f8e66023259bde5f4b1c4abf076b97f334222ff1b",
+        "patchedSha256": "25c24f26240d3bac134eae0f8e66023259bde5f4b1c4abf076b97f334222ff1b"
+      },
+      {
+        "section": 3,
+        "originalSha256": "3aba1b450f57e8fcfbe4f267f0d246358414f7f3c6b66b8fffcdd7c298431348",
+        "patchedSha256": "3aba1b450f57e8fcfbe4f267f0d246358414f7f3c6b66b8fffcdd7c298431348"
+      },
+      {
+        "section": 4,
+        "originalSha256": "7764a2cace262a451032a771d77d780e94bcfe98a60b026f5f5da645ec8b6231",
+        "patchedSha256": "7764a2cace262a451032a771d77d780e94bcfe98a60b026f5f5da645ec8b6231"
+      },
+      {
+        "section": 5,
+        "originalSha256": "e52290d55e871a25025f20e4ce46bcce3f01286591f976704d9bf0f09bccdd63",
+        "patchedSha256": "e52290d55e871a25025f20e4ce46bcce3f01286591f976704d9bf0f09bccdd63"
+      },
+      {
+        "section": 6,
+        "originalSha256": "1cf4b485eba3ca468d44b33ab8b2d3a2be21031c97264cdb11bda205b3dd9677",
+        "patchedSha256": "1cf4b485eba3ca468d44b33ab8b2d3a2be21031c97264cdb11bda205b3dd9677"
+      },
+      {
+        "section": 9,
+        "originalSha256": "60b5c7adc44bb8c466da87836152b617f04c04ca922937648306c93f033ae5b7",
+        "patchedSha256": "60b5c7adc44bb8c466da87836152b617f04c04ca922937648306c93f033ae5b7"
+      },
+      {
+        "section": 10,
+        "originalSha256": "d0af9d36a8e40af4cb72decdc86518d8b65ff97c06a67136e487e31d3e27544d",
+        "patchedSha256": "d0af9d36a8e40af4cb72decdc86518d8b65ff97c06a67136e487e31d3e27544d"
+      },
+      {
+        "section": 11,
+        "originalSha256": "644fa95254a5c00dd616433a2ec2bd17c6fd3298b8eaa391d794a49bf6c0f1e4",
+        "patchedSha256": "644fa95254a5c00dd616433a2ec2bd17c6fd3298b8eaa391d794a49bf6c0f1e4"
+      }
+    ],
+    "codeAndDataUnchanged": true
+  },
+  "resources": [
+    {
+      "file": "grass_c_0.svg",
+      "sha256": "87a582c5511d6258e1d5a3c7f8a9f475bf3cdfe7d2bbfc4197404b984975926d",
+      "bytes": 2038,
+      "viewBox": [
+        0,
+        0,
+        256,
+        256
+      ],
+      "fills": 18,
+      "commands": 114
+    },
+    {
+      "file": "grass_c_1.svg",
+      "sha256": "05cb85d0f3c7ead72ff46a52125424020a87d3a297da2e59ffd49a48e48f9e37",
+      "bytes": 2036,
+      "viewBox": [
+        0,
+        0,
+        256,
+        256
+      ],
+      "fills": 18,
+      "commands": 114
+    },
+    {
+      "file": "grass_c_2.svg",
+      "sha256": "c5ae2f90434e25fe26722fac784943346c3b63ffef812a4101d422d5807f30b1",
+      "bytes": 2048,
+      "viewBox": [
+        0,
+        0,
+        256,
+        256
+      ],
+      "fills": 18,
+      "commands": 114
+    },
+    {
+      "file": "grass_c_3.svg",
+      "sha256": "87f7092df5c9140d0cba7bfe4f4bf9a4fe1dd0bd6bf77f8938401d1329da0b0c",
+      "bytes": 2039,
+      "viewBox": [
+        0,
+        0,
+        256,
+        256
+      ],
+      "fills": 18,
+      "commands": 114
+    }
+  ],
+  "generated": {
+    "file": "grass_paths.hpp",
+    "sha256": "b3b7e995886412ae47cbad8dd8732c9b1a67c6f449f25e058fbae84b689f6cae"
+  },
+  "method": "The four original grass SVG files are copied unchanged. ElementTree reads their ordered elements; unchanged original f410 normalizes every d attribute into float32 native path commands. The rectangle is the original five-point closed contour."
+}

@@ -217,6 +217,68 @@ void floating_samples_and_copying() {
   }
 }
 
+void double_sampling_and_shared_engine() {
+  const auto same_bits = [](double first, double second) {
+    return std::bit_cast<std::uint64_t>(first) ==
+        std::bit_cast<std::uint64_t>(second);
+  };
+  constexpr std::array<std::array<double, 2>, 6> bounds{{
+      {0.0, 1.0}, {-10.0, 13.0}, {5.0, -8.0},
+      {7.0, 7.0}, {-0.0, -0.0}, {0.0, 1190.0 * maximum_word}}};
+  for (const auto seed : {1u, 42u, modulus - 1, 0u, modulus, maximum_word}) {
+    ClientRandom random({true, seed, true}, {});
+    ReferenceEngine expected(seed);
+    for (const auto range : bounds) {
+      const auto calls = expected.calls;
+      const auto unit =
+          std::generate_canonical<double, std::numeric_limits<double>::digits>(expected);
+      const double value = (range[1] - range[0]) * unit + range[0];
+      assert(same_bits(random.uniform_double(range[0], range[1]), value));
+      assert(expected.calls - calls == 2);
+      expect_state(random.state(), true, expected.state, true);
+      assert(random.uniform_integer(1, 119) == reference_integer(expected, 1, 119));
+      const auto float_unit =
+          std::generate_canonical<float, std::numeric_limits<float>::digits>(expected);
+      assert(random.uniform_float(0.0f, 1.0f) == float_unit);
+      expect_state(random.state(), true, expected.state, true);
+    }
+    auto copied = random;
+    for (std::size_t index = 0; index < 16; ++index) {
+      assert(same_bits(random.uniform_double(0.0, 1.0),
+          copied.uniform_double(0.0, 1.0)));
+      assert(random.state().engine_state == copied.state().engine_state);
+    }
+  }
+
+  Device device;
+  device.words = {42, 1};
+  ClientRandom random(device.hooks());
+  ReferenceEngine expected(42);
+  const auto unit =
+      std::generate_canonical<double, std::numeric_limits<double>::digits>(expected);
+  assert(same_bits(random.uniform_double(0.0, 1.0), unit));
+  expect_state(random.state(), true, expected.state, true);
+  assert(device.prepares == 1 && device.reads == 1);
+  random.reset({true, 1, false});
+  assert(random.uniform_double(9.0, 9.0) == 9.0);
+  assert(device.prepares == 1 && device.reads == 2);
+  assert(random.state().engine_state == 182605794);
+
+  const auto nan = std::numeric_limits<double>::quiet_NaN();
+  const auto infinity = std::numeric_limits<double>::infinity();
+  for (const auto range : {std::array{0.0, infinity},
+           std::array{-infinity, infinity}, std::array{nan, 1.0}}) {
+    ClientRandom sample({true, 42, true}, {});
+    ReferenceEngine reference(42);
+    const auto canonical =
+        std::generate_canonical<double, std::numeric_limits<double>::digits>(reference);
+    const double value = (range[1] - range[0]) * canonical + range[0];
+    const double actual = sample.uniform_double(range[0], range[1]);
+    assert(std::isnan(value) ? std::isnan(actual) : same_bits(actual, value));
+    expect_state(sample.state(), true, reference.state, true);
+  }
+}
+
 }  // namespace
 
 int main() {
@@ -224,4 +286,5 @@ int main() {
   inclusive_and_wrapping_spans();
   lazy_owned_lifecycle();
   floating_samples_and_copying();
+  double_sampling_and_shared_engine();
 }

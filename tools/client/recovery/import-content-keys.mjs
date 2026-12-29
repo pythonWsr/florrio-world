@@ -38,7 +38,7 @@ function parseArgs(argv) {
   return options;
 }
 
-function dataSegments(wasm) {
+export function dataSegments(wasm) {
   assert.equal(wasm.subarray(0, 8).toString('hex'), '0061736d01000000');
   let cursor = 8;
   function leb(signed = false) {
@@ -261,4 +261,6 @@ async function main() {
   }));
 }
 
-await main();
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  await main();
+}

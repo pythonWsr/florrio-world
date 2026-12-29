@@ -9,7 +9,8 @@ behavior or new client display has been added.
 
 ## Status
 
-The current evidence was collected on December 27, 2026 (UTC+08:00).
+The active semantic evidence was collected on December 28, 2026 (UTC+08:00);
+the archived differential reports retain their own collection dates.
 The active recovery line is based on `54ac32603d0a7eb01a3a21215cd31c38fdb350f8`;
 earlier evidence recorded base commit `bc89f70e3204bbded2b8800c9600bc9cdce153c3`.
 Each report records its actual input and driver hashes.
@@ -32,7 +33,7 @@ original conclusions and are not rewritten by this status update.
 | H3 | Exact RGBA comparator, original Web command bytes and unchanged-JS layer/pixel replay | Natural browser frames, input routes, login/map/interaction samples and full renderer matrix |
 | H4 | Nineteen single-error comparator controls, ten identity/incomplete-input rejections, real original negative control | Faults through actual browser/game paths, complete H3 and semantic coverage prerequisites |
 | B1 | Independent C++20 diagnostic/release builds, locked compiler, strict floats and host ABI subset roundtrips | Complete-client host compatibility and independent acceptance |
-| B2 | Typed numeric/clock/random primitives, packet readers/writers, localized arguments and catalogs, ordered string/resource registry, tutorial progress, player-byte reader/decoder/renderer, owned world entity/player-byte lifecycle, typed player-frame projection, bounded native path stroker/flattener, Web cache/commands, input registry, Checkbox and bounded Settings state | Complete-client startup, remaining world/renderer/object/container consumers, allocator equivalence and cross-subsystem lifetime semantics |
+| B2 | Typed numeric/clock/random primitives, packet readers/writers, localized arguments and catalogs, ordered string/resource registry, tutorial progress, player-byte reader/decoder/renderer, owned world entity/player-byte lifecycle, typed player-frame projection, bounded native path stroker/flattener, Web cache/commands, input registry, Checkbox and bounded Settings state, frame timing, viewport/navigation, twelve toolbar descriptors with bounded activation/fade state, and an Emscripten browser text-measurement host | Complete-client startup, homepage display/event integration, remaining world/renderer/object/container consumers, allocator equivalence and cross-subsystem lifetime semantics |
 | P1 | Both configurations match 398 XP boundary inputs and stateful/extreme-i64 cases; 512 seeded prior-state cases | Full-client entry/consumer evidence, side-effect order and prerequisite acceptance |
 | P2 | All 256 byte values, absence/adjacent records, full/sparse readers, 1,048 explicit decoder-to-renderer bridges and 1,901 bounded native-frame comparisons per configuration | Natural frame routes, all consumer/alias meaning, view changes and complete lifecycle |
 | P3 | Original/candidate Web command and unchanged-JS pixel replay; prior-state, phase, visibility and value-change cases; original deletion/reuse observations | Natural entry, full renderer variants, candidate lifecycle/reuse and complete environment matrix |
@@ -54,6 +55,8 @@ npm run client:baseline -- --suite experience-boundaries --repeat 3 --out build/
 npm run client:check-harness -- --suite mutations --out build/client/example-mutations
 npm run client:build -- --config diagnostic --out build/client/example-diagnostic
 npm run client:build -- --config release --out build/client/example-release
+npm run client:build -- --config diagnostic --runtime browser --out build/client/example-browser-diagnostic
+npm run client:build -- --config release --runtime browser --out build/client/example-browser-release
 npm run client:diff -- --baseline build/client/example-original --candidate build/client/example-diagnostic --suite experience-boundaries --out build/client/example-diagnostic-diff
 npm run client:diff -- --baseline build/client/example-original --candidate build/client/example-release --suite experience-boundaries --out build/client/example-release-diff
 npm run client:probe-world -- --case player-sparse-byte --out reports/local/client/example-player-byte
@@ -68,6 +71,49 @@ exports and does not run the frozen client or compare candidate output with a
 frozen baseline. `test:client-recovery` remains available for the archived
 recovery suites; those suites include original-client differential probes and
 are not the validation command for this active phase.
+
+The semantic runner supports focused groups:
+
+```sh
+npm run test:client-semantic -- browser
+npm run test:client-semantic -- standalone
+npm run test:client-semantic -- core
+npm run test:client-semantic -- original-probe
+```
+
+`original-probe` retains the original-dependent extraction and function
+comparison assertions and is excluded from the default `all` run. It requires
+the selected reference artifacts. The isolated `legacy` group keeps the old
+`/1` heap-bridge assertions and only runs a configuration when
+`CLIENT_LEGACY_BROWSER_DIAGNOSTIC_DIRECTORY` or
+`CLIENT_LEGACY_BROWSER_RELEASE_DIRECTORY` explicitly selects a retained `/1`
+fixture. Without one it reports a named skip; a current `/2` browser build
+cannot satisfy those tests. Neither group establishes current homepage
+acceptance.
+
+The active suite builds and checks standalone and ordinary Emscripten browser
+candidates in diagnostic and release configurations. Browser manifests remain
+`homepage-in-progress` and explicitly keep `homepageComplete` and
+`productionSelected` false. Test counts are recorded with the actual run in
+`RECOVERY.md`; the original-probe and legacy results are reported separately.
+
+The real-browser subsystem fixture also passed diagnostic/release on desktop
+and iPhone-sized mobile emulation (four checks total): all twelve toolbar
+descriptors, bounded activation/fade exports, 80 text widths and eight font
+bounds per check passed. The local `Game` font loaded, Emscripten heap views
+were shared, and no fixture exception, stderr, visible canvas or body text was
+produced. This validates only the recovered text and toolbar contracts; it is
+not homepage pixel or natural-input evidence. See
+[Browser Runtime Validation](recovery/home-runtime-validation.md) for the
+retained artifact identities and reproduction path.
+
+The homepage semantic slice now exposes all twelve toolbar descriptors,
+native-code shortcuts, pointer-generation checks, page toggles and the
+group-0 availability fade. These are model/ABI contracts, not a visible or
+fully interactive homepage. Root UI construction, widget/icon/title providers,
+resource/network startup, natural event routing, remaining fades/tooltips and
+page renderers must still be connected before replacing the production client.
+The existing host continues to select the original client.
 
 The C++ build reads `client/` and its pinned toolchain, not the original Wasm,
 WAT, plans, protocol specifications or server. Original binaries are used only
@@ -93,6 +139,13 @@ provide reproducible contracts and record their limitations:
 - [Player Native Frames](recovery/player-frame.md)
 - [Native Path Boundaries](recovery/native-path.md)
 - [Bounded Settings](recovery/settings.md)
+- [Frame Lifecycle](recovery/frame-lifecycle-evidence.md)
+- [Home UI Coordinates And Navigation](recovery/home-ui-evidence.md)
+- [Home Toolbar](recovery/home-toolbar-evidence.md)
+- [Home Toolbar Availability Fade](recovery/home-animation-evidence.md)
+- [Browser Runtime Validation](recovery/home-runtime-validation.md)
+- [Checkbox Row](recovery/checkbox-row-evidence.md)
+- [Text Measurement And Browser Runtime](recovery/text-measurement-evidence.md)
 - [Settings Natural Entry Preflight](recovery/settings-natural-entry.md)
 - [Original Web Lifecycle](recovery/web-lifecycle.md)
 - [Project Startup Audit](recovery/startup-audit.md)

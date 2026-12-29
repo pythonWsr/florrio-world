@@ -224,6 +224,51 @@ void frame_membership_and_departure() {
   assert(registry.previous_registrations().empty());
 }
 
+void scroll_scissor_membership_and_lifetime() {
+  InputRegistry registry;
+  PointerTarget target{.id = {30}, .clip = ScreenClip{0, 0, 10, 10}};
+  registry.register_target(target, box(0, 0, 20, 20));
+  assert(target.region[0].x == 0 && target.region[0].y == 0);
+  assert(target.region[2].x == 10 && target.region[2].y == 10);
+  for (const auto point : {Point{0, 0}, Point{10, 0}, Point{5, 5}, Point{10, 10}})
+    assert(registry.dispatch_pointer({.position = point}, {1}) == target.id);
+  assert(!registry.dispatch_pointer({.position = {-0.001f, 5}}, {2}));
+  assert(!registry.dispatch_pointer({.position = {5, 10.001f}}, {2}));
+
+  for (const auto clip : {ScreenClip{10, 0, 20, 10},
+                          ScreenClip{10, 10, 20, 20},
+                          ScreenClip{0, 0, 0, 10},
+                          ScreenClip{10, 0, 0, 10},
+                          ScreenClip{0, 0,
+                                     std::numeric_limits<float>::quiet_NaN(),
+                                     10}}) {
+    registry.clear_registrations();
+    target.clip = clip;
+    registry.register_target(target, box(0, 0, 20, 20));
+    assert(registry.registration_count() == 1);
+    assert(!registry.dispatch_pointer({.position = {10, 5}}, {3}));
+  }
+
+  target.clip = ScreenClip{-5, -5, 5, 5};
+  registry.register_target(target, box(0, 0, 20, 20));
+  target.retain_capture = true;
+  registry.dispatch_pointer(
+      {.position = {0, 0}, .primary_down = true, .primary_pressed = true}, {4});
+  target.clip = ScreenClip{20, 20, 30, 30};
+  registry.clear_registrations();
+  registry.register_target(target, box(0, 0, 20, 20));
+  assert(registry.dispatch_pointer(
+             {.position = {50, 50}, .primary_released = true}, {5}) == target.id);
+  assert(target.pointer.primary_released);
+  assert(!registry.dispatch_pointer({.position = {0, 0}}, {6}));
+
+  target.clip.reset();
+  registry.register_target(target, box(0, 0, 20, 20));
+  assert(registry.dispatch_pointer({.position = {-5, -5}}, {7}) == target.id);
+  registry.clear_registrations();
+  assert(!registry.dispatch_pointer({.position = {-5, -5}}, {8}));
+}
+
 }  // namespace
 
 int main() {
@@ -233,4 +278,5 @@ int main() {
   explicit_capture_generation();
   registration_lifecycle();
   frame_membership_and_departure();
+  scroll_scissor_membership_and_lifetime();
 }

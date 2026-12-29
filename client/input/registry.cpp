@@ -1,10 +1,34 @@
 #include "input/registry.hpp"
 
 #include <algorithm>
+#include <cmath>
 #include <functional>
 
 namespace florr::client::input {
 namespace {
+
+Rectangle scissored(const Rectangle& region, ScreenClip clip) noexcept {
+  for (const auto point : region)
+    if (!std::isfinite(point.x) || !std::isfinite(point.y)) return {};
+  if (!std::isfinite(clip.left) || !std::isfinite(clip.top) ||
+      !std::isfinite(clip.right) || !std::isfinite(clip.bottom))
+    return {};
+  if (region[0].y != region[1].y || region[1].x != region[2].x ||
+      region[2].y != region[3].y || region[3].x != region[0].x)
+    return {};
+
+  const float left = std::max(std::min(region[0].x, region[2].x), clip.left);
+  const float right = std::min(std::max(region[0].x, region[2].x), clip.right);
+  const float top = std::max(std::min(region[0].y, region[2].y), clip.top);
+  const float bottom = std::min(std::max(region[0].y, region[2].y), clip.bottom);
+  if (!(left < right && top < bottom)) return {};
+  auto result = region;
+  for (auto& point : result) {
+    point.x = std::clamp(point.x, left, right);
+    point.y = std::clamp(point.y, top, bottom);
+  }
+  return result;
+}
 
 void prepare_target(PointerTarget& target, InputGeneration generation) noexcept {
   target.pointer.generation = generation;
@@ -38,7 +62,7 @@ void InputRegistry::reset() noexcept {
 
 void InputRegistry::register_target(PointerTarget& target,
                                     const Rectangle& region) {
-  target.region = region;
+  target.region = target.clip ? scissored(region, *target.clip) : region;
   registrations_.push_back(&target);
 }
 

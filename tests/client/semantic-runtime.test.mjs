@@ -539,9 +539,9 @@ test('world recharge state stays typed through the Emscripten ABI', () => {
     assert.equal(e.world_recharge_counter(32769) >>> 0, 0xffffffff);
     assert.equal(e.world_recharge_health(32769), 80);
     assert.equal(e.world_recharge_index(32769), 7);
-    bytes.set([23, 0x99, 1]);
+    bytes.set([26, 0x99, 1]);
     assert.equal(e.world_recharge_sparse(32769, input, 3), 2);
-    assert.equal(e.world_recharge_last_unknown_field(), 22);
+    assert.equal(e.world_recharge_last_unknown_field(), 27);
     assert.equal(e.world_recharge_last_packet_failed(), 0);
     bytes.set([20, 0x81]);
     assert.equal(e.world_recharge_sparse(32769, input, 2), 2);

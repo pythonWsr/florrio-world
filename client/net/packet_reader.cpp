@@ -206,6 +206,17 @@ std::string_view PacketReader::read_cstring(std::size_t maximum_bytes) noexcept 
   return {reinterpret_cast<const char*>(bytes.data()), length};
 }
 
+std::span<const std::byte> PacketReader::read_bytes(std::size_t count) noexcept {
+  const auto current = align();
+  if (current > bytes_.size() || count > remaining() ||
+      count > std::numeric_limits<std::uint32_t>::max() - current) {
+    failed_ = true;
+    return {};
+  }
+  cursor_ = current + static_cast<std::uint32_t>(count);
+  return bytes_.subspan(current, count);
+}
+
 TypeRarity PacketReader::read_type_rarity(std::uint8_t maximum_type) noexcept {
   const auto encoded = variable32(true);
   if (!encoded.present) return {};

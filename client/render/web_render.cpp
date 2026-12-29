@@ -96,7 +96,7 @@ void create_surface(const WebCacheSelection& selection, std::uint32_t color) noe
   commands.set_fill_color(context, palette[color][0], palette[color][1], palette[color][2]);
   if (!path_emitted) emit_path();
   matrix(context, selection.scale, selection.scale * 60.0f, selection.scale * 60.0f);
-  commands.fill_path(context, outline_path, FillRule::even_odd);
+  commands.fill_path(context, outline_path, FillRule::nonzero);
   commands.begin_path(context);
   commands.restore(context);
 }

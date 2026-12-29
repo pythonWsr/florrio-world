@@ -3,6 +3,7 @@
 #include "core/scalar_animation.hpp"
 #include "input/registry.hpp"
 #include "render/canvas_commands.hpp"
+#include "render/text_measurement.hpp"
 
 #include <array>
 #include <cstdint>
@@ -91,8 +92,8 @@ struct CheckboxLayoutInput {
 };
 
 // f2054's content row: a 35px indicator cell, 5px gap, label, 20px gap,
-// and a 30px-high attachment. Text metrics belong to the renderer, not to
-// the checked-indicator animation.
+// and a 30px-high attachment. Its height is at least 35px and expands for
+// taller labels. Text metrics belong to the renderer, not the animation.
 struct CheckboxLayoutMetrics {
   CheckboxSizeRange size{};
   CheckboxExtent indicator{35.0f, 35.0f};
@@ -153,6 +154,22 @@ void render_checkbox_text(render::CanvasCommands& commands,
                           const CheckboxCanvasState& state,
                           const CheckboxTextView& view) noexcept;
 
+struct CheckboxMeasuredTextView {
+  std::uint32_t context{};
+  float outline_ratio{};
+  CheckboxColor fill{255, 255, 255};
+  CheckboxColor stroke{};
+  CheckboxPalette palette{};
+  std::optional<input::Affine> pending_transform{};
+};
+
+// The measured owner preserves the original save/measure/synchronise ordering.
+// The measurement host owns any separate measurement-surface commands.
+void render_measured_checkbox_text(
+    render::CanvasCommands& commands, const CheckboxCanvasState& state,
+    render::TextMeasurer& measurer, render::MeasuredText& text,
+    const CheckboxMeasuredTextView& view) noexcept;
+
 // f679 centers the title within the allocated row width.
 void render_checkbox_title(render::CanvasCommands& commands,
                            const CheckboxCanvasState& state,
@@ -163,14 +180,78 @@ struct CheckboxSquareView {
   std::uint32_t context{};
   float progress{};
   CheckboxPalette palette{};
+  std::optional<input::Affine> pending_transform{};
 };
 
 // Emits only the confirmed 25-by-25 square and 20-by-20 checked indicator.
-// Positioning and parent affine composition remain owned by the surrounding
-// renderer, matching f2224's use of the already-synchronised context.
+// The surrounding renderer retains affine composition; a pending transform
+// synchronizes after path setup, before the square is added.
 void render_checkbox_square(render::CanvasCommands& commands,
                             CheckboxCanvasState& state,
                             const CheckboxSquareView& view) noexcept;
+
+enum class CheckboxAlignment : std::uint8_t {
+  start = 0,
+  center = 1,
+  end = 2,
+};
+
+struct CheckboxClip {
+  float left{};
+  float top{};
+  float width{};
+  float height{};
+};
+
+struct CheckboxPlacedCell {
+  input::Point origin{};
+  CheckboxExtent extent{};
+  bool visible{};
+};
+
+struct CheckboxRowPlacementInput {
+  CheckboxRowLayoutInput layout{};
+  input::Point origin{};
+  CheckboxAlignment horizontal{};
+  CheckboxAlignment vertical{};
+  std::optional<CheckboxClip> clip{};
+};
+
+struct CheckboxRowPlacement {
+  CheckboxRowLayoutMetrics metrics{};
+  CheckboxPlacedCell title{};
+  CheckboxPlacedCell indicator{};
+  CheckboxPlacedCell label{};
+  CheckboxPlacedCell attachment{};
+};
+
+// f2224 positions the cached title/content rows, then the five content cells.
+// Culling uses the constrained cell bounds; it does not clip their drawing.
+CheckboxRowPlacement arrange_checkbox_row(
+    const CheckboxRowPlacementInput& input) noexcept;
+
+struct CheckboxAttachmentRenderer {
+  void* context{};
+  void (*draw)(void* context, render::CanvasCommands& commands,
+               std::uint32_t canvas, const input::Affine& transform,
+               CheckboxExtent extent) noexcept{};
+};
+
+struct CheckboxRowView {
+  std::uint32_t context{};
+  input::Affine transform{1.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f};
+  CheckboxRowPlacement placement{};
+  CheckboxTextView title{};
+  CheckboxTextView label{};
+  CheckboxSquareView indicator{};
+  CheckboxAttachmentRenderer attachment{};
+};
+
+// Reuses the original Canvas stream. The attachment retains its own editor
+// and focus lifetime; this wrapper only supplies its measured local frame.
+std::optional<input::Rectangle> render_checkbox_row(
+    render::CanvasCommands& commands, const CheckboxCanvasState& state,
+    const CheckboxRowView& view) noexcept;
 
 struct CheckboxControl {
   CheckboxBinding binding{};

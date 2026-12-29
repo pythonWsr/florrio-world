@@ -42,6 +42,7 @@ class PacketReader {
   // The bound includes the terminator. Returned text borrows the packet bytes.
   std::string_view read_cstring(
       std::size_t maximum_bytes = std::numeric_limits<std::size_t>::max()) noexcept;
+  std::span<const std::byte> read_bytes(std::size_t count) noexcept;
 
   TypeRarity read_petal_pair() noexcept;
   TypeRarity read_mob_pair() noexcept;

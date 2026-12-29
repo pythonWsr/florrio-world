@@ -112,9 +112,11 @@ ratio, and `+712` is its font size. These are not the checked animation at
 
 The content row has five horizontal cells: indicator width `35`, gap width `5`,
 the measured label width, gap width `20`, and remaining attachment width.
-The indicator's cached size is `35` by `35`. The content row's height is
-separately `max(max(min(label_height, 35), 0), 30)`, so a short label can produce
-a content-row height of `30` despite the indicator's `35`-pixel cell.
+The indicator's cached size is `35` by `35`. The content row's height first
+uses the ordered select `label_height > 35 ? label_height : 35`, followed by
+`f32.max` with `0` and `30`. Those later maxima are redundant after the select:
+short labels leave a `35`-pixel row, taller labels expand it, and a NaN label
+height chooses `35` rather than propagating NaN.
 
 Minimum and maximum attachment widths subtract the cells in the original
 stages, clamping each remainder to nonnegative: first `35`, then `5`, then label
@@ -144,7 +146,10 @@ layout range:
   title width;
 - last pair: nonnegative input maximum width.
 
-The middle result therefore uses input maximum width when that is the largest
+The final minimum/maximum widths and the title-width candidate use ordered
+`value > 0 ? value : 0` selections, not `f32.max`, so NaN becomes positive zero
+there. The preceding inset operations still use `f32.max` and propagate NaN.
+The middle result uses input maximum width when that is the largest ordered
 candidate. A title wider than both constraints makes the middle width exceed
 the last width. `measure_checkbox_row_layout` preserves this static relation
 rather than clamping the middle result.
@@ -171,7 +176,8 @@ the surrounding renderer to compose that origin with the existing transform.
 
 ## Remaining Boundaries
 
-The complete `f2224` affine/culling traversal is not yet restored.
+The typed title/content affine placement and culling traversal are recorded in
+[Checkbox Row Placement](checkbox-row-evidence.md).
 `f2053` (816216-816340) renders the final attachment through `f2317` before
 handling mobile/policy-gated focus-manager virtual calls. The attachment is an
 editable text control, not a plain checkbox label. Its editor state,

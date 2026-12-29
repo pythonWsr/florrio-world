@@ -7,6 +7,7 @@
 #include "input/settings_input.hpp"
 #include "render/canvas_commands.hpp"
 #include "render/player_byte.hpp"
+#include "ui/home_toolbar.hpp"
 #include "ui/settings.hpp"
 
 #include <cstdint>
@@ -19,11 +20,15 @@
 #define CLIENT_EXPORT(name) __attribute__((export_name(name)))
 
 namespace {
+#if !defined(CLIENT_BROWSER_RUNTIME)
 bool runtime_initialized{};
+#endif
 florr::client::core::ExperienceState experience;
 florr::client::core::TutorialProgress tutorial;
 florr::client::ui::SettingsModel settings;
 florr::client::input::SettingsPointer settings_pointer;
+florr::client::ui::HomeToolbarModel home_toolbar;
+florr::client::ui::PageSelection home_selection;
 florr::client::render::CanvasCommands canvas_commands;
 }  // namespace
 
@@ -41,28 +46,48 @@ std::uint32_t copy_wasm_text(std::string_view value, std::uint32_t destination,
   if (!value.empty()) std::memcpy(bytes.data(), value.data(), value.size());
   return static_cast<std::uint32_t>(value.size());
 }
+
+const florr::client::ui::HomeToolbarDescriptor* home_toolbar_descriptor(
+    std::uint32_t index) {
+  const auto descriptors = home_toolbar.descriptors();
+  return index < descriptors.size() ? &descriptors[index] : nullptr;
+}
 }  // namespace
 
 extern "C" {
 
+#if !defined(CLIENT_BROWSER_RUNTIME)
 void _initialize();
+#endif
+void account_authorization_reset();
+#if defined(CLIENT_BROWSER_RUNTIME)
+void client_keyboard_reset();
+#endif
 void web_render_reset();
 
 CLIENT_EXPORT("Of") void initialize() {
+#if !defined(CLIENT_BROWSER_RUNTIME)
   // The existing host enters through Of rather than the reactor entry point.
   if (!runtime_initialized) {
     runtime_initialized = true;
     _initialize();
   }
+#endif
   florr::client::host::reset_localization_runtime();
   florr::client::host::reset_web_cache_runtime();
   florr::client::host::reset_world_state_runtime();
   web_render_reset();
   florr::client::render::reset_commands();
+  account_authorization_reset();
+#if defined(CLIENT_BROWSER_RUNTIME)
+  client_keyboard_reset();
+#endif
   experience = {};
   tutorial = {};
   florr::client::ui::reset(settings);
   florr::client::input::reset(settings_pointer);
+  home_toolbar.reset();
+  home_selection = {};
   canvas_commands.reset();
 }
 
@@ -243,12 +268,51 @@ CLIENT_EXPORT("settings_queue_pop") void settings_queue_pop() {
 
 CLIENT_EXPORT("canvas_reset") void canvas_reset() { canvas_commands.reset(); }
 
+CLIENT_EXPORT("canvas_clear") void canvas_clear() { canvas_commands.clear(); }
+
 CLIENT_EXPORT("canvas_command_size") std::uint32_t canvas_command_size() {
   return static_cast<std::uint32_t>(canvas_commands.command_size());
 }
 
 CLIENT_EXPORT("canvas_command_data") const std::byte* canvas_command_data() {
   return canvas_commands.command_data();
+}
+
+CLIENT_EXPORT("canvas_create_surface_from_element") std::uint32_t
+canvas_create_surface_from_element(std::uint32_t element,
+                                    std::uint32_t length,
+                                    std::uint32_t alpha) {
+  return canvas_commands.create_surface_from_element(wasm_text(element, length),
+                                                      alpha != 0);
+}
+
+CLIENT_EXPORT("canvas_release_surface") void canvas_release_surface(
+    std::uint32_t surface) {
+  canvas_commands.release_surface(surface);
+}
+
+CLIENT_EXPORT("canvas_set_fill_color") void canvas_set_fill_color(
+    std::uint32_t context, std::uint32_t red, std::uint32_t green,
+    std::uint32_t blue) {
+  canvas_commands.set_fill_color(context, red, green, blue);
+}
+
+CLIENT_EXPORT("canvas_fill_rect") void canvas_fill_rect(
+    std::uint32_t context, float x, float y, float width, float height) {
+  canvas_commands.fill_rect(context, {x, y, width, height});
+}
+
+CLIENT_EXPORT("canvas_load_image") std::uint32_t canvas_load_image(
+    std::uint32_t source, std::uint32_t source_length,
+    std::uint32_t embedded, std::uint32_t embedded_length) {
+  return canvas_commands.load_image(
+      wasm_text(source, source_length),
+      florr::client::core::wasm_memory().region(embedded, embedded_length));
+}
+
+CLIENT_EXPORT("canvas_release_image") void canvas_release_image(
+    std::uint32_t image) {
+  canvas_commands.release_image(image);
 }
 
 CLIENT_EXPORT("canvas_save") void canvas_save(std::uint32_t context) {
@@ -276,6 +340,118 @@ CLIENT_EXPORT("canvas_release_path") void canvas_release_path(
   canvas_commands.release_path(path);
 }
 
+CLIENT_EXPORT("home_toolbar_reset") void home_toolbar_reset() {
+  home_toolbar.reset();
+  home_selection = {};
+}
+
+CLIENT_EXPORT("home_toolbar_count") std::uint32_t home_toolbar_count() {
+  return static_cast<std::uint32_t>(home_toolbar.descriptors().size());
+}
+
+CLIENT_EXPORT("home_toolbar_page") std::uint32_t home_toolbar_page(
+    std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? descriptor->page : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_group") std::uint32_t home_toolbar_group(
+    std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? static_cast<std::uint32_t>(descriptor->group) : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_category") std::uint32_t home_toolbar_category(
+    std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? static_cast<std::uint32_t>(descriptor->category) : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_shortcut") std::uint32_t home_toolbar_shortcut(
+    std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? descriptor->shortcut : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_shortcut_enabled") std::uint32_t
+home_toolbar_shortcut_enabled(std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor && descriptor->shortcut_enabled ? 1u : 0u;
+}
+
+CLIENT_EXPORT("home_toolbar_dynamic_title") std::uint32_t
+home_toolbar_dynamic_title(std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor && descriptor->dynamic_title ? 1u : 0u;
+}
+
+CLIENT_EXPORT("home_toolbar_title_size") std::uint32_t
+home_toolbar_title_size(std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? static_cast<std::uint32_t>(descriptor->title_key.size())
+                    : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_title_copy") std::uint32_t home_toolbar_title_copy(
+    std::uint32_t index, std::uint32_t destination, std::uint32_t capacity) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? copy_wasm_text(descriptor->title_key, destination, capacity)
+                    : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_action_url_size") std::uint32_t
+home_toolbar_action_url_size(std::uint32_t index) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? static_cast<std::uint32_t>(descriptor->action_url.size())
+                    : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_action_url_copy") std::uint32_t
+home_toolbar_action_url_copy(std::uint32_t index, std::uint32_t destination,
+                             std::uint32_t capacity) {
+  const auto* descriptor = home_toolbar_descriptor(index);
+  return descriptor ? copy_wasm_text(descriptor->action_url, destination, capacity)
+                    : 0;
+}
+
+CLIENT_EXPORT("home_toolbar_alpha") float home_toolbar_alpha(
+    std::uint32_t index) {
+  return home_toolbar.alpha(index);
+}
+
+CLIENT_EXPORT("home_toolbar_alpha_step") float home_toolbar_alpha_step(
+    std::uint32_t index, double delta_ms, std::uint32_t outer_gate,
+    std::uint32_t live_gate, std::uint32_t category_gate,
+    std::uint32_t item_gate_present, std::uint32_t item_gate) {
+  const std::optional<bool> gate =
+      item_gate_present ? std::optional(item_gate != 0) : std::nullopt;
+  home_toolbar.update_alpha(
+      index, {outer_gate != 0, live_gate != 0, category_gate != 0, gate,
+              delta_ms});
+  return home_toolbar.alpha(index);
+}
+
+CLIENT_EXPORT("home_toolbar_activate") std::uint32_t home_toolbar_activate(
+    std::uint32_t index, std::uint32_t generation,
+    std::uint32_t current_generation, std::uint32_t primary_released,
+    std::uint32_t shortcut_pressed) {
+  return home_toolbar.activate(
+             index, home_selection, {current_generation},
+             {{generation}, primary_released != 0, shortcut_pressed != 0})
+             ? 1u
+             : 0u;
+}
+
+CLIENT_EXPORT("home_toolbar_shortcut_activate") std::uint32_t
+home_toolbar_shortcut_activate(std::uint32_t native_code) {
+  return home_toolbar.activate_shortcut(native_code, home_selection) ? 1u : 0u;
+}
+
+CLIENT_EXPORT("home_toolbar_current_page") std::uint32_t
+home_toolbar_current_page() {
+  return home_selection.current;
+}
+
 // Semantic decimal parsing boundary. The input is a caller-owned UTF-8/ASCII
 // byte range and the result record is written in caller-owned Wasm memory;
 // no parser scratch frame or frozen data address is exposed.
@@ -292,7 +468,7 @@ CLIENT_EXPORT("decimal_parse_signed32") void decimal_parse_signed32(
 CLIENT_EXPORT("experience_reset") void experience_reset(std::int64_t total,
                                                        std::uint32_t displayed_level,
                                                        std::int64_t remainder) {
-  experience = {total, displayed_level, 0, remainder};
+  experience = {total, displayed_level, remainder};
 }
 
 CLIENT_EXPORT("numeric_round") double numeric_round(double value) {
@@ -308,6 +484,7 @@ CLIENT_EXPORT("experience_cost") std::int64_t experience_cost(std::uint32_t leve
   return florr::client::core::experience_cost(level);
 }
 
+#if !defined(CLIENT_BROWSER_RUNTIME)
 __attribute__((import_module("a"), import_name("Ha")))
 std::uint32_t host_format_time(char* destination, std::uint32_t capacity,
                                const char* format, const std::int32_t* calendar);
@@ -323,6 +500,7 @@ CLIENT_EXPORT("abi_format_year") std::uint32_t abi_format_year(char* destination
   calendar[4] = 0;
   return host_format_time(destination, capacity, "%Y", calendar);
 }
+#endif
 
 CLIENT_EXPORT("abi_callback") std::int32_t abi_callback(std::int32_t (*callback)(std::int32_t),
                                                        std::int32_t value) {

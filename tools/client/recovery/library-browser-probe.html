@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SDL2 Library Fixture</title>
+<style>
+  html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+  body { background: #f2f6f9; color: #283746; font: 14px sans-serif; }
+  #canvas { display: block; width: 100vw; height: calc(100vh - 64px); touch-action: none; outline: none; }
+  label { height: 64px; display: flex; align-items: center; gap: 12px; padding: 0 16px; }
+  input { box-sizing: border-box; width: min(260px, 65vw); height: 32px; }
+</style>
+<canvas id="canvas" tabindex="0"></canvas>
+<label for="outside">Text<input id="outside" autocomplete="off"></label>
+<script type="module">
+  const canvas = document.getElementById('canvas');
+  const relevant = new Set(['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup',
+    'mousemove', 'mouseenter', 'mouseleave', 'wheel', 'focus', 'blur', 'touchstart',
+    'touchend', 'touchmove', 'touchcancel', 'pointerlockchange', 'fullscreenchange',
+    'resize', 'visibilitychange', 'beforeunload']);
+  const dom = [];
+  for (const type of ['keydown', 'keyup', 'keypress', 'mousedown', 'mouseup',
+    'mousemove', 'wheel', 'focus', 'blur', 'touchstart', 'touchend']) {
+    window.addEventListener(type, event => {
+      if (dom.length < 512) dom.push({ type, trusted: event.isTrusted,
+        target: event.target === window ? 'window' : event.target.id || event.target.nodeName,
+        key: event.key || '', code: event.code || '',
+        deltaX: event.deltaX || 0, deltaY: event.deltaY || 0, deltaMode: event.deltaMode || 0 });
+    }, true);
+  }
+  const add = EventTarget.prototype.addEventListener;
+  const remove = EventTarget.prototype.removeEventListener;
+  const handlers = [];
+  let stage = 'module-create';
+  const capture = options => typeof options === 'boolean' ? options : Boolean(options?.capture);
+  EventTarget.prototype.addEventListener = function(type, callback, options) {
+    if (relevant.has(type) && !handlers.some(item => item.active &&
+      item.target === this && item.type === type && item.callback === callback &&
+      item.capture === capture(options))) {
+      handlers.push({ target: this, type, callback, capture: capture(options), active: true,
+        stage, name: callback?.name || '', stack: new Error().stack.split('\n').slice(1, 7).join('\n') });
+    }
+    return add.call(this, type, callback, options);
+  };
+  EventTarget.prototype.removeEventListener = function(type, callback, options) {
+    for (const item of handlers) {
+      if (item.target === this && item.type === type && item.callback === callback &&
+        item.capture === capture(options)) item.active = false;
+    }
+    return remove.call(this, type, callback, options);
+  };
+  const request = window.requestAnimationFrame.bind(window);
+  const cancel = window.cancelAnimationFrame.bind(window);
+  const pending = new Set();
+  const metrics = { requests: 0, callbacks: 0, cancelled: 0, maxPending: 0,
+    starts: 0, frames: 0, duplicateTimestamps: 0 };
+  let previousTimestamp = -1;
+  window.requestAnimationFrame = callback => {
+    ++metrics.requests;
+    const handle = request(timestamp => {
+      pending.delete(handle);
+      ++metrics.callbacks;
+      if (timestamp === previousTimestamp) ++metrics.duplicateTimestamps;
+      previousTimestamp = timestamp;
+      callback(timestamp);
+    });
+    pending.add(handle);
+    metrics.maxPending = Math.max(metrics.maxPending, pending.size);
+    return handle;
+  };
+  window.cancelAnimationFrame = handle => {
+    if (pending.delete(handle)) ++metrics.cancelled;
+    cancel(handle);
+  };
+  try {
+    const { default: createProbe } = await import('./library-probe.mjs');
+    const errors = [];
+    const module = await createProbe({ canvas, printErr: error => errors.push(String(error)) });
+    const bounds = canvas.getBoundingClientRect();
+    stage = 'sdl-init';
+    const probe = new module.LibraryBrowserProbe(bounds.width, bounds.height);
+    stage = 'browser-actions';
+    let running = false;
+    let frame = 0;
+    const loop = () => {
+      if (!running) return;
+      probe.poll();
+      ++metrics.frames;
+      frame = requestAnimationFrame(loop);
+    };
+    const audit = () => ({
+      metrics: { ...metrics, pending: pending.size },
+      documentFocus: document.hasFocus(),
+      activeElement: document.activeElement?.id || document.activeElement?.nodeName || '',
+      handlers: handlers.filter(item => item.active).map(item => ({
+        type: item.type, target: item.target === window ? 'window'
+          : item.target === document ? 'document' : item.target.id || 'other',
+        stage: item.stage, name: item.name, stack: item.stack,
+      })),
+      dom: [...dom], errors: [...errors],
+    });
+    window.libraryProbe = {
+      start() {
+        if (running || probe.snapshot().disposed) return false;
+        running = true;
+        ++metrics.starts;
+        frame = requestAnimationFrame(loop);
+        return true;
+      },
+      stop() {
+        if (!running) return false;
+        running = false;
+        cancelAnimationFrame(frame);
+        return true;
+      },
+      clear() { probe.clear(); dom.length = 0; },
+      snapshot() { return { native: probe.snapshot(), ...audit() }; },
+      dispose() {
+        this.stop();
+        probe.dispose();
+        return this.snapshot();
+      },
+    };
+    window.libraryProbe.start();
+    canvas.focus({ preventScroll: true });
+  } catch (error) {
+    window.libraryProbeError = String(error.stack || error);
+  }
+</script>
+</html>

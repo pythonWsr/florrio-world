@@ -372,6 +372,24 @@ void CanvasCommands::draw_image(
          source_and_destination[7]);
 }
 
+std::uint32_t CanvasCommands::load_image(
+    std::string_view source,
+    std::span<const std::byte> embedded_bytes) const noexcept {
+  if (source.find('\0') != std::string_view::npos ||
+      embedded_bytes.size() > 0xffffffffu) __builtin_trap();
+  const auto id = take_id(next_image_id_, free_images_, free_image_count_);
+  record(71, id);
+  append_text_bytes(source);
+  append(static_cast<std::uint32_t>(embedded_bytes.size()));
+  if (embedded_bytes.size() > bytes_.size() - size_) __builtin_trap();
+  if (!embedded_bytes.empty()) {
+    std::memcpy(bytes_.data() + size_, embedded_bytes.data(),
+                embedded_bytes.size());
+    size_ += static_cast<std::uint32_t>(embedded_bytes.size());
+  }
+  return id;
+}
+
 void CanvasCommands::release_image(std::uint32_t image) const noexcept {
   record(72, image);
   return_id(free_images_, free_image_count_, image);
@@ -459,6 +477,16 @@ std::uint32_t CanvasCommands::create_surface(
   return id;
 }
 
+std::uint32_t CanvasCommands::create_surface_from_element(
+    std::string_view element_id, bool alpha) const noexcept {
+  if (element_id.find('\0') != std::string_view::npos) __builtin_trap();
+  const auto id = take_id(next_surface_id_, free_surfaces_, free_surface_count_);
+  record(53, id);
+  append_text_bytes(element_id);
+  append(static_cast<std::uint8_t>(alpha));
+  return id;
+}
+
 void CanvasCommands::release_surface(std::uint32_t surface) const noexcept {
   record(1, surface);
   return_id(free_surfaces_, free_surface_count_, surface);
@@ -468,7 +496,7 @@ void CanvasCommands::append_text_bytes(std::string_view text) const noexcept {
   if (!text.empty() && text.size() >= 0xffffffffu) __builtin_trap();
   const auto count = text.size();
   if (size_ >= bytes_.size() || count > bytes_.size() - size_ - 1u) __builtin_trap();
-  std::memcpy(bytes_.data() + size_, text.data(), count);
+  if (count != 0) std::memcpy(bytes_.data() + size_, text.data(), count);
   size_ += static_cast<std::uint32_t>(count);
   bytes_[size_++] = std::byte{0};
 }

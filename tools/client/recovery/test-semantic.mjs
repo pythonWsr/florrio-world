@@ -8,6 +8,14 @@ import { fileURLToPath } from 'node:url';
 import { buildCandidate } from './build.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
+const failures = [];
+const requestedGroup = process.argv[2] ?? 'all';
+assert(['all', 'browser', 'standalone', 'core', 'legacy', 'original-probe']
+  .includes(requestedGroup),
+  `Unsupported semantic test group: ${requestedGroup}`);
+assert(process.argv.length <= 3, 'Expected at most one semantic test group');
+const selected = group => requestedGroup === group ||
+  (requestedGroup === 'all' && group !== 'original-probe');
 const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'florr-client-semantic-suite-'));
 
 function run(command, args, env = process.env) {
@@ -16,26 +24,396 @@ function run(command, args, env = process.env) {
   assert.equal(result.status, 0, `${path.basename(command)} failed`);
 }
 
+function checkGroup(name, command, args, env) {
+  console.log(`Semantic group: ${name}`);
+  try {
+    run(command, args, env);
+  } catch (error) {
+    failures.push({ name, error });
+    console.error(`${name}: ${error.message ?? String(error)}`);
+  }
+}
+
 try {
-  const env = { ...process.env };
+  const env = {
+    ...process.env,
+    EM_CACHE: process.env.EM_CACHE ?? path.join(ROOT, 'build/client/emscripten-cache'),
+  };
   let compiler;
   for (const config of ['diagnostic', 'release']) {
-    const out = path.join(directory, config);
-    const manifest = await buildCandidate({ config, out });
-    env[`CLIENT_${config.toUpperCase()}_DIRECTORY`] = out;
-    compiler = manifest.compiler.path;
+    if (selected('standalone') || selected('core')) {
+      const out = path.join(directory, config);
+      const manifest = await buildCandidate({ config, out });
+      env[`CLIENT_${config.toUpperCase()}_DIRECTORY`] = out;
+      compiler = manifest.compiler.path;
+    }
+    if (selected('browser')) {
+      const browser = path.join(directory, `browser-${config}`);
+      await buildCandidate({ config, runtime: 'browser', out: browser });
+      env[`CLIENT_BROWSER_${config.toUpperCase()}_DIRECTORY`] = browser;
+    }
   }
-  run(process.execPath, ['--test', '--test-concurrency=1',
+  const nodeGroups = [
+    { name: 'standalone', files: [
     'tests/client/semantic-boundary.test.mjs',
     'tests/client/semantic-runtime.test.mjs',
     'tests/client/string-registry.test.mjs',
     'tests/client/numeric-format.test.mjs',
     'tests/client/localization.test.mjs',
     'tests/client/byte-memory-runtime.test.mjs',
-  ], env);
+    ] },
+    { name: 'browser', files: [
+    'tests/client/browser-build.test.mjs',
+    'tests/client/browser-runtime.test.mjs',
+    'tests/client/browser-network-runtime.test.mjs',
+    'tests/client/home-browser-owner.test.mjs',
+    'tests/client/home-io-runtime.test.mjs',
+    'tests/client/home-canvas-runtime.test.mjs',
+    'tests/client/home-text-runtime.test.mjs',
+    'tests/client/home-nickname-input-runtime.test.mjs',
+    'tests/client/home-passkey-runtime.test.mjs',
+    'tests/client/home-settings-preferences-runtime.test.mjs',
+    'tests/client/home-runner.test.mjs',
+    ] },
+    { name: 'core', files: [
+    'tests/client/discovery-catalog.test.mjs',
+    'tests/client/passkey-authorization.test.mjs',
+    'tests/client/settings-browser-preferences-val.test.mjs',
+    'tests/client/legacy-browser-target.test.mjs',
+    ] },
+    { name: 'legacy', files: [
+    'tests/client/legacy-browser-runtime.test.mjs',
+    'tests/client/keyboard-runtime.test.mjs',
+    'tests/client/socket-runtime.test.mjs',
+    'tests/client/home-session-runtime.test.mjs',
+    'tests/client/account-authorization-browser.test.mjs',
+    'tests/client/legacy-canvas-runtime.test.mjs',
+    ] },
+    { name: 'original-probe', files: [
+    'tests/client/canvas-runtime.test.mjs',
+    'tests/client/home-background-extraction.test.mjs',
+    'tests/client/home-icon-path-extraction.test.mjs',
+    'tests/client/home-icon-resource-extraction.test.mjs',
+    'tests/client/login-icon-extraction.test.mjs',
+    'tests/client/ready-icon-extraction.test.mjs',
+    'tests/client/ready-button-probe.test.mjs',
+    'tests/client/home-profile-header-probe.test.mjs',
+    'tests/client/home-profile-fixed-probe.test.mjs',
+    'tests/client/home-profile-tail-probe.test.mjs',
+    'tests/client/home-profile-snapshot-probe.test.mjs',
+    'tests/client/home-profile-replacement-probe.test.mjs',
+    'tests/client/home-authorization-gates-probe.test.mjs',
+    'tests/client/settings-profile-probe.test.mjs',
+    'tests/client/settings-snapshot-probe.test.mjs',
+    'tests/client/home-title-stage-probe.test.mjs',
+    'tests/client/home-world-probe.test.mjs',
+    'tests/client/home-world-presence-probe.test.mjs',
+    'tests/client/world-view-probe.test.mjs',
+    'tests/client/home-ready-widget-probe.test.mjs',
+    'tests/client/home-ready-probe.test.mjs',
+    'tests/client/home-ready-layout-probe.test.mjs',
+    'tests/client/home-ready-composite-probe.test.mjs',
+    'tests/client/home-ready-scene-probe.test.mjs',
+    'tests/client/home-nickname-prompt-probe.test.mjs',
+    'tests/client/nickname-validation-probe.test.mjs',
+    'tests/client/home-passkey-prompt-probe.test.mjs',
+    'tests/client/home-passkey-prompt-scene-probe.test.mjs',
+    'tests/client/passkey-browser-boundary-probe.test.mjs',
+    'tests/client/passkey-authorization-probe.test.mjs',
+    'tests/client/home-floating-petals-probe.test.mjs',
+    'tests/client/settings-panel-probe.test.mjs',
+    'tests/client/settings-chrome-probe.test.mjs',
+    'tests/client/settings-content-probe.test.mjs',
+    'tests/client/settings-outer-probe.test.mjs',
+    'tests/client/settings-dropdown-probe.test.mjs',
+    'tests/client/settings-dropdown-candidate.test.mjs',
+    'tests/client/settings-dropdown-paint-candidate.test.mjs',
+    'tests/client/settings-dropdown-popup-candidate.test.mjs',
+    'tests/client/settings-credits-probe.test.mjs',
+    'tests/client/settings-credits-text-content-probe.test.mjs',
+    'tests/client/settings-credits-links-probe.test.mjs',
+    'tests/client/settings-standard-content-probe.test.mjs',
+    'tests/client/input-screen-clip-evidence.test.mjs',
+    'tests/client/settings-translation-credits-probe.test.mjs',
+    'tests/client/settings-scroll-probe.test.mjs',
+    'tests/client/settings-scroll-input-probe.test.mjs',
+    'tests/client/settings-scroll-layout-probe.test.mjs',
+    'tests/client/settings-scrollbars-probe.test.mjs',
+    'tests/client/settings-preferences-probe.test.mjs',
+    'tests/client/settings-local-record-probe.test.mjs',
+    'tests/client/settings-storage-probe.test.mjs',
+    'tests/client/text-document-probe.test.mjs',
+    'tests/client/wrapped-text-probe.test.mjs',
+    'tests/client/wrapped-text-render-probe.test.mjs',
+    'tests/client/biome-choice-grid-probe.test.mjs',
+    'tests/client/row-transition-probe.test.mjs',
+    'tests/client/experience-library-probe.test.mjs',
+    ] },
+  ];
+  for (const { name, files } of nodeGroups) {
+    if (selected(name)) {
+      checkGroup(name, process.execPath,
+        ['--test', '--test-concurrency=1', ...files], env);
+    }
+  }
 
+  const homeTextSources = [
+    'client/ui/text_document.cpp', 'client/render/text_measurement.cpp',
+    'client/ui/checkbox.cpp', 'client/input/registry.cpp',
+    'client/input/rectangle.cpp', 'client/render/canvas_commands.cpp',
+  ];
+  const homeSceneSources = [
+    'client/browser/home_scene.cpp', 'client/input/keyboard.cpp',
+    'client/ui/button.cpp', 'client/ui/home_authorization_gates.cpp',
+    'client/ui/home_root.cpp', 'client/ui/home_toolbar.cpp',
+    'client/ui/home_toolbar_icons.cpp', 'client/ui/home_toolbar_palette.cpp',
+    'client/ui/navigation.cpp', 'client/ui/settings.cpp',
+    'client/ui/viewport.cpp', 'client/net/packet_writer.cpp',
+  ];
   const coreTests = [
+    { name: 'changelog',
+      sources: ['client/core/changelog.cpp', 'client/core/localization_data.cpp'] },
+    { name: 'changelog-page',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/changelog_page.cpp',
+        'client/core/changelog.cpp', 'client/core/localization_data.cpp',
+        'client/ui/wrapped_text.cpp', 'client/core/byte_memory.cpp',
+        'client/ui/settings_panel.cpp', 'client/ui/settings_scroll.cpp',
+        'client/ui/settings_scrollbars.cpp', 'client/ui/settings_scroll_input.cpp',
+        'client/ui/button.cpp', 'client/render/vector_icon_path.cpp',
+        'client/ui/viewport.cpp', 'client/input/keyboard.cpp',
+        'client/ui/navigation.cpp'] },
+    { name: 'nickname-input', sources: ['client/core/nickname_input.cpp'] },
     { name: 'tutorial-progress', sources: ['client/core/tutorial_progress.cpp'] },
+    { name: 'frame-lifecycle', sources: ['client/core/frame_lifecycle.cpp'] },
+    { name: 'experience', sources: ['client/core/experience.cpp'] },
+    { name: 'account-authorization',
+      sources: ['client/core/account_authorization.cpp'] },
+    { name: 'passkey-authorization',
+      sources: ['client/core/passkey_authorization.cpp',
+        'client/net/passkey_request.cpp', 'client/net/identity_operation.cpp',
+        'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'account-authorization-abi', file: 'account-authorization-abi.test.cpp',
+      sources: ['client/core/account_authorization.cpp',
+        'client/host/account_authorization.cpp'] },
+    { name: 'home-session', sources: ['client/net/home_session.cpp',
+      'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'home-transport', sources: ['client/net/home_transport.cpp',
+      'client/net/home_session.cpp', 'client/net/packet_reader.cpp',
+      'client/net/packet_writer.cpp', 'client/net/localized_arguments.cpp'] },
+    { name: 'home-profile', sources: ['client/net/home_profile.cpp',
+      'client/net/packet_reader.cpp'] },
+    { name: 'home-profile-fixed', sources: ['client/net/home_profile.cpp',
+      'client/net/packet_reader.cpp'] },
+    { name: 'home-profile-tail', sources: ['client/net/home_profile.cpp',
+      'client/net/packet_reader.cpp'] },
+    { name: 'home-profile-snapshot',
+      sources: ['client/net/home_profile_snapshot.cpp',
+        'client/net/home_profile.cpp', 'client/net/settings_profile.cpp',
+        'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'home-world', compileFlags: ['-I.', '-Iserver', '-fexceptions'],
+      sources: ['client/net/home_world.cpp',
+      'client/net/world_transform_decode.cpp', 'client/net/world_view_decode.cpp',
+      'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'world-view', sources: ['client/net/world_view_decode.cpp',
+      'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'settings-profile', sources: ['client/net/settings_profile.cpp',
+      'client/net/packet_reader.cpp', 'client/ui/settings.cpp',
+      'client/net/packet_writer.cpp'] },
+    { name: 'settings-snapshot', sources: ['client/net/settings_profile.cpp',
+      'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'settings-sync', sources: ['client/net/settings_profile.cpp',
+      'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp',
+      'client/ui/settings.cpp', 'client/ui/settings_sync.cpp'] },
+    { name: 'settings-panel', sources: ['client/ui/settings_panel.cpp',
+      'client/ui/settings.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'settings-content',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_content.cpp',
+        'client/ui/settings_panel.cpp'] },
+    { name: 'settings-outer', sources: ['client/ui/settings_outer.cpp'] },
+    { name: 'settings-credits',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_credits.cpp'] },
+    { name: 'settings-credits-text-content',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/core/byte_memory.cpp',
+        'client/ui/settings_credits.cpp', 'client/ui/wrapped_text.cpp',
+        'client/ui/settings_translation_credits.cpp',
+        'client/ui/settings_credits_text_content.cpp'] },
+    { name: 'settings-credits-links',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_credits.cpp',
+        'client/ui/settings_credits_links.cpp', 'client/ui/button.cpp'] },
+    { name: 'settings-standard-content',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_dropdown.cpp',
+        'client/ui/settings_scroll.cpp', 'client/ui/settings_scrollbars.cpp',
+        'client/ui/viewport.cpp', 'client/ui/wrapped_text.cpp',
+        'client/core/byte_memory.cpp', 'client/ui/settings_content.cpp',
+        'client/ui/settings_panel.cpp', 'client/ui/settings_scroll_layout.cpp',
+        'client/ui/settings_scroll_input.cpp',
+        'client/ui/settings_standard_content_renderer.cpp'] },
+    { name: 'settings-page',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_page.cpp',
+        'client/ui/settings.cpp', 'client/ui/settings_browser_preferences.cpp',
+        'client/ui/settings_preferences.cpp', 'client/ui/settings_local_record.cpp',
+        'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp',
+        'client/ui/settings_chrome.cpp', 'client/ui/button.cpp',
+        'client/render/vector_icon_path.cpp',
+        'client/ui/settings_standard_content_renderer.cpp',
+        'client/ui/settings_content.cpp', 'client/ui/settings_panel.cpp',
+        'client/ui/settings_dropdown.cpp', 'client/ui/settings_scroll.cpp',
+        'client/ui/settings_scrollbars.cpp', 'client/ui/settings_scroll_layout.cpp',
+        'client/ui/settings_scroll_input.cpp', 'client/ui/settings_outer.cpp',
+        'client/ui/settings_credits.cpp', 'client/ui/settings_credits_links.cpp',
+        'client/ui/settings_credits_text_content.cpp',
+        'client/ui/settings_translation_credits.cpp', 'client/ui/wrapped_text.cpp',
+        'client/core/byte_memory.cpp', 'client/ui/viewport.cpp',
+        'client/ui/navigation.cpp', 'client/input/keyboard.cpp'] },
+    { name: 'settings-dropdown',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_dropdown.cpp',
+        'client/ui/settings_scroll.cpp', 'client/ui/settings_scrollbars.cpp',
+        'client/ui/viewport.cpp'] },
+    { name: 'settings-preferences',
+      sources: ['client/ui/settings_preferences.cpp'] },
+    { name: 'settings-browser-preferences',
+      sources: ['client/ui/settings_browser_preferences.cpp',
+        'client/ui/settings_preferences.cpp', 'client/ui/settings_local_record.cpp',
+        'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'settings-local-record',
+      sources: ['client/ui/settings_local_record.cpp',
+        'client/ui/settings_preferences.cpp', 'client/net/packet_reader.cpp',
+        'client/net/packet_writer.cpp'] },
+    { name: 'settings-scroll', sources: ['client/ui/settings_scroll.cpp'] },
+    { name: 'settings-scroll-input',
+      sources: ['client/ui/settings_scroll_input.cpp',
+        'client/ui/settings_scroll.cpp'] },
+    { name: 'settings-scroll-layout',
+      sources: ['client/ui/settings_scroll_layout.cpp',
+        'client/ui/settings_panel.cpp'] },
+    { name: 'settings-scrollbars',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_scrollbars.cpp',
+        'client/ui/viewport.cpp'] },
+    { name: 'settings-chrome',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_chrome.cpp',
+        'client/ui/button.cpp', 'client/render/vector_icon_path.cpp'] },
+    { name: 'identity-operation', sources: ['client/net/identity_operation.cpp',
+      'client/net/packet_writer.cpp'] },
+    { name: 'nickname-validation', sources: ['client/core/nickname_validation.cpp'] },
+    { name: 'nickname-submission', sources: ['client/ui/nickname_submission.cpp',
+      'client/net/nickname_request.cpp', 'client/net/packet_writer.cpp'] },
+    { name: 'keyboard', sources: ['client/input/keyboard.cpp'] },
+    { name: 'home-ui', sources: ['client/ui/viewport.cpp',
+      'client/ui/navigation.cpp'] },
+    { name: 'home-toolbar', sources: ['client/ui/home_toolbar.cpp',
+      'client/ui/navigation.cpp'] },
+    { name: 'home-toolbar-palette', sources: ['client/ui/home_toolbar.cpp',
+      'client/ui/home_toolbar_palette.cpp'] },
+    { name: 'home-icon-resources', sources: ['client/ui/home_icon_resources.cpp'] },
+    { name: 'home-icon-paths', sources: ['client/ui/home_icon_paths.cpp',
+      'client/render/vector_icon_path.cpp', 'client/render/canvas_commands.cpp'] },
+    { name: 'home-toolbar-icons', sources: ['client/ui/home_toolbar_icons.cpp',
+      'client/render/canvas_commands.cpp'] },
+    { name: 'home-toolbar-titles', sources: ['client/ui/home_toolbar_titles.cpp',
+      'client/ui/home_toolbar.cpp', 'client/ui/navigation.cpp',
+      'client/core/localization.cpp', 'client/core/localization_format.cpp',
+      'client/core/localization_data.cpp', 'client/core/content_keys.cpp',
+      'client/core/numeric_format.cpp'] },
+    { name: 'home-root', sources: ['client/ui/home_root.cpp',
+      'client/ui/home_toolbar.cpp', 'client/ui/navigation.cpp'] },
+    { name: 'home-authorization-gates',
+      sources: ['client/ui/home_authorization_gates.cpp'] },
+    { name: 'home-title-stage', sources: ['client/ui/home_title_stage.cpp'] },
+    { name: 'row-transition', sources: ['client/ui/row_transition.cpp'] },
+    { name: 'home-ready', sources: ['client/ui/home_ready.cpp',
+      'client/net/packet_writer.cpp'] },
+    { name: 'home-ready-activation',
+      sources: ['client/ui/home_ready_activation.cpp', 'client/input/keyboard.cpp'] },
+    { name: 'home-ready-layout', sources: [...homeTextSources,
+      'client/ui/home_ready_layout.cpp', 'client/core/experience.cpp'] },
+    { name: 'home-ready-scene',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources,
+        'client/browser/home_ready_scene.cpp', 'client/ui/home_ready.cpp',
+        'client/ui/home_ready_activation.cpp', 'client/ui/home_ready_layout.cpp',
+        'client/ui/biome_choice_grid.cpp', 'client/ui/button.cpp',
+        'client/ui/ready_icon_paths.cpp', 'client/core/scalar_animation.cpp',
+        'client/core/experience.cpp', 'client/core/localization.cpp',
+        'client/core/localization_format.cpp', 'client/core/numeric_format.cpp',
+        'client/core/content_keys.cpp', 'client/core/string_registry.cpp',
+        'client/render/vector_icon_path.cpp', 'client/input/keyboard.cpp',
+        'client/net/packet_writer.cpp'] },
+    { name: 'home-nickname-prompt',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources,
+        'client/browser/home_nickname_prompt.cpp', 'client/ui/button.cpp',
+        'client/ui/ready_icon_paths.cpp',
+        'client/render/vector_icon_path.cpp',
+        'client/core/nickname_validation.cpp', 'client/core/localization.cpp',
+        'client/core/localization_format.cpp', 'client/core/localization_data.cpp',
+        'client/core/content_keys.cpp', 'client/core/numeric_format.cpp'] },
+    { name: 'home-passkey-prompt',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources,
+        'client/browser/home_passkey_prompt.cpp', 'client/ui/button.cpp',
+        'client/ui/login_icon_paths.cpp', 'client/render/vector_icon_path.cpp',
+        'client/render/vector_icon_cache.cpp',
+        'client/render/vector_icon_renderer.cpp',
+        'client/core/localization.cpp', 'client/core/localization_format.cpp',
+        'client/core/localization_data.cpp', 'client/core/content_keys.cpp',
+        'client/core/numeric_format.cpp', 'client/core/scalar_animation.cpp'] },
+    { name: 'ready-icons', sources: ['client/ui/ready_icon_paths.cpp',
+      'client/render/vector_icon_path.cpp', 'client/render/canvas_commands.cpp'] },
+    { name: 'biome-choice-grid', sources: ['client/ui/biome_choice_grid.cpp'] },
+    { name: 'home-scene', sources: [...homeTextSources, ...homeSceneSources] },
+    { name: 'title-scene', sources: [...homeTextSources,
+      'client/browser/title_scene.cpp', 'client/ui/button.cpp',
+      'client/ui/viewport.cpp', 'client/ui/row_transition.cpp'] },
+    { name: 'home-background', sources: ['client/browser/home_background.cpp',
+      'client/render/canvas_commands.cpp', 'client/render/vector_icon_path.cpp',
+      'client/ui/viewport.cpp'] },
+    { name: 'home-floating-petals',
+      sources: ['client/browser/home_floating_petals.cpp',
+        'client/core/random.cpp', 'client/render/canvas_commands.cpp'] },
+    { name: 'login-icons', sources: ['client/browser/login_icons.cpp',
+      'client/ui/login_icon_paths.cpp', 'client/render/canvas_commands.cpp',
+      'client/render/vector_icon_cache.cpp', 'client/render/vector_icon_path.cpp',
+      'client/render/vector_icon_renderer.cpp'] },
+    { name: 'home-toolbar-renderer', sources: [...homeTextSources,
+      'client/browser/home_toolbar_renderer.cpp',
+      'client/render/vector_icon_cache.cpp', 'client/render/vector_icon_path.cpp',
+      'client/render/vector_icon_renderer.cpp', 'client/ui/home_icon_paths.cpp',
+      'client/ui/login_icon_paths.cpp',
+      'client/ui/home_toolbar.cpp', 'client/ui/home_toolbar_icons.cpp',
+      'client/ui/home_toolbar_titles.cpp', 'client/ui/navigation.cpp',
+      'client/core/localization.cpp', 'client/core/localization_format.cpp',
+      'client/core/localization_data.cpp', 'client/core/content_keys.cpp',
+      'client/core/numeric_format.cpp', 'client/core/scalar_animation.cpp'] },
+    { name: 'canvas-command', sources: ['client/render/canvas_commands.cpp'] },
+    { name: 'vector-icon-cache',
+      sources: ['client/render/vector_icon_cache.cpp'] },
+    { name: 'vector-icon-renderer',
+      sources: ['client/render/vector_icon_renderer.cpp',
+        'client/render/vector_icon_cache.cpp',
+        'client/render/vector_icon_path.cpp',
+        'client/render/canvas_commands.cpp'] },
+    { name: 'button', file: 'button-core.test.cpp',
+      sources: ['client/ui/button.cpp', 'client/input/registry.cpp',
+        'client/input/rectangle.cpp', 'client/render/canvas_commands.cpp'] },
+    { name: 'text-measurement', sources: ['client/render/text_measurement.cpp'] },
+    { name: 'text-document', sources: homeTextSources },
+    { name: 'wrapped-text',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/wrapped_text.cpp',
+        'client/core/byte_memory.cpp'] },
+    { name: 'settings-translation-credits',
+      compileFlags: ['-DCLIENT_CLEAN_BROWSER_RUNTIME=1'],
+      sources: [...homeTextSources, 'client/ui/settings_translation_credits.cpp'] },
     { name: 'runtime-helpers',
       sources: ['client/core/runtime_helpers.cpp', 'client/core/trivial_helpers.cpp',
         'client/host/runtime_helpers_abi.cpp',
@@ -170,6 +548,7 @@ try {
       sources: ['client/host/world_state_abi.cpp',
         'client/world/world_state.cpp', 'client/world/world_sparse.cpp',
         'client/net/packet_reader.cpp',
+        'client/net/world_appearance_decode.cpp',
         'client/net/player_byte_decode.cpp', 'client/net/world_vitals_decode.cpp',
         'client/net/recharge_decode.cpp', 'client/net/world_transform_decode.cpp',
         'client/render/canvas_commands.cpp',
@@ -253,14 +632,18 @@ try {
         'client/host/visual_constants_abi.cpp'] },
   ];
   for (const { name, file = `${name}-core.test.cpp`, sources,
-    trapModes = [] } of coreTests) {
+    trapModes = [], compileFlags = [] } of coreTests) {
+    if (!selected('core')) continue;
     const output = path.join(directory, `${name}.cjs`);
-    run(compiler, ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror',
-      '-fno-exceptions', '-fno-rtti', '-Iclient',
+    try {
+      run(compiler, ['-std=c++20', '-O2', '-Wall', '-Wextra', '-Werror',
+      '-fno-exceptions', '-fno-rtti', '-fno-fast-math', '-ffp-contract=off', '-Iclient',
+      ...compileFlags,
       `tests/client/${file}`, ...sources,
       '-sENVIRONMENT=node', '-sMODULARIZE=0',
       '-sWASM_ASYNC_COMPILATION=0', '-sEXIT_RUNTIME=1',
-      '-sFILESYSTEM=0', '-o', output,
+      '-sFILESYSTEM=0', '-sSTACK_SIZE=1048576', '-sSTACK_OVERFLOW_CHECK=2',
+      '-o', output,
     ], { ...env, EM_FROZEN_CACHE: '1' });
     run(process.execPath, [output], env);
     for (const mode of trapModes) {
@@ -272,6 +655,14 @@ try {
         `${name}/${mode} must terminate through a Wasm trap`);
     }
     console.log(`Passed Emscripten core test: ${name}`);
+    } catch (error) {
+      failures.push({ name: `core/${name}`, error });
+      console.error(`Failed Emscripten core test: ${name}\n${error.stack ?? String(error)}`);
+    }
+  }
+  if (failures.length) {
+    console.error(`Semantic verification failed in: ${failures.map(({ name }) => name).join(', ')}`);
+    process.exitCode = 1;
   }
 } catch (error) {
   console.error(error.stack ?? String(error));

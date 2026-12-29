@@ -1,0 +1,7 @@
+open	op	parent	else	end	result	branch_to	ops	calls
+-1	func	None	None	262	None	exit	263	3
+12	if	-1	None	257	void	258	246	2
+21	loop	12	None	256	void	22	236	2
+56	block	21	None	74	i32	75	19	0
+68	if	56	None	72	void	73	5	0
+79	block	21	None	244	void	245	166	1

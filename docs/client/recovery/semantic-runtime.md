@@ -35,6 +35,8 @@ candidate source identities.
 ```sh
 npm run client:build -- --config diagnostic --out build/client/semantic-diagnostic
 npm run client:build -- --config release --out build/client/semantic-release
+npm run client:build -- --config diagnostic --runtime browser --out build/client/semantic-browser-diagnostic
+npm run client:build -- --config release --runtime browser --out build/client/semantic-browser-release
 ```
 
 The build remains an independently compiled Wasm module. The fixed memory and
@@ -65,9 +67,18 @@ its declared ownership, or if malformed input causes an undocumented host
 call. It must not invoke the frozen module, use frozen observations as expected
 values, or claim complete-client coverage from a subsystem-only test.
 
-The current run completes 31 Node semantic tests and 67 standalone Emscripten
-core programs, including diagnostic and release candidate builds. The core
-programs execute as non-modularized `.cjs` binaries; trap-mode cases are
+The current run completes 37 Node semantic tests and 73 standalone Emscripten
+core programs, including diagnostic and release candidate builds. It also
+builds and exercises the diagnostic and release browser candidates through
+generated Emscripten module initialization, memory views, toolbar contracts and
+text metrics.
+The separate real-browser fixture passes diagnostic/release on desktop and
+iPhone-sized mobile emulation (four checks total), with the local Game font,
+direct original font expression, twelve toolbar descriptors, bounded activation
+and fade queries, shared heap views, and no visible DOM canvas. The retained
+run and reproduction path are recorded in
+[Browser Runtime Validation](home-runtime-validation.md).
+The core programs execute as non-modularized `.cjs` binaries; trap-mode cases are
 required to terminate through an Emscripten Wasm `unreachable`.
 
 `npm run test:client-recovery` is retained as an archived recovery entry point.
@@ -174,6 +185,28 @@ restore semantics, latched advancement, completed-achievement skipping and
 explicit finish confirmation. Its small ABI exposes typed stage/state values
 and caller-owned string copies without leaking the semantic object's layout.
 
+Frame lifecycle recovery now owns the previous frame-start timestamp and the
+surface/input/render/flush ordering boundary, including the initial-frame
+before-main-loop rule. Viewport and navigation recovery covers the evidenced
+desktop/phone/tablet scale, logical dimensions, quality-byte resolution scale,
+page selection, settings shortcut and guarded dismissal semantics.
+
+The toolbar model owns twelve ordered descriptors with page/group/category
+metadata, title keys, social URLs and nullable provider interfaces. It keeps
+pointer-release generations separate from enabled shortcut activation, uses
+the current model's shortcut configuration, preserves page-0 actions, and owns
+the bounded group-0 availability fade with the recovered double/float operation
+order. Browser exports expose these contracts through ordinary generated
+Emscripten module APIs. No DOM-key router, live providers, social-window action,
+attention update or toolbar renderer is installed by this model.
+
+Checkbox recovery composes the title, square and label through the caller's
+affine transform, clips the row, and uses the transformed input rectangle.
+Text measurement has an owned descriptor/cache policy and a browser host that
+uses the original `Game, Microsoft YaHei, sans-serif` font expression on a
+private canvas. Browser artifacts are ordinary generated Emscripten modules;
+they add no visible canvas or replacement homepage.
+
 ## Remaining Boundaries
 
 The locale evaluator's depth (64), output size (1 MiB), and evaluation-step
@@ -186,11 +219,13 @@ contract is not yet recovered.
 
 The owned player-render command stream is cleared by `Of` together with the
 other candidate runtime state. The wider world/renderer and some compatibility
-entry points still need
-conversion from binary layouts into owned semantic state. Full startup,
-resource consumers, complete native UI integration, rendering coverage and
-cross-subsystem lifetime behavior remain incomplete. Checkbox recovery currently
-has only a bounded square/layout subset under static audit; its title,
-attachment/focus object and full renderer modulation chain are not claimed as
-restored. No new display surface is introduced by the locale or typed-state
-exports.
+entry points still need conversion from binary layouts into owned semantic
+state. Full startup, resource consumers, complete native UI integration,
+rendering coverage, browser event routing and cross-subsystem lifetime
+behavior remain incomplete. The homepage is not displayed: its root/widget
+construction, provider binding, remaining tooltip/notification animations and
+page rendering are still required. Checkbox recovery currently has only a bounded
+row/layout subset under static audit; its editable/focus attachment object and
+full renderer modulation chain are not claimed as restored. Browser manifests
+continue to mark the homepage as incomplete and production selection as false.
+No new display surface is introduced by the locale or typed-state exports.

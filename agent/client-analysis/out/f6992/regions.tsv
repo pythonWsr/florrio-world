@@ -1,0 +1,3 @@
+open	op	parent	else	end	result	branch_to	ops	calls
+-1	func	None	None	12	None	exit	13	1
+3	if	-1	9	11	i32	12	9	1

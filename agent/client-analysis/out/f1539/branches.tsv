@@ -1,0 +1,7 @@
+j	pc	op	targets
+5	0x12c130	if_false	46
+16	0x12c152	if_false	21
+37	0x12c195	if_false	42
+55	0x12c1c9	if_false	66
+63	0x12c1e2	br_if	69
+64	0x12c1e4	br	73

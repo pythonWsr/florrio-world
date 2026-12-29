@@ -1,0 +1,9 @@
+<!doctype html><html lang="zh"><meta charset="utf-8"><title>Wheel ABI probe</title>
+<h1>滚轮事件测试</h1><p>本帧累计值 <output id="sum">等待加载</output></p>
+<p>最近 30 个非零帧</p><pre id="log"></pre>
+<script type="module">
+import start from './wheel.mjs';
+const sum=document.querySelector('#sum'), log=document.querySelector('#log');
+new MutationObserver(()=>{if(Number(sum.value))log.textContent=(sum.value+'\n'+log.textContent).split('\n').slice(0,30).join('\n')}).observe(sum,{childList:true});
+start().catch(e=>sum.textContent=String(e));
+</script></html>

@@ -1,0 +1,13 @@
+region	candidate	route	status	evidence	validation
+f362,f369,f964	dlmalloc / sbrk	em++ runtime	candidate	allocator.json	alignment,allocation,free,OOM
+f1173,f1349,f815	SDL2	--use-port=sdl2	candidate	evidence.tsv	events,audio,DPR
+f506,f949,f1396,f1902	Skia containers	Skia or typed equivalent	candidate	skia_lines.tsv	capacity,overflow
+f572,f593,f1172	Skia error paths	trace caller	candidate	skia_lines.tsv	failures
+f624,f1914,f1916,f1918	Skia clipping	wasm32 static target	candidate	skia_lines.tsv	boundary,point order
+f1405	Skia contour	Skia core	candidate	skia_lines.tsv	curve,length,tangent
+f1896	Skia path data	trace caller	candidate	skia_lines.tsv	object lifetime
+f464 subregions	zlib inflate	--use-port=zlib	candidate	evidence.tsv	valid gzip,bad checksum,truncation
+runtime type names	libc++/libc++abi	SDK	candidate	evidence.tsv	layout,ownership
+f2248	WebGL	Emscripten HTML5 API	candidate	imports.tsv	create,loss,restore
+f2300	Fetch	Emscripten Fetch	candidate	evidence.tsv	offline fixtures
+f1585,f1925,f6987	Hd bridge	independent host	candidate	dispatch_sites.tsv	command stream

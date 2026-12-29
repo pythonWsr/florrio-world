@@ -11,8 +11,8 @@
 namespace florr::client::render {
 
 enum class FillRule : std::uint8_t {
-  nonzero = 0,
-  even_odd = 1,
+  even_odd = 0,
+  nonzero = 1,
 };
 
 enum class TextAlign : std::uint8_t {
@@ -70,6 +70,7 @@ class CanvasCommands {
     size_ = 0;
     next_surface_id_ = 1;
     next_gradient_id_ = 1;
+    next_image_id_ = 1;
     next_path_id_ = 1;
     free_surface_count_ = 0;
     free_gradient_count_ = 0;
@@ -183,6 +184,10 @@ class CanvasCommands {
                   std::array<float, 4> destination) const noexcept;
   void draw_image(std::uint32_t context, std::uint32_t image,
                   std::array<float, 8> source_and_destination) const noexcept;
+  // Embedded bytes are copied into the stream; loading completes in the host.
+  std::uint32_t load_image(
+      std::string_view source,
+      std::span<const std::byte> embedded_bytes = {}) const noexcept;  // f2493
   void release_image(std::uint32_t image) const noexcept;  // f2494
 
   // Paint servers and text.
@@ -210,6 +215,8 @@ class CanvasCommands {
   std::uint32_t create_surface(std::uint32_t flags, std::uint32_t option,
                                std::uint32_t width,
                                std::uint32_t height) const noexcept;  // f1301
+  std::uint32_t create_surface_from_element(
+      std::string_view element_id, bool alpha) const noexcept;  // f2251
   void release_surface(std::uint32_t surface) const noexcept;  // f409
 
   // f544 accepts any text buffer.  The semantic API takes its text directly;
@@ -261,6 +268,7 @@ class CanvasCommands {
   mutable std::uint32_t size_{};
   mutable std::uint32_t next_surface_id_ = 1;
   mutable std::uint32_t next_gradient_id_ = 1;
+  mutable std::uint32_t next_image_id_ = 1;
   mutable std::uint32_t next_path_id_ = 1;
   mutable std::array<std::uint32_t, 4096> free_surfaces_{};
   mutable std::array<std::uint32_t, 4096> free_gradients_{};

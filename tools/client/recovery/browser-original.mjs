@@ -125,6 +125,23 @@ browserScenarios['settings-adjacent-reopen'] = {
   ],
   captures: [40, 55, 75, 95, 115, 135, 155, 175, 190, 205, 225],
 };
+// Natural offline-Guest toolbar observations. Only group-zero actions visible
+// with missing native profile are included, at their original click centers.
+for (const [name, x] of [
+  ['account', 52], ['changelog', 85], ['discord', 118],
+]) {
+  browserScenarios[`inspect-${name}`] = {
+    actions: [
+      { frame: 5, kind: 'move', x: 640, y: 315 },
+      { frame: 6, kind: 'down', button: 'left' },
+      { frame: 7, kind: 'up', button: 'left' },
+      { frame: 35, kind: 'move', x, y: 27 },
+      { frame: 36, kind: 'down', button: 'left' },
+      { frame: 37, kind: 'up', button: 'left' },
+    ],
+    captures: name === 'changelog' ? [30, 50, 75] : [30, 50, 75, 110],
+  };
+}
 export const BROWSER_SCENARIOS = Object.freeze(browserScenarios);
 for (const fixture of Object.values(BROWSER_SCENARIOS)) {
   for (const action of fixture.actions) Object.freeze(action);
@@ -132,6 +149,23 @@ for (const fixture of Object.values(BROWSER_SCENARIOS)) {
   Object.freeze(fixture.captures);
   Object.freeze(fixture);
 }
+export const ORIGINAL_BROWSER_DEVICES = Object.freeze({
+  desktop: Object.freeze({
+    viewport: Object.freeze({ width: 1280, height: 720 }),
+    deviceScaleFactor: 1,
+  }),
+  'desktop-dpr2': Object.freeze({
+    viewport: Object.freeze({ width: 1280, height: 720 }),
+    deviceScaleFactor: 2,
+  }),
+  phone: Object.freeze({
+    viewport: Object.freeze({ width: 390, height: 844 }),
+    deviceScaleFactor: 3,
+    isMobile: true,
+    hasTouch: true,
+    userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile',
+  }),
+});
 export const DISCOVERY_FAILURE = Object.freeze({
   schema: 'florr.client-discovery-failure/1',
   url: 'https://api.n.m28.io/endpoint/florrio-map-0-green/findEach/',
@@ -183,6 +217,7 @@ export const ORIGINAL_HOST_HTML = `<!doctype html>
 @font-face{font-family:Game;src:url('/Ubuntu-B.ttf');font-weight:700}
 html,body{margin:0;width:100%;height:100%;overflow:hidden}
 canvas{position:fixed;inset:0;width:100%;height:100%}
+#canvas[data-fake-landscape="true"],#textInputContainer[data-fake-landscape="true"]{width:100dvh;height:100dvw;transform:translate(100dvw,0) rotate(90deg);transform-origin:left top}
 #textInputContainer{position:fixed;inset:0;pointer-events:none}
 .textInput{pointer-events:auto;background:transparent;border:0;outline:0}
 #loading,#unsupported,#errorDialog{display:none}
@@ -691,7 +726,7 @@ export function installBrowserFixture({ network = 'blocked', failure = null, res
 }
 
 export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold-start', network = 'blocked',
-  serverInput = 'none', cache = 'native', executablePath =
+  serverInput = 'none', cache = 'native', device = 'desktop', executablePath =
   process.env.WORLD_BROWSER || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' }) {
   assert(Number.isSafeInteger(frames) && frames >= 1 && frames <= 600, 'Frame count must be 1..600');
   assert(Object.hasOwn(BROWSER_SCENARIOS, scenario), 'Unknown original browser scenario');
@@ -699,6 +734,8 @@ export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold
   assert(['none', 'initialize-derived', 'profile-initialize-derived'].includes(serverInput), 'Unknown derived server input');
   assert(serverInput === 'none' || network === 'derived-discovery', 'Server input requires derived-discovery network');
   assert(['native', 'unavailable', 'native-drained'].includes(cache), 'Unknown browser cache capability');
+  assert(Object.hasOwn(ORIGINAL_BROWSER_DEVICES, device), 'Unknown original browser device');
+  const contextDevice = ORIGINAL_BROWSER_DEVICES[device];
   let responseFixture = network === 'controlled-failure' ? DISCOVERY_FAILURE : null;
   const fixture = BROWSER_SCENARIOS[scenario];
   assert(fixture.actions.every((action) => action.frame < frames), 'Frame count does not consume the input fixture');
@@ -776,8 +813,8 @@ export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold
       args: ['--disable-gpu', '--use-angle=swiftshader', '--no-proxy-server',
         '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1'],
     });
-    context = await browser.newContext({ viewport: { width: 1280, height: 720 },
-      deviceScaleFactor: 1, locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block',
+    context = await browser.newContext({ ...contextDevice,
+      locale: 'en-US', timezoneId: 'UTC', serviceWorkers: 'block',
       colorScheme: 'light', reducedMotion: 'no-preference' });
     await context.route('**/*', async (route) => {
       const request = route.request();
@@ -842,8 +879,11 @@ export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold
       const canvas = await page.evaluate(() => {
         const canvas = document.getElementById('canvas');
         const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+        const chunks = [];
+        for (let start = 0; start < rgba.length; start += 12288)
+          chunks.push(btoa(String.fromCharCode(...rgba.subarray(start, start + 12288))));
         const bytes = window.Module?.HEAPU8;
-        return { frame: window.__recovery.frame, width: canvas.width, height: canvas.height, rgba: Array.from(rgba),
+        return { frame: window.__recovery.frame, width: canvas.width, height: canvas.height, rgbaBase64: chunks.join(''),
           native: bytes ? {
             world: Module.HEAPU32[5440336 >> 2], accountData: bytes[5662544],
             mainPanel: Module.HEAPU32[4643876 >> 2],
@@ -862,8 +902,8 @@ export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold
           })),
         };
       });
-      const rgba = Buffer.from(canvas.rgba);
-      delete canvas.rgba;
+      const rgba = Buffer.from(canvas.rgbaBase64, 'base64');
+      delete canvas.rgbaBase64;
       const image = `${tag}.png`;
       const pixels = `${tag}.rgba`;
       await page.screenshot({ path: path.join(output, image) });
@@ -904,15 +944,18 @@ export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold
     const observation = await page.evaluate(() => {
       const canvas = document.getElementById('canvas');
       const rgba = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+      const chunks = [];
+      for (let start = 0; start < rgba.length; start += 12288)
+        chunks.push(btoa(String.fromCharCode(...rgba.subarray(start, start + 12288))));
       return {
         runtime: { initialized: !!Module.calledRun, memoryBytes: Module.HEAPU8?.length ?? null,
           exports: Object.keys(Module.asm ?? {}).sort() },
-        canvas: { width: canvas.width, height: canvas.height, rgba: Array.from(rgba) },
+        canvas: { width: canvas.width, height: canvas.height, rgbaBase64: chunks.join('') },
         state: window.__recovery,
       };
     });
-    const rgba = Buffer.from(observation.canvas.rgba);
-    delete observation.canvas.rgba;
+    const rgba = Buffer.from(observation.canvas.rgbaBase64, 'base64');
+    delete observation.canvas.rgbaBase64;
     await fs.writeFile(path.join(output, 'canvas.rgba'), rgba, { flag: 'wx' });
     await writeJson(path.join(output, 'observation.json'), observation);
     const nonblank = rgba.some((value, index) => index % 4 !== 3 && value !== 0);
@@ -923,7 +966,9 @@ export async function probeOriginalBrowser({ out, frames = 120, scenario = 'cold
       hostSha256: sha256(ORIGINAL_HOST_HTML),
       instrumentationSha256: sha256(installBrowserFixture.toString()),
       driverSha256,
-      environment: { viewport: { width: 1280, height: 720 }, dpr: 1, locale: 'en-US',
+      environment: { device, viewport: contextDevice.viewport, dpr: contextDevice.deviceScaleFactor,
+        isMobile: contextDevice.isMobile ?? false, hasTouch: contextDevice.hasTouch ?? false,
+        userAgent: contextDevice.userAgent ?? null, locale: 'en-US',
         timezone: 'UTC', backend: 'headless-chromium-disable-gpu-angle-swiftshader',
         hostOrigin, hostTransport: hostServer ? 'owned-loopback-http' : 'isolated-browser-route' },
       frames, scenario, fixture, fixtureSha256: sha256(canonical(fixture)),
@@ -975,12 +1020,14 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       network: { type: 'string', default: 'blocked' },
       'server-input': { type: 'string', default: 'none' },
       cache: { type: 'string', default: 'native' },
-    }, 'Usage: node tools/client/recovery/browser-original.mjs --out <new-dir> [--frames 120] [--scenario cold-start|login-guest|settings-adjacent|settings-adjacent-reopen|settings-graphics|settings-local] [--network blocked|controlled-failure|derived-discovery] [--server-input none|initialize-derived|profile-initialize-derived] [--cache native|unavailable|native-drained]\nOriginal-only browser investigation; unknown requests fail and remain blocked.');
+      device: { type: 'string', default: 'desktop' },
+    }, 'Usage: node tools/client/recovery/browser-original.mjs --out <new-dir> [--frames 120] [--scenario cold-start|login-guest|settings-adjacent|settings-adjacent-reopen|settings-graphics|settings-local] [--network blocked|controlled-failure|derived-discovery] [--server-input none|initialize-derived|profile-initialize-derived] [--cache native|unavailable|native-drained] [--device desktop|desktop-dpr2|phone]\nOriginal-only browser investigation; unknown requests fail and remain blocked.');
     if (args) {
       const { output, report } = await probeOriginalBrowser({
         out: args.out, frames: Number(args.frames), scenario: args.scenario, network: args.network,
         serverInput: args['server-input'],
         cache: args.cache,
+        device: args.device,
       });
       console.log(JSON.stringify({ output, status: report.status, errors: report.errors,
         undeclared: report.undeclared, canvas: report.canvas }));

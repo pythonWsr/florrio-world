@@ -1,0 +1,20 @@
+file	line	marker	fn	j_line	j_path	j_call	call_pc
+include/private/SkTDArray.h	88	size <= SIZE_MAX / sizeOfT	506	194	197	201	0x41d98
+include/private/SkTDArray.h	88	size <= SIZE_MAX / sizeOfT	949	3055	3058	3062	0xaa32c
+include/private/SkTDArray.h	88	size <= SIZE_MAX / sizeOfT	1902	145	148	152	0x198e56
+src/core/SkContainers.cpp	17	capacity <= fMaxCapacity	1172	9	12	16	0xd3fd4
+src/core/SkContainers.cpp	63	ptr	572	9	12	16	0x540f3
+src/core/SkContainers.cpp	68	Requested capacity is too large	593	6	9	13	0x566bf
+src/core/SkContourMeasure.cpp	133	unknown segType	1405	1715	1718	1722	0x10dc75
+src/core/SkEdgeClipper.cpp	242	fCurrVerb - fVerbs < kMaxVerbs	1916	1384	1387	1393	0x19c87f
+src/core/SkEdgeClipper.cpp	243	fCurrPoint - fPoints <= kMaxPoints	1916	1348	1351	1355	0x19c824
+src/core/SkEdgeClipper.cpp	461	fCurrPoint + 2 - fPoints <= kMaxPoints	624	3607	4391	4395	0x614f9
+src/core/SkEdgeClipper.cpp	474	fCurrPoint + 2 - fPoints <= kMaxPoints	1918	9	12	16	0x19ca41
+src/core/SkEdgeClipper.cpp	483	fCurrPoint + 3 - fPoints <= kMaxPoints	1916	1370	1373	1377	0x19c857
+src/core/SkEdgeClipper.cpp	498	fCurrPoint + 4 - fPoints <= kMaxPoints	624	3415	4391	4395	0x614f9
+src/core/SkEdgeClipper.cpp	518	fCurrPoint + 2 - fPoints <= kMaxPoints	1914	347	380	384	0x19bc47
+src/core/SkEdgeClipper.cpp	523	fCurrPoint + 3 - fPoints <= kMaxPoints	1914	360	380	384	0x19bc47
+src/core/SkEdgeClipper.cpp	528	fCurrPoint + 4 - fPoints <= kMaxPoints	1914	373	380	384	0x19bc47
+src/core/SkPathData.cpp	40	id <= kMaxID	1896	9	12	16	0x197882
+src/core/SkTDArray.cpp	220	-fSize <= delta	1396	9	12	16	0x10bf59
+src/core/SkTDArray.cpp	227	SkTFitsIn<int>(testCount)	506	180	183	187	0x41d73

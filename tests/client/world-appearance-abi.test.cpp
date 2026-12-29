@@ -24,6 +24,7 @@ struct SparsePacket {
   }
 
   void field(std::uint32_t value) {
+    assert(value > previous);
     variable((value - previous) ^ 1u);
     previous = value;
   }
@@ -78,20 +79,24 @@ void lifecycle() {
   assert(host::world_style_last_unknown_field() == 0);
   assert(host::world_style_last_packet_failed() == 0);
 
-  const std::array unknown{std::byte{2}, std::byte{0xa5}};
-  for (std::size_t index = 0; index < unknown.size(); ++index) {
-    bytes[128 + index] = unknown[index];
+  SparsePacket unknown;
+  unknown.field(1);
+  unknown.byte(0xa5);
+  for (std::size_t index = 0; index < unknown.bytes.size(); ++index) {
+    bytes[128 + index] = unknown.bytes[index];
   }
-  assert(host::world_radius_sparse(memory, 32769, 128, unknown.size()) == 2);
+  assert(host::world_radius_sparse(memory, 32769, 128, unknown.bytes.size()) == 2);
   assert(host::world_radius_last_unknown_field() == 1);
   assert(host::world_radius_last_packet_failed() == 0);
 
-  const std::array truncated{std::byte{20}, std::byte{0}};
-  for (std::size_t index = 0; index < truncated.size(); ++index) {
-    bytes[160 + index] = truncated[index];
+  SparsePacket truncated;
+  truncated.field(20);
+  for (std::size_t index = 0; index < truncated.bytes.size(); ++index) {
+    bytes[160 + index] = truncated.bytes[index];
   }
-  assert(host::world_radius_sparse(memory, 32769, 160, truncated.size()) == 2);
+  assert(host::world_radius_sparse(memory, 32769, 160, truncated.bytes.size()) == 2);
   assert(host::world_radius_last_packet_failed() == 1);
+  assert(host::world_radius_last_unknown_field() == 0);
 
   host::reset_world_state_runtime();
   assert(host::world_radius_present(32769) == 0);

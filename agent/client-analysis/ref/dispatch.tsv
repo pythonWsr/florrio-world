@@ -1,0 +1,141 @@
+key	js_pos	js_arity	family_hint
+4612512	78:387	1	transport / offline fixture
+4613265	80:44	1	transport / offline fixture
+4613491	80:213	1	transport / offline fixture
+4613535	80:244	3	transport / offline fixture
+4613672	80:356	3	transport / offline fixture
+4613824	80:463	1	navigation
+4614049	81:117	0	navigation
+4614082	81:150	0	timezone
+4614152	81:220	1	URI encoding
+4614215	81:260	0	clock capability
+4614279	81:321	0	performance.now
+4614309	81:351	0	Date.now
+4614332	81:374	3	text metrics
+4614462	81:475	3	text metrics
+4614526	82:9	1	canvas serialization
+4614591	82:47	0	environment / browser
+4614619	82:62	0	environment / browser
+4614710	82:153	0	environment / browser
+4614936	82:337	0	environment / browser
+4615066	82:458	0	orientation
+4615153	83:9	0	console
+4615462	83:319	1	navigation
+4615539	83:384	1	navigation
+4615629	83:463	0	hash
+4615688	83:508	0	layout and viewport
+4615897	84:150	0	layout and viewport
+4615967	84:218	0	layout and viewport
+4616039	84:288	0	layout and viewport
+4616309	84:461	3	layout and viewport
+4616412	85:32	1	layout and viewport
+4616628	85:203	0	environment
+4616670	85:243	0	credential API / offline fixture
+4616735	85:303	13	credential API / offline fixture
+4618435	87:393	5	credential API / offline fixture
+4619823	89:284	0	credential API / offline fixture
+4619999	89:443	8	credential API / offline fixture
+4620284	90:146	4	credential API / offline fixture
+4620506	90:326	0	cursor default
+4620570	90:397	0	cursor pointer
+4620634	90:468	0	cursor text
+4620695	91:17	1	text input
+4620727	91:43	1	text input
+4620760	91:70	1	text input
+4621192	91:362	13	text input
+4621882	92:395	1	text input
+4622025	92:495	2	text input
+4622086	93:28	3	text input
+4622312	93:188	3	text input
+4622629	93:426	2	text input
+4622740	93:485	1	text input
+4622819	94:23	1	host capability / dynamic lookup
+4622862	94:52	3	host capability / dynamic lookup
+4622937	94:96	3	host capability / dynamic lookup
+4623012	94:140	3	host capability / dynamic lookup
+4623087	94:184	3	host capability / dynamic lookup
+4623162	94:228	3	host capability / dynamic lookup
+4623237	94:272	3	host capability / dynamic lookup
+4623321	94:323	1	host capability / dynamic lookup
+4623362	94:348	1	host capability / dynamic lookup
+4623403	94:373	1	host capability / dynamic lookup
+4623444	94:398	3	host capability / dynamic lookup
+4623756	95:100	3	host capability / dynamic lookup
+4623848	95:201	3	host capability / dynamic lookup
+4623944	95:264	3	host capability / dynamic lookup
+4624040	95:327	1	host capability / dynamic lookup
+4624147	95:410	2	host capability / dynamic lookup
+4624204	95:446	0	host capability / dynamic lookup
+4624246	95:486	0	host capability / dynamic lookup
+4624324	96:9	1	timer
+4624603	96:154	0	external integration
+4624894	96:378	2	storage write
+4624956	96:426	1	storage delete
+4625006	96:472	1	storage read
+4625081	97:15	0	environment
+4625128	97:48	0	environment
+4625180	97:95	0	environment
+4625289	97:200	0	environment
+4625345	97:256	0	environment
+4625431	97:342	2	drawing batch
+4625461	97:367	0	URL / offline fixture
+4625543	97:435	0	URL / offline fixture
+4625624	97:502	1	URL / offline fixture
+4625892	98:165	0	URL / offline fixture
+4626125	98:383	0	environment
+4626367	99:94	0	environment
+4626467	99:189	0	environment
+4626617	99:330	0	environment
+4626668	99:379	0	environment
+4626717	99:414	0	environment
+4626764	99:447	0	environment
+4626812	99:481	0	audio callback / offline fixture
+4627841	101:143	0	environment / offline fixture
+4627890	101:178	0	environment / offline fixture
+4627938	101:212	0	environment / offline fixture
+4627990	101:248	0	environment / offline fixture
+4628057	101:299	0	environment / offline fixture
+4628206	101:427	0	environment / offline fixture
+4628327	102:9	0	environment / offline fixture
+4628390	102:70	0	environment / offline fixture
+4628454	102:132	0	environment / offline fixture
+4628481	102:158	0	environment / offline fixture
+4628508	102:184	0	environment / offline fixture
+4628535	102:210	0	environment / offline fixture
+4628636	102:290	0	environment / offline fixture
+4629010	103:9	0	environment / offline fixture
+4632542	107:375	0	text metrics support
+4632611	107:443	0	environment
+4632750	108:33	0	language
+4632807	108:88	0	storage availability
+4632879	108:155	1	language
+4632952	108:221	0	language
+4633018	108:273	1	language
+4633091	108:339	0	page integration
+4633884	109:453	0	environment
+4633926	109:493	0	SDL audio support
+4634073	110:76	0	SDL capture support
+4634307	110:247	1	SDL audio
+4634800	111:9	0	SDL audio
+4634868	111:42	4	SDL audio
+4636520	112:418	4	SDL audio
+4636930	113:123	2	SDL audio
+4637535	113:471	2	SDL audio
+4638015	114:232	1	SDL audio
+4639187	115:289	3	SDL canvas
+4640656	117:53	5	SDL canvas
+4641645	118:107	1	cursor
+4641728	118:159	0	cursor
+4641797	118:214	0	viewport width
+4641827	118:244	0	viewport height
+4641858	118:275	2	alert
+4641915	118:316	0	external iframe / offline fixture
+4642221	119:9	0	environment
+4642282	119:54	0	environment
+4642354	119:112	0	environment
+4642397	119:155	0	environment
+4642458	119:200	0	environment
+4642546	119:271	0	environment
+4642605	119:314	0	environment
+4642654	119:363	0	external iframe / offline fixture
+4642783	119:458	1	external iframe / offline fixture

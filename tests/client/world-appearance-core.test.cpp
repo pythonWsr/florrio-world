@@ -28,6 +28,7 @@ struct SparsePacket {
   }
 
   void field(std::uint32_t value) {
+    assert(value > previous);
     variable((value - previous) ^ 1u);
     previous = value;
   }
@@ -50,10 +51,6 @@ void decoder_fields_and_observer() {
   packet.byte(7);
   packet.field(20);
   packet.number(12.5f);
-  packet.field(27);
-  packet.byte(4);
-  packet.field(28);
-  packet.byte(9);
   packet.finish();
 
   florr::client::net::WorldRadiusState radius;
@@ -77,12 +74,13 @@ void decoder_fields_and_observer() {
   SparsePacket repeated;
   repeated.field(20);
   repeated.number(12.5f);
-  repeated.field(20);
-  repeated.number(12.5f);
   repeated.finish();
-  PacketReader repeated_reader(repeated.bytes);
-  assert(florr::client::net::decode_radius_sparse(
-             repeated_reader, radius, radius_observer) == 0);
+  for (unsigned update = 0; update < 2; ++update) {
+    PacketReader repeated_reader(repeated.bytes);
+    assert(florr::client::net::decode_radius_sparse(
+               repeated_reader, radius, radius_observer) == 0);
+    assert(repeated_reader.cursor() == repeated.bytes.size());
+  }
   assert(radius_updates == 3);
 
   SparsePacket style_packet;
@@ -135,12 +133,12 @@ void world_components_and_pending() {
   assert(world.resolve(handle)->radius->pending == 8.25f);
 
   SparsePacket unknown;
-  unknown.field(21);
+  unknown.field(22);
   unknown.byte(0xa5);
   PacketReader reader(unknown.bytes);
   const auto unknown_update = world.apply_sparse(handle, reader);
-  assert(unknown_update.mutation == WorldMutation::updated);
-  assert(unknown_update.unknown_field == 21);
+  assert(unknown_update.mutation == WorldMutation::ignored);
+  assert(unknown_update.unknown_field == 22);
   assert(!unknown_update.packet_failed && reader.cursor() == 1);
   assert(reader.read_byte() == 0xa5);
 
@@ -158,19 +156,23 @@ void direct_boundaries() {
   const EntityHandle handle{32769};
   assert(world.install(handle) == WorldMutation::installed);
 
-  const std::array truncated{std::byte{20}, std::byte{0}, std::byte{0}};
-  const auto radius = world.apply_radius_sparse(handle, truncated);
+  SparsePacket truncated;
+  truncated.field(20);
+  const auto radius = world.apply_radius_sparse(handle, truncated.bytes);
   assert(radius.mutation == WorldMutation::updated && radius.packet_failed);
   assert(radius.unknown_field == 0);
   assert(world.resolve(handle)->radius->state.radius == 0.0f);
 
-  const std::array style_truncated{std::byte{27}};
-  const auto style = world.apply_style_sparse(handle, style_truncated);
+  SparsePacket style_truncated;
+  style_truncated.field(27);
+  const auto style = world.apply_style_sparse(handle, style_truncated.bytes);
   assert(style.mutation == WorldMutation::updated && style.packet_failed);
   assert(world.resolve(handle)->style->state.layer == 0);
 
-  const std::array unknown{std::byte{2}, std::byte{0xa5}};
-  PacketReader reader(unknown);
+  SparsePacket unknown;
+  unknown.field(1);
+  unknown.byte(0xa5);
+  PacketReader reader(unknown.bytes);
   const auto result = world.apply_radius_sparse(handle, reader);
   assert(result.mutation == WorldMutation::updated &&
          result.unknown_field == 1 && !result.packet_failed);

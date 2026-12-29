@@ -30,8 +30,8 @@ inline void write_shop_offers(Writer& writer, const ShopOffers& offers) {
   }
 }
 
-// Fields 36/37 install the same world singleton as the native clock. The
-// next-rotation deadline is a double in Unix seconds (f1568:33649..33991).
+// Fields 36/37 install shop component 9, independently of time component 25.
+// The next-rotation deadline is a double in Unix seconds (f1568:33649..33991).
 inline std::vector<std::uint8_t> world_shop_delta(std::uint32_t handle,
                                                   const ShopOffers& offers,
                                                   double next_rotation_seconds) {

@@ -1,0 +1,38 @@
+{
+  "sha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
+  "build_text": "Build Dec  6 2026 23:46:04",
+  "sections": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    9,
+    10,
+    11
+  ],
+  "std_abi2_names": 59,
+  "cxxabi_names": 4,
+  "initial_g0": 11824608,
+  "initial_break": 11824608,
+  "stack_candidate_bytes": 5242880,
+  "stack_candidate_inferred": true,
+  "skia_unique_lines": 17,
+  "skia_anchor_rows": 19,
+  "tiled_versions": {
+    "1.10.2": 12,
+    "1.11.2": 17,
+    "1.11.1": 2
+  },
+  "format_versions": {
+    "1.10": 14,
+    "1.11": 17
+  },
+  "maps": 29,
+  "gzip_layers": 92,
+  "unique_compressed_payloads": 87,
+  "inflated_bytes": 2084388,
+  "max_inflated_layer": 60516
+}

@@ -1,0 +1,51 @@
+group	addr	segment	marker	literal_sites
+build	420988	484	Build Dec  6 2026 23:46:04	f3969@0x42888a
+build	372030	484	simplify_svgs.bat	f788@0x8a009
+build	374899	484	svgo.mjs	f788@0x8a024
+sdl	378655	484	SDL emscripten audio driver	f1173@0xd48eb
+sdl	378683	484	SDL emscripten video driver	
+sdl	413906	484	SDL_EMSCRIPTEN_ASYNCIFY	f931@0xa14d9,f931@0xa14f5,f3055@0x2ee21e,f3055@0x2ee23c,f3067@0x2f00df,f3067@0x2f00fd
+sdl	415082	484	SDL_JOYSTICK_HIDAPI_JOY_CONS	f1349@0x102b08,f1349@0x102b24,f1349@0x102bd6,f1349@0x102bf2
+sdl	415574	484	SDL_CONTROLLERTOUCHPADUP	f815@0x8df97
+sdl	418136	484	EGL_BAD_ALLOC	
+libc++	4597856	5624	NSt3__29basic_iosIcNS_11char_traitsIcEEEE	
+libc++	4598196	5624	NSt3__215basic_stringbufIcNS_11char_traitsIcEENS_9allocatorIcEEEE	
+libc++	4608816	5643	NSt3__214__shared_countE	
+libc++	4610364	5648	N10__cxxabiv116__shim_type_infoE	
+libc++	4610412	5648	N10__cxxabiv117__class_type_infoE	
+libc++	4610460	5648	N10__cxxabiv120__si_class_type_infoE	
+libc++	4610552	5648	N10__cxxabiv121__vmi_class_type_infoE	
+libc++	4610644	5648	St9type_info	
+fetch	426965	484	aborted with emscripten_fetch_close()	f2300@0x242cdf
+skia	380693	484	../../deps/skia/src/core/SkTDArray.cpp	f506@0x41d66,f1396@0x10bf4c
+skia	380732	484	../../deps/skia/src/core/SkContainers.cpp	f572@0x540e6,f593@0x566b2,f1172@0xd3fc7
+skia	380774	484	../../deps/skia/src/core/SkEdgeClipper.cpp	f624@0x614ec,f1914@0x19bc3a,f1916@0x19c817,f1916@0x19c84a,f1916@0x19c86f,f1918@0x19ca34
+skia	380817	484	../../deps/skia/src/core/SkContourMeasure.cpp	f1405@0x10dc68
+skia	380863	484	../../deps/skia/src/core/SkPathData.cpp	f1896@0x197875
+skia	388791	484	../../deps/skia\include/private/SkTDArray.h	f506@0x41d8b,f949@0xaa31f,f1902@0x198e49
+skia	427914	484	"[skia] ** ERROR ** %s:%d: fatal error: ""unknown segType""
+"	f1405@0x10dc6f
+skia	427972	484	"[skia] ** ERROR ** %s:%d: fatal error: ""Requested capacity is too large.""
+"	f593@0x566b9
+skia	428047	484	"[skia] ** ERROR ** %s:%d: fatal error: ""check(%s)""
+"	f506@0x41d6d,f506@0x41d92,f572@0x540ed,f624@0x614f3,f949@0xaa326,f1172@0xd3fce,f1396@0x10bf53,f1896@0x19787c,f1902@0x198e50,f1914@0x19bc41,f1916@0x19c81e,f1916@0x19c851,f1916@0x19c876,f1918@0x19ca3b
+map	383369	484	compression	f464@0x2383f
+map	377838	484	[TiledMap] Can't decompress: %s	f464@0x23c0c
+map	366847	484	[TiledMap] Bad data size: %zu, expected %zu	f464@0x26de2
+inflate	386535	484	incorrect header check	f464@0x24173
+inflate	398780	484	unknown compression method	f464@0x2419a,f464@0x2429a
+inflate	393373	484	invalid window size	f464@0x241f1
+inflate	371080	484	unknown header flags set	f464@0x242c0
+inflate	394754	484	invalid block type	f464@0x24b9c
+inflate	374955	484	invalid stored block lengths	f464@0x24cf3
+inflate	374573	484	too many length or distance symbols	f464@0x24e31
+inflate	386581	484	incorrect data check	f464@0x250f2
+inflate	386558	484	incorrect length check	f464@0x25270
+inflate	371055	484	invalid code lengths set	f464@0x2538b
+inflate	371998	484	invalid bit length repeat	f464@0x25507,f464@0x2616e
+inflate	386261	484	invalid code -- missing end-of-block	f464@0x25725
+inflate	371027	484	invalid literal/lengths set	f464@0x2576a
+inflate	397808	484	invalid distance code	f464@0x25a46,f464@0x265c2
+inflate	397780	484	invalid literal/length code	f464@0x25aa3,f464@0x2636f
+inflate	387064	484	invalid distance too far back	f464@0x25b56,f464@0x266c9
+inflate	371105	484	invalid distances set	f464@0x26151

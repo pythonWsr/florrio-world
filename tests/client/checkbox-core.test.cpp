@@ -40,6 +40,11 @@ using florr::client::ui::render_checkbox_square;
 using florr::client::ui::render_checkbox_text;
 using florr::client::ui::render_checkbox_title;
 using florr::client::ui::update_checkbox_animation;
+using florr::client::ui::CheckboxAlignment;
+using florr::client::ui::CheckboxRowPlacementInput;
+using florr::client::ui::CheckboxRowView;
+using florr::client::ui::arrange_checkbox_row;
+using florr::client::ui::render_checkbox_row;
 
 struct Clock {
   double value{};
@@ -174,9 +179,9 @@ void layout() {
   assert((metrics.attachment.minimum == CheckboxExtent{10.0f, 30.0f}));
   assert(metrics.attachment.preferred == metrics.attachment.minimum);
   assert((metrics.attachment.maximum == CheckboxExtent{110.0f, 30.0f}));
-  assert((metrics.size.minimum == CheckboxExtent{100.0f, 30.0f}));
+  assert((metrics.size.minimum == CheckboxExtent{100.0f, 35.0f}));
   assert(metrics.size.preferred == metrics.size.minimum);
-  assert((metrics.size.maximum == CheckboxExtent{200.0f, 30.0f}));
+  assert((metrics.size.maximum == CheckboxExtent{200.0f, 35.0f}));
 
   const auto row = measure_checkbox_row_layout({
       .constraints = {.minimum = {100.0f, 100.0f},
@@ -191,11 +196,11 @@ void layout() {
   assert((row.title == CheckboxExtent{100.0f, 28.0f}));
   assert((row.content_constraints.minimum == CheckboxExtent{60.0f, 52.0f}));
   assert((row.content_constraints.maximum == CheckboxExtent{160.0f, 102.0f}));
-  assert((row.size.minimum == CheckboxExtent{100.0f, 78.0f}));
-  assert((row.size.preferred == CheckboxExtent{200.0f, 78.0f}));
+  assert((row.size.minimum == CheckboxExtent{100.0f, 83.0f}));
+  assert((row.size.preferred == CheckboxExtent{200.0f, 83.0f}));
   assert(row.size.maximum == row.size.preferred);
-  assert((row.content.size.minimum == CheckboxExtent{90.0f, 30.0f}));
-  assert((row.content.size.maximum == CheckboxExtent{160.0f, 30.0f}));
+  assert((row.content.size.minimum == CheckboxExtent{90.0f, 35.0f}));
+  assert((row.content.size.maximum == CheckboxExtent{160.0f, 35.0f}));
 
   const auto wide_title = measure_checkbox_row_layout({
       .constraints = {.minimum = {5.0f, 10.0f},
@@ -230,14 +235,47 @@ void layout_boundaries() {
   input.label.font_size = 25.0f;
   assert(measure_checkbox_layout(input).size.minimum.height == 35.0f);
   input.label.font_size = 50.0f;
-  assert(measure_checkbox_layout(input).size.minimum.height == 35.0f);
+  assert(measure_checkbox_layout(input).size.minimum.height == 70.0f);
   input.label.font_size = -10.0f;
-  assert(measure_checkbox_layout(input).size.minimum.height == 30.0f);
+  assert(measure_checkbox_layout(input).size.minimum.height == 35.0f);
   input.label.font_size = std::numeric_limits<float>::quiet_NaN();
-  assert(std::isnan(measure_checkbox_layout(input).size.minimum.height));
+  assert(measure_checkbox_layout(input).size.minimum.height == 35.0f);
+  input.label.font_size = std::numeric_limits<float>::infinity();
+  assert(measure_checkbox_layout(input).size.minimum.height ==
+         std::numeric_limits<float>::infinity());
+  input.label.font_size = -std::numeric_limits<float>::infinity();
+  assert(measure_checkbox_layout(input).size.minimum.height == 35.0f);
   input.label.font_size = 20.0f;
   input.constraints.minimum.width = std::numeric_limits<float>::quiet_NaN();
   assert(std::isnan(measure_checkbox_layout(input).size.minimum.width));
+
+  florr::client::ui::CheckboxRowLayoutInput row_input{
+      .constraints = {.minimum = {std::numeric_limits<float>::quiet_NaN(), 80.0f},
+                      .maximum = {200.0f, 100.0f}},
+      .title = {.measured_width = 10.0f, .font_size = 20.0f},
+  };
+  auto row = measure_checkbox_row_layout(row_input);
+  assert(row.size.minimum.width == 0.0f);
+  assert(row.size.preferred.width == 0.0f);
+  assert(row.size.maximum.width == 200.0f);
+  assert(std::isnan(row.content_constraints.minimum.width));
+  assert(std::isnan(row.content.size.minimum.width));
+  row_input.constraints.minimum.width = 100.0f;
+  row_input.constraints.maximum.width =
+      std::numeric_limits<float>::quiet_NaN();
+  row = measure_checkbox_row_layout(row_input);
+  assert(row.size.minimum.width == 100.0f);
+  assert(row.size.preferred.width == 100.0f);
+  assert(row.size.maximum.width == 0.0f);
+  assert(std::isnan(row.content_constraints.maximum.width));
+  assert(std::isnan(row.content.size.maximum.width));
+  row_input.constraints.minimum.width = -0.0f;
+  row_input.constraints.maximum.width = -1.0f;
+  row_input.title = {};
+  row = measure_checkbox_row_layout(row_input);
+  assert(std::bit_cast<std::uint32_t>(row.size.minimum.width) == 0);
+  assert(std::bit_cast<std::uint32_t>(row.size.preferred.width) == 0);
+  assert(std::bit_cast<std::uint32_t>(row.size.maximum.width) == 0);
 }
 
 void color_transform() {
@@ -368,6 +406,146 @@ void square_commands() {
   stream.context(14, 7);
 }
 
+void row_placement() {
+  CheckboxRowPlacementInput input{
+      .layout = {
+          .constraints = {.minimum = {200.0f, 100.0f},
+                          .maximum = {240.0f, 140.0f}},
+          .title = {.measured_width = 60.0f, .font_size = 20.0f},
+          .label = {.measured_width = 40.0f, .font_size = 20.0f},
+      },
+      .origin = {5.0f, 7.0f},
+      .vertical = CheckboxAlignment::center,
+  };
+  auto placed = arrange_checkbox_row(input);
+  assert(placed.title.origin.x == 5.0f && placed.title.origin.y == 7.0f);
+  assert((placed.title.extent == CheckboxExtent{200.0f, 28.0f}));
+  assert(placed.indicator.origin.x == 25.0f);
+  assert(placed.indicator.origin.y == 45.0f);
+  assert(placed.label.origin.x == 65.0f && placed.label.origin.y == 48.5f);
+  assert(placed.attachment.origin.x == 125.0f);
+  assert(placed.attachment.origin.y == 47.5f);
+  assert((placed.attachment.extent == CheckboxExtent{60.0f, 30.0f}));
+  assert(placed.title.visible && placed.indicator.visible &&
+         placed.label.visible && placed.attachment.visible);
+
+  input.vertical = CheckboxAlignment::end;
+  placed = arrange_checkbox_row(input);
+  assert(placed.indicator.origin.y == 45.0f);
+  assert(placed.label.origin.y == 52.0f);
+  assert(placed.attachment.origin.y == 50.0f);
+  input.vertical = CheckboxAlignment::center;
+  input.layout.label.font_size = 50.0f;
+  placed = arrange_checkbox_row(input);
+  assert(placed.indicator.origin.y == 62.5f);
+  assert(placed.label.origin.y == 45.0f);
+  assert(placed.attachment.origin.y == 65.0f);
+  input.layout.label.font_size = 20.0f;
+  input.vertical = CheckboxAlignment::start;
+  input.clip = {{61.0f, 48.0f, 1.0f, 1.0f}};
+  placed = arrange_checkbox_row(input);
+  assert(!placed.title.visible && !placed.indicator.visible &&
+         !placed.label.visible && !placed.attachment.visible);
+  input.clip = {{60.0f, 48.0f, 1.0f, 1.0f}};
+  assert(arrange_checkbox_row(input).indicator.visible);
+  input.clip = {{65.0f, 48.0f, 1.0f, 1.0f}};
+  placed = arrange_checkbox_row(input);
+  assert(!placed.indicator.visible && placed.label.visible);
+  input.clip = {{200.0f, 45.0f, 1.0f, 1.0f}};
+  assert(!arrange_checkbox_row(input).attachment.visible);
+
+  input.origin = {-20.0f, 0.0f};
+  input.clip.reset();
+  input.layout.label.measured_width = 4.005000114440918f;
+  placed = arrange_checkbox_row(input);
+  assert(std::bit_cast<std::uint32_t>(placed.attachment.origin.x) ==
+         std::bit_cast<std::uint32_t>(64.0050048828125f));
+}
+
+void row_commands() {
+  static CanvasCommands commands;
+  static CanvasCommands expected;
+  commands.reset();
+  expected.reset();
+  const CheckboxCanvasState state{
+      .round_join_cached = true,
+      .round_cap_cached = true,
+  };
+  CheckboxRowView view{
+      .context = 11,
+      .transform = {2.0f, 1.0f, 3.0f, 4.0f, 10.0f, 20.0f},
+      .placement = arrange_checkbox_row({
+          .layout = {
+              .constraints = {.minimum = {200.0f, 100.0f},
+                              .maximum = {240.0f, 140.0f}},
+              .title = {.measured_width = 60.0f, .font_size = 20.0f},
+              .label = {.measured_width = 40.0f, .font_size = 20.0f},
+          },
+          .origin = {5.0f, 7.0f},
+      }),
+      .title = {.text = "Title",
+                .metrics = {.measured_width = 60.0f, .font_size = 20.0f}},
+      .label = {.text = "Label",
+                .metrics = {.measured_width = 40.0f, .font_size = 20.0f}},
+      .indicator = {.progress = 0.25f},
+  };
+  unsigned attachments = 0;
+  view.attachment = {
+      &attachments,
+      [](void* context, CanvasCommands& output, std::uint32_t canvas,
+         const florr::client::input::Affine& transform,
+         CheckboxExtent extent) noexcept {
+        ++*static_cast<unsigned*>(context);
+        assert((transform == florr::client::input::Affine{
+                                 2.0f, 1.0f, 3.0f, 4.0f, 395.0f, 325.0f}));
+        assert((extent == CheckboxExtent{60.0f, 30.0f}));
+        output.set_transform(canvas, transform);
+        output.fill_rect(canvas, {0.0f, 0.0f, extent.width, extent.height});
+      },
+  };
+  const auto region = render_checkbox_row(commands, state, view);
+  assert(region && attachments == 1);
+  assert(state.round_join_cached && state.round_cap_cached);
+  assert(florr::client::input::contains(*region, {282.5f, 312.5f}));
+  assert(!florr::client::input::contains(*region, {1000.0f, 1000.0f}));
+
+  expected.save(11);
+  expected.set_transform(11, view.transform);
+  render_checkbox_title(expected, state, {
+      .context = 11,
+      .text = "Title",
+      .metrics = {.measured_width = 60.0f, .font_size = 20.0f},
+      .left = 5.0f,
+      .top = 7.0f,
+  }, 200.0f);
+  expected.set_transform(11, {2.0f, 1.0f, 3.0f, 4.0f, 282.5f, 312.5f});
+  auto square_state = state;
+  render_checkbox_square(expected, square_state, {.context = 11, .progress = 0.25f});
+  expected.set_transform(11, view.transform);
+  render_checkbox_text(expected, square_state, {
+      .context = 11,
+      .text = "Label",
+      .metrics = {.measured_width = 40.0f, .font_size = 20.0f},
+      .left = 65.0f,
+      .top = 45.0f,
+  });
+  expected.set_transform(11, {2.0f, 1.0f, 3.0f, 4.0f, 395.0f, 325.0f});
+  expected.fill_rect(11, {0.0f, 0.0f, 60.0f, 30.0f});
+  expected.restore(11);
+  assert(commands.command_size() == expected.command_size());
+  assert(std::memcmp(commands.command_data(), expected.command_data(),
+                     commands.command_size()) == 0);
+
+  commands.clear();
+  view.placement = arrange_checkbox_row({
+      .layout = {.constraints = {.minimum = {200.0f, 100.0f},
+                                .maximum = {240.0f, 140.0f}}},
+      .clip = {{1000.0f, 1000.0f, 1.0f, 1.0f}},
+  });
+  assert(!render_checkbox_row(commands, state, view));
+  assert(commands.command_bytes().empty() && attachments == 1);
+}
+
 void activation() {
   Store store{};
   CheckboxControl control{
@@ -416,5 +594,7 @@ int main() {
   color_transform();
   text_commands();
   square_commands();
+  row_placement();
+  row_commands();
   activation();
 }

@@ -32,6 +32,7 @@ bool contains(const Rectangle& polygon, Point point) noexcept {
 
 }  // namespace florr::client::input
 
+#if !defined(CLIENT_CLEAN_BROWSER_RUNTIME)
 extern "C" {
 __attribute__((export_name("input_rectangle")))
 void input_rectangle(florr::client::input::Rectangle* output,
@@ -39,9 +40,9 @@ void input_rectangle(florr::client::input::Rectangle* output,
                      float x, float y, float width, float height) {
   *output = florr::client::input::rectangle(*matrix, x, y, width, height);
 }
-
 __attribute__((export_name("input_rectangle_hit")))
 unsigned input_rectangle_hit(const florr::client::input::Rectangle* polygon, float x, float y) {
   return florr::client::input::contains(*polygon, {x, y}) ? 1 : 0;
 }
 }
+#endif

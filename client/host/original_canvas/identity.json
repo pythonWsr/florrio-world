@@ -1,0 +1,109 @@
+{
+  "schema": "florr.original-canvas-host/1",
+  "role": "original-js-command-consumer",
+  "jsPath": "reference/52618cae/client.js",
+  "jsSha256": "bb8c221a1c41953eb40351d2a4ee8b8eaffdba5e81a8b8c5528d0b80a40852ef",
+  "functions": [
+    {
+      "name": "$b",
+      "start": 331,
+      "end": 437,
+      "sha256": "4fd719850347ff42aa972af5f9aa412be1f1b72ad3643e9b25608ada26004185"
+    },
+    {
+      "name": "Hd",
+      "start": 437,
+      "end": 9593,
+      "sha256": "0a8ce62c8ea9a7dd5885a469e6fe7e4773ae40bacd3cf98a61f73e388c8a589d"
+    },
+    {
+      "name": "Th",
+      "start": 9593,
+      "end": 9724,
+      "sha256": "898a1115668c985b4b144b8c4acf9c6ba1c1f88259994515c140bcf5bf857635"
+    },
+    {
+      "name": "aa",
+      "start": 9724,
+      "end": 10048,
+      "sha256": "1905f275964319b1e4939854434d5d5e6b49e31337a9a4ce8eccc9256abefe44"
+    }
+  ],
+  "declarations": [
+    {
+      "name": "ac",
+      "start": 35027,
+      "end": 35053,
+      "sha256": "c0c1a150b79230989b50248e65857fd6e7a1e207e72154ae9b244c89bd118a81"
+    },
+    {
+      "name": "rb",
+      "start": 35054,
+      "end": 35058,
+      "sha256": "3ca7fdce1e13b28a76ee433c8ee21e52b1a7884c0fe9596f62d14963bd1f9abd"
+    },
+    {
+      "name": "x",
+      "start": 37267,
+      "end": 37271,
+      "sha256": "ba2fc1ad931a6f43ee2e65eb1181f4c66cda812d19986129bda02a48df12ec1b"
+    },
+    {
+      "name": "ma",
+      "start": 37272,
+      "end": 37277,
+      "sha256": "1a57d522165869e889f35456201a713a27538df1ac8c1b395cc2eb163b261d71"
+    },
+    {
+      "name": "ta",
+      "start": 37278,
+      "end": 37283,
+      "sha256": "bcc0b03e70cc84abfed73e4579bfd9f9bed97810b0d54b4ccff782ddde2fac91"
+    },
+    {
+      "name": "wa",
+      "start": 37284,
+      "end": 37289,
+      "sha256": "933ad76b631aa7e2299a690806954c3b8858b7bf4160703f3c108df72827ea21"
+    },
+    {
+      "name": "xg",
+      "start": 37290,
+      "end": 37295,
+      "sha256": "1cff8184375e5ef5c9a704af985754a6f7097f174292982e0060790c7e11f99c"
+    },
+    {
+      "name": "wb",
+      "start": 37296,
+      "end": 37304,
+      "sha256": "664eba921ec502f925e4b8e331b0784273b46b13c9b8d2bf81604c97c9ce4c65"
+    },
+    {
+      "name": "Ia",
+      "start": 37311,
+      "end": 37323,
+      "sha256": "53f8a12fe9dcb852ba7f9c4003cd40255938fc9637399d178e602a8b818261fb"
+    }
+  ],
+  "module": {
+    "path": "canvas-host.mjs",
+    "bytes": 12045,
+    "sha256": "4c482b440df0d60c4b006c9595881bc17c856746c326e268f00f9e0f5636ce4e"
+  },
+  "bridge": {
+    "path": "canvas-runtime.mjs",
+    "bytes": 1539,
+    "sha256": "2cc4e62f6b9dec17d55f8bf94cbc1a69a257fc38c82146b5b2384de91d29d082"
+  },
+  "callbacks": [
+    "flushPending",
+    "contextLost",
+    "contextRestored",
+    "imageLoaded"
+  ],
+  "memory": "full-HEAPU8-with-absolute-span",
+  "limitations": [
+    "The host consumes recovered command bytes; it does not construct a homepage.",
+    "Original application startup and native resource callback consumers remain separate."
+  ]
+}

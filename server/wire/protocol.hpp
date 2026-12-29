@@ -1,4 +1,5 @@
-#pragma once
+#ifndef FLORR_WIRE_PROTOCOL_HPP
+#define FLORR_WIRE_PROTOCOL_HPP
 
 #include <array>
 #include <cstdint>
@@ -303,3 +304,5 @@ inline constexpr std::array<std::uint8_t, 256> key{
 }  // namespace reliable
 
 }  // namespace florr::wire::protocol
+
+#endif  // FLORR_WIRE_PROTOCOL_HPP

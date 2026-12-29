@@ -10,22 +10,83 @@ namespace florr::client::ui {
 
 namespace {
 
-constexpr std::array setting_fields{
-    SettingField::equip_drops, SettingField::receive_squad_invites,
-    SettingField::hide_other_petals};
+struct SettingBinding {
+  SettingField field;
+  SettingToggle SettingsModel::*toggle;
+  bool net::SettingsProfile::*profile;
+};
+
+constexpr std::array setting_bindings{
+    SettingBinding{SettingField::equip_drops, &SettingsModel::equip_drops,
+                   &net::SettingsProfile::equip_drops},
+    SettingBinding{SettingField::auto_join_squads, &SettingsModel::auto_join_squads,
+                   &net::SettingsProfile::auto_join_squads},
+    SettingBinding{SettingField::show_damage_numbers, &SettingsModel::show_damage_numbers,
+                   &net::SettingsProfile::show_damage_numbers},
+    SettingBinding{SettingField::receive_squad_invites, &SettingsModel::receive_squad_invites,
+                   &net::SettingsProfile::receive_squad_invites},
+    SettingBinding{SettingField::hide_other_petals, &SettingsModel::hide_other_petals,
+                   &net::SettingsProfile::hide_other_petals},
+    SettingBinding{SettingField::fixed_joystick, &SettingsModel::fixed_joystick,
+                   &net::SettingsProfile::fixed_joystick},
+    SettingBinding{SettingField::screen_shake, &SettingsModel::screen_shake,
+                   &net::SettingsProfile::screen_shake},
+    SettingBinding{SettingField::invert_attack, &SettingsModel::invert_attack,
+                   &net::SettingsProfile::invert_attack},
+    SettingBinding{SettingField::invert_defend, &SettingsModel::invert_defend,
+                   &net::SettingsProfile::invert_defend},
+    SettingBinding{SettingField::auto_save_loadout, &SettingsModel::auto_save_loadout,
+                   &net::SettingsProfile::auto_save_loadout},
+    SettingBinding{SettingField::live_icons, &SettingsModel::live_icons,
+                   &net::SettingsProfile::live_icons},
+    SettingBinding{SettingField::auto_search_petals, &SettingsModel::auto_search_petals,
+                   &net::SettingsProfile::auto_search_petals},
+    SettingBinding{SettingField::movement_helper, &SettingsModel::movement_helper,
+                   &net::SettingsProfile::movement_helper},
+    SettingBinding{SettingField::keyboard_movement, &SettingsModel::keyboard_movement,
+                   &net::SettingsProfile::keyboard_movement},
+    SettingBinding{SettingField::touch_controls, &SettingsModel::touch_controls,
+                   &net::SettingsProfile::touch_controls}};
+
+constexpr std::array checkbox_descriptors{
+    SettingsCheckboxDescriptor{SettingField::auto_join_squads, SettingsTab::game,
+                               "UI/Settings/AutoJoinSquads"},
+    SettingsCheckboxDescriptor{SettingField::receive_squad_invites, SettingsTab::game,
+                               "UI/Settings/ReceiveSquadInvites"},
+    SettingsCheckboxDescriptor{SettingField::hide_other_petals, SettingsTab::game,
+                               "UI/Settings/HideOtherPetals"},
+    SettingsCheckboxDescriptor{SettingField::equip_drops, SettingsTab::game,
+                               "UI/Settings/EquipDrops"},
+    SettingsCheckboxDescriptor{SettingField::show_damage_numbers, SettingsTab::graphics,
+                               "UI/Settings/ShowDamageNumbers"},
+    SettingsCheckboxDescriptor{SettingField::screen_shake, SettingsTab::graphics,
+                               "UI/Settings/ScreenShake"},
+    SettingsCheckboxDescriptor{SettingField::live_icons, SettingsTab::graphics,
+                               "UI/Settings/LiveIcons"},
+    SettingsCheckboxDescriptor{SettingField::touch_controls, SettingsTab::controls,
+                               "UI/Settings/TouchControls"},
+    SettingsCheckboxDescriptor{SettingField::keyboard_movement, SettingsTab::controls,
+                               "UI/Settings/KeyboardMovement"},
+    SettingsCheckboxDescriptor{SettingField::movement_helper, SettingsTab::controls,
+                               "UI/Settings/MovementHelper"},
+    SettingsCheckboxDescriptor{SettingField::auto_search_petals, SettingsTab::controls,
+                               "UI/Settings/AutoSearchPetals"},
+    SettingsCheckboxDescriptor{SettingField::fixed_joystick, SettingsTab::controls,
+                               "UI/Settings/FixedJoystick"},
+    SettingsCheckboxDescriptor{SettingField::invert_attack, SettingsTab::controls,
+                               "UI/Settings/InvertAttack"},
+    SettingsCheckboxDescriptor{SettingField::invert_defend, SettingsTab::controls,
+                               "UI/Settings/InvertDefend"},
+    SettingsCheckboxDescriptor{SettingField::auto_save_loadout, SettingsTab::controls,
+                               "UI/Settings/AutoSaveLoadout"}};
 
 template <class Model>
 auto state_for(Model& model, std::uint32_t field) noexcept
     -> decltype(&model.equip_drops) {
-  switch (field) {
-    case static_cast<std::uint8_t>(SettingField::equip_drops):
-      return &model.equip_drops;
-    case static_cast<std::uint8_t>(SettingField::receive_squad_invites):
-      return &model.receive_squad_invites;
-    case static_cast<std::uint8_t>(SettingField::hide_other_petals):
-      return &model.hide_other_petals;
-    default: return nullptr;
-  }
+  for (const auto& binding : setting_bindings)
+    if (static_cast<std::uint8_t>(binding.field) == field)
+      return &(model.*binding.toggle);
+  return nullptr;
 }
 
 void enqueue(SettingsModel& model) noexcept {
@@ -34,21 +95,21 @@ void enqueue(SettingsModel& model) noexcept {
   command = {};
   command.sequence = model.next_sequence++;
   net::PacketWriter writer(std::as_writable_bytes(std::span(command.bytes)));
-  if (!writer.write_varuint32(command.sequence) || !writer.write_byte(0x2b)) {
-    __builtin_trap();
-  }
+  if (!writer.write_varuint32(command.sequence)) __builtin_trap();
+  command.envelope_begin = static_cast<std::uint8_t>(writer.size());
+  if (!writer.write_byte(0x2b)) __builtin_trap();
   std::uint8_t payload_length = 1;
-  for (const auto field : setting_fields) {
-    if (state_for(model, static_cast<std::uint8_t>(field))->modified) {
+  for (const auto& binding : setting_bindings) {
+    if ((model.*binding.toggle).modified) {
       payload_length += 3;
     }
   }
   if (!writer.write_byte(payload_length)) __builtin_trap();
   std::uint8_t previous = 0;
-  for (const auto field : setting_fields) {
-    auto& state = *state_for(model, static_cast<std::uint8_t>(field));
+  for (const auto& binding : setting_bindings) {
+    auto& state = model.*binding.toggle;
     if (!state.modified) continue;
-    const auto id = static_cast<std::uint8_t>(field);
+    const auto id = static_cast<std::uint8_t>(binding.field);
     if (!writer.write_byte(static_cast<std::uint8_t>((id - previous) ^ 1)) ||
         !writer.write_byte(1) ||
         !writer.write_byte(static_cast<std::uint8_t>(state.enabled))) {
@@ -64,10 +125,45 @@ void enqueue(SettingsModel& model) noexcept {
 
 }  // namespace
 
+std::span<const std::byte> SettingsCommand::envelope() const noexcept {
+  if (envelope_begin > length || length > bytes.size()) return {};
+  return std::as_bytes(std::span(bytes)).first(length).subspan(envelope_begin);
+}
+
+std::span<const SettingsCheckboxDescriptor> settings_checkboxes() noexcept {
+  return checkbox_descriptors;
+}
+
 void reset(SettingsModel& model) noexcept {
   model = {};
-  model.equip_drops.enabled = model.receive_squad_invites.enabled = true;
   model.next_sequence = 3;
+}
+
+void install(SettingsModel& model, const net::SettingsProfile& profile) noexcept {
+  model.profile = profile;
+  for (const auto& binding : setting_bindings)
+    model.*binding.toggle = {profile.*binding.profile};
+  model.dirty = 0;
+  model.initialized = 1;
+}
+
+net::SettingsProfile settings_snapshot(const SettingsModel& model) noexcept {
+  auto result = model.profile;
+  for (const auto& binding : setting_bindings)
+    result.*binding.profile = (model.*binding.toggle).enabled;
+  return result;
+}
+
+void acknowledge_settings_update(
+    SettingsModel& model, const net::SettingsProfile& current,
+    const net::SettingsProfileUpdateResult& update) noexcept {
+  if (!update.applied) return;
+  model.profile = current;
+  for (const auto& binding : setting_bindings) {
+    const auto field = static_cast<std::uint8_t>(binding.field);
+    if (update.fields.test(field - 1))
+      model.*binding.toggle = {current.*binding.profile};
+  }
 }
 
 void set_readiness(SettingsModel& model, bool account_data, bool profile_ready,
@@ -136,6 +232,19 @@ void queue_pop(SettingsModel& model) noexcept {
   if (!model.queue_size) return;
   model.queue_head = static_cast<std::uint8_t>((model.queue_head + 1) % model.queue.size());
   --model.queue_size;
+}
+
+std::uint32_t handoff_settings_commands(
+    SettingsModel& model, const SettingsCommandSink& sink) noexcept {
+  if (!sink.enqueue) return 0;
+  std::uint32_t accepted = 0;
+  while (const auto* command = queue_peek(model, 0)) {
+    const auto envelope = command->envelope();
+    if (envelope.empty() || !sink.enqueue(sink.context, envelope)) break;
+    queue_pop(model);
+    ++accepted;
+  }
+  return accepted;
 }
 
 }  // namespace florr::client::ui

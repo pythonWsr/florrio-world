@@ -89,6 +89,15 @@ float ClientRandom::uniform_float(float minimum, float maximum) const noexcept {
   return extent * unit + minimum;
 }
 
+double ClientRandom::uniform_double(double minimum, double maximum) const noexcept {
+  initialize_engine();
+  ObservedEngine observed(engine_, state_.engine_state);
+  const double extent = maximum - minimum;
+  const double unit =
+      std::generate_canonical<double, std::numeric_limits<double>::digits>(observed);
+  return extent * unit + minimum;
+}
+
 std::uint32_t ClientRandom::uniform_integer(std::uint32_t minimum,
                                            std::uint32_t maximum) const noexcept {
   initialize_engine();

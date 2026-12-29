@@ -36,8 +36,9 @@ class ClientRandom {
   explicit ClientRandom(RandomDeviceHooks device) noexcept;
   ClientRandom(RandomState state, RandomDeviceHooks device) noexcept;
 
-  // f425 / f511: both routes lazily initialize the same engine.
+  // All distributions lazily initialize and consume the same owned engine.
   float uniform_float(float minimum, float maximum) const noexcept;
+  double uniform_double(double minimum, double maximum) const noexcept;
   std::uint32_t uniform_integer(std::uint32_t minimum,
                                 std::uint32_t maximum) const noexcept;
   RandomState state() const noexcept { return state_; }

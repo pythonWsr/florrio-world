@@ -39,9 +39,18 @@ struct PointerTargetState {
   bool hovered{};
 };
 
+struct ScreenClip {
+  float left{};
+  float top{};
+  float right{};
+  float bottom{};
+};
+
 struct PointerTarget {
   InputTargetId id{};
   Rectangle region{};
+  // A screen-space scissor for axis-aligned scroll content, not a path clip.
+  std::optional<ScreenClip> clip{};
   bool retain_capture{};
   PointerTargetState pointer{};
   void* departure_context{};
@@ -51,7 +60,7 @@ struct PointerTarget {
 // Targets are caller-owned. Forget them before moving or destroying them;
 // reset releases every registry reference without changing target state.
 // This is the rectangular mouse-routing part of f426/f1925, not its touch,
-// focus, cursor, clipping-path or host-event callback machinery.
+// focus, cursor, arbitrary clipping-path or host-event callback machinery.
 class InputRegistry {
  public:
   void reset() noexcept;

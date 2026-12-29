@@ -19,6 +19,22 @@ test('native binding is current and JS exposes immutable shared facts', () => {
   assert.throws(() => { protocol.fullGeometry.members.reverse(); }, TypeError);
 });
 
+test('server and standalone client wire headers coexist in one translation unit', () => {
+  const groups = [
+    ['server/wire/codec.hpp', 'server/wire/reliable.hpp', 'server/wire/protocol.hpp'],
+    ['client/net/wire/codec.hpp', 'client/net/wire/reliable.hpp', 'client/net/wire/protocol.hpp'],
+  ];
+  for (const headers of [groups.flat(), groups.toReversed().flat()]) {
+    const source = headers.map(header => `#include "${header}"`).join('\n') + '\n'
+      + 'int main() { florr::wire::Codec codec; codec.reset(); }\n';
+    const result = spawnSync(process.env.CXX || 'c++',
+      ['-std=c++20', '-fsyntax-only', '-I', repositoryRoot, '-x', 'c++', '-'],
+      { input: source, encoding: 'utf8' });
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+  }
+});
+
 test('selected fields agree with the independently reviewed original Wasm consumers', () => {
   const audit = JSON.parse(readFileSync(new URL(
     '../docs/protocol/projection-fields.json', import.meta.url)));

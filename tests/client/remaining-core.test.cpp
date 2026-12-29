@@ -156,7 +156,7 @@ void experience_state_respects_level_boundaries() {
   assert(state.displayed_level == 2 && state.remainder == 0);
   update_experience(state, 14);
   assert(state.total == 14 && state.displayed_level == 1 && state.remainder == 14);
-  state = {100, 200, 0, 7};
+  state = {100, 200, 7};
   update_experience(state, 101);
   assert(state.total == 101 && state.displayed_level == 200 && state.remainder == 8);
 }

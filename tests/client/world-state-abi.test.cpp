@@ -183,12 +183,12 @@ void recharge_lifecycle() {
   assert(host::world_recharge_last_unknown_field() == 0);
   assert(host::world_recharge_last_packet_failed() == 0);
 
-  const std::array unknown{std::byte{23}, std::byte{0x99}, std::byte{1}};
+  const std::array unknown{std::byte{26}, std::byte{0x99}, std::byte{1}};
   for (std::size_t index = 0; index < unknown.size(); ++index) {
     bytes[96 + index] = unknown[index];
   }
   assert(host::world_recharge_sparse(memory, 32769, 96, unknown.size()) == 2);
-  assert(host::world_recharge_last_unknown_field() == 22);
+  assert(host::world_recharge_last_unknown_field() == 27);
   assert(host::world_recharge_counter(32769) == 300);
   bytes[128] = std::byte{20};
   bytes[129] = std::byte{0x80};
