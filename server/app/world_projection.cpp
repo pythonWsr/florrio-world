@@ -941,11 +941,6 @@ std::vector<const world::WorldEntityView*> world_interest_entities(const Logical
         entity->owner != state.account) {
       continue;
     }
-    if (entity->kind == world::EntityKind::drop &&
-        state.ui_preferences.hide_low_rarity_drops &&
-        entity->rarity < world::Rarity::legendary) {
-      continue;
-    }
     entities.push_back(entity);
   }
   return entities;

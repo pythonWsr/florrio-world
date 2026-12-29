@@ -339,7 +339,6 @@ WorldCatalog WorldCatalog::load(const std::filesystem::path& path,
   result.version_ = require_string(root, "version", 64);
   result.client_build_ = require_string(root, "clientBuild", 64);
   result.sha256_ = core::sha256_hex(text);
-  result.json_ = std::move(text);
   if (const auto* mode = root.find("mode")) {
     if (!mode->is_string() || (mode->as_string() != "world" && mode->as_string() != "rift")) {
       throw core::JsonError("Unsupported content catalog mode");

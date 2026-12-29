@@ -152,7 +152,7 @@ inline std::vector<std::uint8_t> basic_appearance_delta(const BasicEntity& entit
 
 // The original player component defaults to level 1 until field 4 is projected.
 inline std::vector<std::uint8_t> player_level_delta(std::uint32_t handle, std::uint32_t level) {
-  if (!handle || !level) {
+  if (!handle || !level || level > 200) {
     throw std::runtime_error("Invalid player level projection");
   }
   return SparseEntity(handle).varuint(protocol::entity_field::player_level, level).finish();

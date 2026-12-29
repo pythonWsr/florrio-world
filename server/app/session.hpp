@@ -97,12 +97,8 @@ struct LogicalSession {
   std::shared_ptr<const GuildRoster> projected_roster;
   std::vector<std::uint32_t> projected_guild_flowers;
   core::WorldInstanceId projected_guild_world;
-  std::size_t guild_page{};
-  std::size_t projected_guild_page{};
-  bool projected_guild_officer{};
   std::vector<core::AccountId> squad_accounts, guild_accounts;
   store::SocialSettings social_settings;
-  store::PlayerUiPreferences ui_preferences;
   bool hide_other_petals{};
   double chat_credit{8};
   std::chrono::steady_clock::time_point chat_refilled{std::chrono::steady_clock::now()};
@@ -201,7 +197,6 @@ struct LogicalSession {
   Bytes last_hel_scoreboard;
   std::shared_ptr<const Bytes> unique_cooldowns, last_unique_cooldowns;
   std::shared_ptr<const Bytes> shop_projection, last_shop_projection;
-  std::int64_t login_stars_day{-1};
   std::map<core::EntityId, std::uint32_t> wire_handles;
   wire::Equipment equipment{};
   std::uint8_t selected_loadout{};
@@ -343,48 +338,6 @@ struct AdminMapPlayer {
   bool alive{};
 };
 
-struct ScheduledLifecycle {
-  enum class Mode { none, restart, shutdown };
-  Mode mode{Mode::none};
-  std::int64_t execute_at_unix{};
-  std::int64_t remaining_seconds{};
-  std::string reason;
-  std::string requested_by;
-};
-
-struct ServerRuntimeStatus {
-  std::int64_t uptime_seconds{};
-  std::size_t active_connections{};
-  std::size_t online_players{};
-  std::size_t active_worlds{};
-  std::size_t total_mobs{};
-  std::size_t total_drops{};
-  ScheduledLifecycle scheduled;
-  struct MapStats {
-    std::string id;
-    bool loaded{};
-    std::uint64_t tick{};
-    std::size_t players{};
-    std::size_t mobs{};
-    std::size_t rare_mobs{};
-    std::size_t drops{};
-    std::size_t entities{};
-    bool pyramid_changing{};
-  };
-  std::vector<MapStats> maps;
-};
-
-struct ServerLifecycleHooks {
-  std::function<std::int64_t()> uptime_seconds;
-  std::function<std::size_t()> active_connections;
-  std::function<ScheduledLifecycle()> scheduled_lifecycle;
-  std::function<bool(ScheduledLifecycle::Mode, std::uint32_t delay_seconds, std::string reason,
-                     std::string requested_by)>
-      schedule_lifecycle;
-  std::function<bool(std::string cancelled_by)> cancel_lifecycle;
-  std::function<std::size_t(core::AccountId, std::string_view reason)> kick_account;
-};
-
 class Sessions {
  public:
   explicit Sessions(store::Guests& guests, world::WorldInstance* world,
@@ -394,18 +347,12 @@ class Sessions {
         rules_version_(std::move(rules_version)), world_(world), router_(router),
         passkeys_(std::move(passkeys)), clock_(clock) {
     if (!world_) throw std::invalid_argument("Sessions require a world instance");
-    reload_super_spawn_cooldowns();
     reload_spawn_area_settings();
     configure_marks();
   }
   ~Sessions();
   void configure_marks();
   void reload_spawn_area_settings();
-  void reload_super_spawn_cooldowns() {
-    auto settings = guests_.world_settings(true);
-    world_->set_super_spawn_cooldowns(settings.super_spawn_cooldown_seconds,
-                                      std::move(settings.super_spawn_cooldowns));
-  }
   [[nodiscard]] world::WorldInstance* world() const { return world_; }
   [[nodiscard]] WorldRouter* router() const { return router_; }
   // Called by the world's pickup phase. SQLite commits before the world removes
@@ -433,79 +380,17 @@ class Sessions {
   [[nodiscard]] std::vector<core::AccountId> reward_squad(core::AccountId account) const;
   [[nodiscard]] std::uint32_t drop_multiplier(core::AccountId account) const;
   [[nodiscard]] std::optional<std::string> online_map(const std::string& identity) const;
-  [[nodiscard]] std::vector<std::string> online_identities() const;
   [[nodiscard]] std::vector<AdminMapPlayer> online_players_in(
       const world::WorldInstance& instance) const;
   void refresh_admin_profile(const std::string& identity);
   void refresh_admin_ban(const std::string& identity);
-  bool release_admin_hel(const std::string& identity, bool move_to_garden);
-  void refresh_admin_hel(const std::string& identity);
-  void notify_admin_message(const std::string& identity, std::string_view message);
-  void set_server_lifecycle_hooks(ServerLifecycleHooks hooks) {
-    lifecycle_hooks_ = std::move(hooks);
-  }
-  [[nodiscard]] ServerRuntimeStatus server_runtime_status() const;
-  bool schedule_server_lifecycle(ScheduledLifecycle::Mode mode, std::uint32_t delay_seconds,
-                                 std::string reason, std::string requested_by);
-  bool cancel_server_lifecycle(std::string cancelled_by);
-  struct AdminActionOutcome {
-    bool ok{};
-    std::string error;
-    std::size_t count{};
-    std::string map_id;
-  };
-  AdminActionOutcome kick_admin_player(const std::string& identity, std::string_view reason);
-  AdminActionOutcome kill_admin_player(const std::string& identity);
-  AdminActionOutcome heal_admin_player(const std::string& identity);
-  AdminActionOutcome teleport_admin_player(const std::string& identity, const std::string& map_id,
-                                           std::optional<core::Vec2> position = std::nullopt);
   void invalidate_forge_projection() { forge_projection_dirty_ = true; }
   void refresh_shop_projection(const world::WorldCatalog& catalog);
-  void invalidate_shop_projection() { shop_projection_.reset(); }
   [[nodiscard]] double unix_seconds() const {
     const core::SystemWallClock system;
     return static_cast<double>((clock_ ? clock_ : &system)->unix_milliseconds()) / 1000;
   }
   std::size_t broadcast_notice(std::string_view message, std::array<std::uint8_t, 3> color);
-  bool set_super_craft_chat(const std::string& identity, bool enabled);
-  struct GuildUiState {
-    bool in_guild{};
-    std::string name, tag, leader_name;
-    std::size_t total_members{};
-    std::size_t max_members{store::limits::maximum_guild_members};
-    std::size_t page{};
-    std::size_t page_count{1};
-    std::size_t page_size{wire::limits::guild_capacity};
-    std::size_t officer_count{};
-    std::size_t max_officers{store::limits::maximum_guild_officers};
-    bool is_leader{};
-    bool is_officer{};
-    std::vector<std::string> officer_names;
-    std::vector<std::string> member_names;
-  };
-  struct GuildUiMutation {
-    bool ok{};
-    int status{200};
-    std::string error;
-    GuildUiState state;
-  };
-  [[nodiscard]] GuildUiState guild_ui_state(const std::string& identity) const;
-  GuildUiState set_guild_page(const std::string& identity, std::size_t page);
-  GuildUiMutation set_guild_officer_by_name(const std::string& identity,
-                                            std::string_view target_name, bool promote);
-  GuildUiMutation execute_guild_command(const std::string& identity, std::string_view command);
-  [[nodiscard]] store::PlayerUiPreferences ui_preferences(const std::string& identity) const;
-  bool set_ui_preferences(const std::string& identity, std::optional<bool> auto_switch_talents,
-                          std::optional<bool> hide_low_rarity_drops);
-  struct TalentPresetsState {
-    bool ok{true};
-    int active_slot{-1};
-    std::vector<store::TalentPreset> presets;
-    std::string error;
-  };
-  [[nodiscard]] TalentPresetsState talent_presets_state(const std::string& identity) const;
-  TalentPresetsState mutate_talent_preset(const std::string& identity, std::string_view action,
-                                          std::uint32_t slot);
   [[nodiscard]] bool rift_mode() const { return guests_.transient(); }
   bool join_rift(LogicalSession& state);
   bool revive_rift(LogicalSession& state);
@@ -524,7 +409,6 @@ class Sessions {
   std::map<core::AccountId, std::pair<world::WorldInstance*, std::vector<core::AccountId>>>
       loot_squad_snapshot_;
   RewardExecutor reward_executor_;
-  ServerLifecycleHooks lifecycle_hooks_;
   std::vector<store::PickupClaim> pickup_claims(std::span<const world::PickupRequest> requests);
   std::vector<store::DefeatReward> defeat_rewards(std::span<const world::MobDefeat> defeats);
   void refresh_levels(std::span<const world::MobDefeat> defeats);
@@ -552,7 +436,7 @@ class Sessions {
   void rift_death(world::WorldInstance& instance, const world::RiftDeath& event);
   std::shared_ptr<const Bytes> forge_projection_;
   std::shared_ptr<const Bytes> shop_projection_;
-  double shop_next_refresh_{};
+  std::int64_t shop_rotation_{-1};
   std::vector<std::uint32_t> forged_unique_types_;
   bool forge_projection_dirty_{true};
   std::map<std::string, std::shared_ptr<LogicalSession>> sessions_;
@@ -598,8 +482,6 @@ class Sessions {
                       std::span<const std::uint8_t> payload);
   void chat_message(LogicalSession& state, std::string message, ChatChannel channel,
                     const std::string& target);
-  bool handle_admin_chat_command(LogicalSession& state, std::string_view message);
-  bool handle_guild_chat_command(LogicalSession& state, std::string_view message);
   bool invite_squad(LogicalSession& state, const std::string& target);
   void join_squad(Squad& squad, LogicalSession& state);
   void accept_squad(LogicalSession& state);

@@ -76,8 +76,6 @@ async function assertLayout() {
   );
 }
 async function loginTitle() {
-  const guideClose = observed.page.locator('#server-guide-close');
-  if (await guideClose.isVisible()) await guideClose.click();
   await until(
     () => observed.page.evaluate(() => Boolean(window.Module?.calledRun)),
     Boolean,

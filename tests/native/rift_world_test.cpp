@@ -208,11 +208,11 @@ void mob_score_public_loot_and_revive() {
   }
   instance.profile(mob)->health = 0;
   instance.step(.01);
-  check(defeats.size() == 5 && defeats.front().experience > 0,
-        "Rift credits all five 5%-contributors within eight places without squad sharing");
+  check(defeats.size() == 4 && defeats.front().experience > 0,
+        "Rift credits the top four 5%-contributors without squad sharing");
   const auto xp = defeats.front().experience;
   for (unsigned i = 1; i <= 6; ++i) {
-    check(instance.profile(player(i)->body)->hel_score == (i <= 5 ? xp : 0),
+    check(instance.profile(player(i)->body)->hel_score == (i <= 4 ? xp : 0),
           "Rift score agrees with mob defeat eligibility");
   }
   std::uint64_t quantity{};

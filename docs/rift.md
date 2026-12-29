@@ -18,7 +18,7 @@ npm start -- --rift --port 8492 --rift-main-url http://localhost:8490/
 
 `--host`、`--world-threads`、`--tick-ms`、`--publish-ms` 等通用启动参数继续可用。`--rift-main-url` 是可选的奖励接收主服地址，也可通过 `WORLD_RIFT_MAIN_URL` 设置；命令行优先。请填写绝对 HTTP/HTTPS 地址，不带用户名、密码、查询参数或 fragment。
 
-Rift 不打开任何 SQLite 连接，包括 SQLite 内存数据库；玩家、库存、装备、积分及事务去重均保存在进程内存。不会读取或改写 `data/local/guests.sqlite`，也不提供 `/admin`、`/register`、`/report-bug` 页面或其业务接口。直接运行 C++ 主机时，`--rift` 与 `--database` 不可同时使用。
+Rift 不打开任何 SQLite 连接，包括 SQLite 内存数据库；玩家、库存、装备、积分及事务去重均保存在进程内存。不会读取或改写 `data/local/guests.sqlite`，也不提供 `/admin`、`/register` 页面或其业务接口。直接运行 C++ 主机时，`--rift` 与 `--database` 不可同时使用。
 
 模式仍需读取客户端、地图、内容目录等静态文件，构建依赖也不变。停止或重启会丢失本局全部状态；浏览器已取得的签名奖励票据可在签发后十分钟内兑换。运行中的 Rift 不需要访问主服。
 

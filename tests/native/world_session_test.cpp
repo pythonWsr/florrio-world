@@ -4652,68 +4652,6 @@ std::string create_admin(florr::store::Guests& guests, const std::filesystem::pa
   return admin;
 }
 
-void high_level_progression(const std::filesystem::path& path) {
-  florr::store::Guests guests(path, false, {.level_cap = 320});
-  const auto admin = create_admin(guests, path);
-  require(guests.admin_update_settings(admin, 0, true, 1, std::nullopt, std::nullopt, 200).committed,
-          "Cannot start one XP short of level 201");
-  w::WorldInstance world(core::WorldInstanceId(34), garden(), 37, content_catalog());
-  world.enqueue_fixture("empty");
-  world.step(0.05);
-  app::WorldRouter router(world, content_catalog(), 1);
-  app::Sessions sessions(guests, &world, {}, &router);
-  sessions.configure_rewards(world);
-  const auto join = [&](Client& client, std::string_view identity) {
-    client.identify(identity);
-    client.receipt(client.tick);
-    client.send(requests({{1, client_command::ready, {1}}}));
-    router.step(0.05);
-    client.publish();
-    return static_cast<std::uint32_t>(client.diagnostic().at("entityHandle").as_integer());
-  };
-  Client client(sessions);
-  const auto handle = join(client, {});
-  const auto player = sole_player(world);
-  require(client.entities.at(handle).level == 200 &&
-              client.experience + 1 == core::level_experience_thresholds[200],
-          "Initial level must put the player at the old level boundary");
-
-  const auto earn_one_xp = [&] {
-    const auto position = world.bodies().find(player.body)->position;
-    const auto rock = world.spawn_mob_from_catalog(w::Mob::rock, w::Rarity::common,
-                                                   position + core::Vec2{45, 0});
-    world.profile(rock)->health = world.profile(rock)->max_health = 1;
-    world.profile(rock)->damage = world.profile(rock)->armor = 0;
-    router.step(0.05);  // Reward settlement queues the new level until the step finishes.
-    router.step(0.05);
-    client.publish();
-  };
-  earn_one_xp();
-  require(world.player_level(player.account) == 201 && client.entities.at(handle).level == 201 &&
-              client.experience == core::level_experience_thresholds[200],
-          "Combat XP must carry the player past level 200 through the world router");
-
-  constexpr auto max_level = core::level_experience_thresholds.size();
-  require(guests.admin_merge_user(admin, client.identity, {}, max_level).committed,
-          "Administrator could not set the maximum level");
-  sessions.refresh_admin_profile(client.identity);
-  router.step(0.05);
-  client.publish();
-  require(world.player_level(player.account) == max_level &&
-              client.entities.at(handle).level == max_level,
-          "An online profile change must reach the maximum level");
-  earn_one_xp();
-  require(world.player_level(player.account) == max_level &&
-              client.experience == core::level_experience_thresholds.back() + 1,
-          "Combat rewards must still settle at the maximum level");
-  client.session.disconnect();
-  router.step(0.05);
-  Client reconnect(sessions);
-  const auto restored = join(reconnect, client.identity);
-  require(reconnect.experience == client.experience &&
-              reconnect.entities.at(restored).level == max_level,
-          "A new login must restore a maximum-level profile");
-}
 
 void admin_profile_refresh(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
@@ -5156,97 +5094,6 @@ void camera_axis_sparse_projection(const std::filesystem::path& path) {
           "Stationary flower must not emit camera updates");
 }
 
-void super_craft_chat_toggle(const std::filesystem::path& path) {
-  std::string muted_id;
-  {
-    florr::store::Guests guests(path);
-    w::WorldInstance world(core::WorldInstanceId(51), garden(), 79, content_catalog());
-    world.enqueue_fixture("empty");
-    world.step(.05);
-    app::Sessions sessions(guests, &world);
-    Client crafter(sessions), muted(sessions), viewer(sessions);
-    const auto enter = [&](Client& client, const char* name) {
-      const auto token = guests.identify("").token;
-      require(guests.set_name(token, name).committed, "Cannot name Super Craft toggle player");
-      client.identify(token);
-      client.send(requests({{1, client_command::ready, {1}}}));
-      world.enqueue_level(client.session.account(), 75);
-    };
-    enter(crafter, "Crafter");
-    enter(muted, "Muted");
-    enter(viewer, "Viewer");
-    muted_id = muted.identity;
-    world.step(.05);
-    for (auto* client : {&crafter, &muted, &viewer}) client->publish();
-
-    require(sessions.set_super_craft_chat(muted.identity, false) &&
-                !guests.social_settings(muted.identity).super_craft_chat &&
-                guests.social_settings(viewer.identity).super_craft_chat,
-            "Disabling Super Craft chat must persist without affecting other accounts");
-
-    // Seed enough Ultra Basic (type 1, rarity 6) to guarantee at least one Super (rarity 7),
-    // plus Unusual Square (type 4, rarity 1) to craft Rare Square (rarity 2).
-    require(guests.pickup(crafter.identity, "super-mats", 1, 6, 4000).committed &&
-                guests.pickup(crafter.identity, "square-mats", 4, 1, 250).committed,
-            "Cannot seed Super Craft toggle materials");
-    const auto super_craft = wire::Writer{}.varuint(4000).varuint(4000).varuint(1).u8(6).bytes;
-    crafter.send(requests({{2, client_command::craft, super_craft}}));
-    const auto super_produced = crafter.craft_results.back()[3];
-    require(super_produced > 0, "Expected at least one Super Basic crafted");
-    const auto square_craft = wire::Writer{}.varuint(250).varuint(250).varuint(4).u8(1).bytes;
-    crafter.send(requests({{3, client_command::craft, square_craft}}));
-    const auto square_produced = crafter.craft_results.back()[3];
-    require(square_produced > 0, "Expected at least one Rare Square crafted");
-
-    // Spawn a Super mob to verify Super mob broadcasts remain unaffected.
-    (void)world.spawn_mob_from_catalog(w::Mob::rock, w::Rarity::super, {6500, 6500});
-    world.step(.05);
-    for (int tick = 0; tick < 3; ++tick) {
-      for (auto* client : {&crafter, &muted, &viewer}) client->publish();
-    }
-    const auto count_petal = [](const Client& client, std::string_view petal_arg) {
-      return std::ranges::count_if(client.localized_notices, [&](const auto& notice) {
-        return notice.first == wire::chat_key_id("Chat/PetalCraftedNamed") &&
-               notice.second.size() == 2 && notice.second[0] == petal_arg &&
-               notice.second[1] == "Crafter";
-      });
-    };
-    const auto count_key = [](const Client& client, std::string_view key) {
-      return std::ranges::count_if(client.localized_notices, [&](const auto& notice) {
-        return notice.first == wire::chat_key_id(key);
-      });
-    };
-    require(count_petal(viewer, "1/7") == super_produced &&
-                count_petal(crafter, "1/7") == super_produced &&
-                count_petal(muted, "1/7") == 0,
-            "Disabling Super Craft chat must suppress Super craft notices only for that account");
-    require(count_petal(viewer, "4/2") == square_produced &&
-                count_petal(muted, "4/2") == square_produced &&
-                count_key(muted, "Chat/MobSpawnedHere") == 1,
-            "Disabling Super Craft chat must not suppress Rare Square crafts or Super mob spawns");
-
-    // Re-enabling immediately restores Super craft notices for the same session.
-    require(sessions.set_super_craft_chat(muted.identity, true) &&
-                guests.social_settings(muted.identity).super_craft_chat,
-            "Re-enabling Super Craft chat failed");
-    require(guests.pickup(crafter.identity, "super-mats-2", 1, 6, 4000).committed,
-            "Cannot seed second Super batch");
-    crafter.send(requests({{4, client_command::craft, super_craft}}));
-    const auto second_super = crafter.craft_results.back()[3];
-    require(second_super > 0, "Expected second Super Basic crafted");
-    for (int tick = 0; tick < 3; ++tick) {
-      for (auto* client : {&crafter, &muted, &viewer}) client->publish();
-    }
-    require(count_petal(muted, "1/7") == second_super &&
-                count_petal(viewer, "1/7") == super_produced + second_super,
-            "Re-enabling Super Craft chat must restore Super craft notices immediately");
-    require(sessions.set_super_craft_chat(muted.identity, false),
-            "Persist final disabled preference for restart check");
-  }
-  florr::store::Guests reopened(path);
-  require(!reopened.social_settings(muted_id).super_craft_chat,
-          "Disabled Super Craft chat preference must survive host restart");
-}
 
 void ankh_teleport_camera_sync(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
@@ -5335,236 +5182,7 @@ void ankh_teleport_camera_sync(const std::filesystem::path& path) {
           "Other observers must still receive snap_transform for the teleported flower");
 }
 
-void auto_switch_talents_and_hide_low_rarity_drops(const std::filesystem::path& path) {
-  florr::store::Guests guests(path);
-  auto world = florr::test::empty_world();
-  app::Sessions sessions(guests, &world);
-  Client client(sessions);
-  const auto identity = guests.identify("").token;
-  guests.record_mob_defeat(identity, "seed-xp", 1, 0, 50000000);
-  require(guests.pickup(identity, "seed-rose", 5, 0, 6).committed, "Seed roses");
-  client.identify(identity);
-  client.send(requests({{1, client_command::ready, {1}}}));
-  advance(world, client);
-  const auto body = world.players().find_account(client.session.account())->body;
-  const auto origin = world.bodies().find(body)->position;
 
-  // Spawn Epic (below Legendary), Legendary, and Mythic drops nearby.
-  world.spawn_drop(w::Petal::basic, w::Rarity::epic, origin + core::Vec2{220, 0},
-                   client.session.account(), 11);
-  world.spawn_drop(w::Petal::basic, w::Rarity::legendary, origin + core::Vec2{240, 0},
-                   client.session.account(), 12);
-  world.spawn_drop(w::Petal::basic, w::Rarity::mythic, origin + core::Vec2{260, 0},
-                   client.session.account(), 13);
-  advance(world, client);
-  const auto has_drop = [&](std::uint32_t count) {
-    return std::ranges::any_of(client.entities, [&](const auto& entry) {
-      return entry.second.drop && entry.second.drop_count == count;
-    });
-  };
-  require(has_drop(11) && has_drop(12) && has_drop(13),
-          "All drop rarities must be visible before hiding drops below Legendary");
-
-  require(sessions.set_ui_preferences(identity, std::nullopt, true),
-          "Enable hide_low_rarity_drops");
-  advance(world, client);
-  require(!has_drop(11) && has_drop(12) && has_drop(13),
-          "Hiding drops below Legendary must hide Epic while keeping Legendary and Mythic visible");
-
-  require(sessions.set_ui_preferences(identity, std::nullopt, false),
-          "Disable hide_low_rarity_drops");
-  advance(world, client);
-  require(has_drop(11) && has_drop(12) && has_drop(13),
-          "Disabling hide_low_rarity_drops must immediately restore Epic drops");
-
-  // Save Talent Preset 0 = 6 slots + Health 1/2 ({7, 12, 13}) and Preset 1 = Reload 1/2 ({32, 33}).
-  require(guests.save_talent_preset(identity, 0, florr::core::TalentSet{7, 12, 13}, false) &&
-              guests.save_talent_preset(identity, 1, florr::core::TalentSet{32, 33}, false),
-          "Seed two talent presets");
-  const auto applied = sessions.mutate_talent_preset(identity, "load", 0);
-  require(applied.ok && applied.active_slot == 0 &&
-              guests.talents(identity) == florr::core::TalentSet{7, 12, 13},
-          "Loading talent preset 0 via session API must apply immediately");
-  advance(world, client);
-  require(guests.equipment_slots(identity) == 6, "Preset 0 must unlock 6 equipment slots");
-
-  // Enable auto_switch_talents and switch loadouts via native select_loadout.
-  require(sessions.set_ui_preferences(identity, true, std::nullopt),
-          "Enable auto_switch_talents");
-  auto selection = [](std::uint8_t index, const wire::Equipment& equipment) {
-    wire::Writer fields;
-    fields.u8(index);
-    for (const auto& item : equipment) {
-      fields.varuint(item.type);
-      if (item.type) fields.u8(item.rarity);
-    }
-    return fields.bytes;
-  };
-  wire::Equipment eq1{};
-  eq1[0] = {5, 0};
-  client.send(requests({{2, client_command::select_loadout, selection(1, eq1)}}));
-  advance(world, client);
-  require(guests.talents(identity) == florr::core::TalentSet{32, 33} &&
-              guests.ui_preferences(identity).active_talent_preset == 1 &&
-              guests.equipment_slots(identity) == 5,
-          "Switching to Loadout 1 must auto-switch to Talent Preset 1");
-
-  // Switching back to Loadout 0 with a 6th petal in slot 5 must unlock slot 5 via Preset 0 FIRST.
-  wire::Equipment eq0{};
-  for (std::size_t i = 0; i < 6; ++i) eq0[i] = {5, 0};
-  client.send(requests({{3, client_command::select_loadout, selection(0, eq0)}}));
-  advance(world, client);
-  require(guests.talents(identity) == florr::core::TalentSet{7, 12, 13} &&
-              guests.ui_preferences(identity).active_talent_preset == 0 &&
-              guests.equipment_slots(identity) == 6 &&
-              guests.equipment(identity).size() == 6,
-          "Switching to Loadout 0 must restore 6-slot Talent Preset 0 before equipping all 6 petals");
-}
-
-void soul_splitter_talent_preset(const std::filesystem::path& database) {
-  florr::store::Guests guests(database);
-  w::WorldInstance world(core::WorldInstanceId(702), garden(), 702, content_catalog());
-  world.enqueue_fixture("empty");
-  world.step(0.05);
-  app::Sessions sessions(guests, &world);
-  Client client(sessions);
-  client.identify();
-  const auto splitter_type = w::client_petal(w::Petal::splitter);
-  const auto rose_type = w::client_petal(w::Petal::rose);
-  guests.record_mob_defeat(client.identity, "splitter-preset-xp", 1, 0, 500000);
-  require(guests.pickup(client.identity, "splitter-preset", splitter_type, 7, 1).committed &&
-              guests.pickup(client.identity, "splitter-preset-rose", rose_type, 7, 1).committed &&
-              guests.save_talent_preset(client.identity, 0, core::TalentSet{7}, false),
-          "Prepare Soul Splitter and a six-slot talent preset");
-  sessions.refresh_admin_profile(client.identity);
-  std::uint32_t sequence = 1;
-  client.send(requests({
-      {sequence++, client_command::equip_from_inventory,
-       wire::Writer{}.u8(0).varuint(splitter_type).u8(7).bytes},
-      {sequence++, client_command::ready, {1}},
-  }));
-  advance(world, client);
-  advance(world, client);
-  const auto account = client.session.account();
-  const auto parts = world.split_parts(account);
-  require(parts.size() == 2 && world.talent_stats(parts[0]).slots == 5 &&
-              world.talent_stats(parts[1]).slots == 5,
-          "Soul Splitter preset test must begin with two five-slot flowers");
-  const auto cycle = [&] {
-    client.send(requests({{sequence++, client_command::assign_secondary,
-                           wire::Writer{}.u8(0).varuint(splitter_type).u8(7).bytes}}));
-    advance(world, client);
-  };
-  cycle();
-  client.send(requests({{sequence++, client_command::buy_talent,
-                         wire::Writer{}.varuint(12).bytes}}));
-  advance(world, client);
-  require(world.player_talents(parts[0]).empty() &&
-              world.player_talents(parts[1]) == core::TalentSet{12},
-          "Only the controlled sibling must gain Health 1");
-
-  const auto loaded = sessions.mutate_talent_preset(client.identity, "load", 0);
-  require(loaded.ok && loaded.active_slot == 0, "Load primary flower talent preset");
-  advance(world, client);
-  require(world.player_talents(parts[0]) == core::TalentSet{7} &&
-              world.talent_stats(parts[0]).slots == 6 &&
-              world.player_talents(parts[1]) == core::TalentSet{12} &&
-              world.talent_stats(parts[1]).slots == 5,
-          "Loading a preset while controlling a sibling must update only the primary flower");
-  cycle();
-  client.send(requests({{sequence++, client_command::equip_from_inventory,
-                         wire::Writer{}.u8(5).varuint(rose_type).u8(7).bytes}}));
-  advance(world, client);
-  const auto primary_handle = client.entities.at(32770).follow;
-  require(world.player_talents(parts[0]) == core::TalentSet{7} &&
-              world.talent_stats(parts[0]).slots == 6 &&
-              world.loadout(parts[0])->at(5).kind == w::Petal::rose &&
-              client.entities.at(primary_handle).equipment[5] == wire::EquippedPetal{rose_type, 7},
-          "Switching to the primary flower must retain the loaded preset and allow its sixth petal");
-  cycle();
-  require(world.player_talents(parts[0]) == core::TalentSet{7} &&
-              world.player_talents(parts[1]) == core::TalentSet{12} &&
-              world.talent_stats(parts[1]).slots == 5 &&
-              world.loadout(parts[0])->at(5).kind == w::Petal::rose &&
-              world.loadout(parts[1])->at(5).kind == w::Petal::none,
-          "Switching back must preserve the primary preset and the sibling's independent five-slot build");
-
-  require(guests.save_talent_preset(client.identity, 1, core::TalentSet{}, false) &&
-              sessions.set_ui_preferences(client.identity, true, std::nullopt),
-          "Prepare a five-slot preset and enable loadout talent auto-switching");
-  const auto select_loadout = [&](std::uint8_t index, bool six_slots) {
-    wire::Equipment equipment{};
-    equipment[0] = {splitter_type, 7};
-    if (six_slots) equipment[5] = {rose_type, 7};
-    wire::Writer selection;
-    selection.u8(index);
-    for (const auto& item : equipment) {
-      selection.varuint(item.type);
-      if (item.type) selection.u8(item.rarity);
-    }
-    client.send(requests({{sequence++, client_command::select_loadout, selection.bytes}}));
-    advance(world, client);
-  };
-  const auto primary_has_preset = [&](const core::TalentSet& talents, std::size_t slots,
-                                      int preset) {
-    return world.split_parts(account).size() == 2 &&
-           guests.ui_preferences(client.identity).active_talent_preset == preset &&
-           world.player_talents(parts[0]) == talents &&
-           world.talent_stats(parts[0]).slots == slots &&
-           world.player_talents(parts[1]) == core::TalentSet{12} &&
-           world.talent_stats(parts[1]).slots == 5 &&
-           world.loadout(parts[0])->at(0).kind == w::Petal::splitter;
-  };
-  cycle();
-  select_loadout(1, false);
-  require(primary_has_preset({}, 5, 1),
-          "The split primary must auto-switch to its five-slot loadout preset");
-  select_loadout(0, true);
-  require(primary_has_preset(core::TalentSet{7}, 6, 0) &&
-              world.loadout(parts[0])->at(5).kind == w::Petal::rose,
-          "The split primary must unlock its sixth slot before applying a six-slot loadout");
-  select_loadout(1, false);
-  require(primary_has_preset({}, 5, 1) &&
-              world.loadout(parts[0])->at(5).kind == w::Petal::none,
-          "Returning to a five-slot loadout must preserve the sibling's independent talents");
-
-  select_loadout(0, true);
-  client.send(requests({{sequence++, client_command::swap_equipment,
-                         wire::Writer{}.u8(0).varuint(splitter_type).u8(7)
-                             .u8(5).varuint(rose_type).u8(7).bytes}}));
-  advance(world, client);
-  require(world.split_parts(account).size() == 2 &&
-              world.loadout(parts[0])->at(5).kind == w::Petal::splitter,
-          "Moving Soul Splitter to the unlocked sixth primary slot must preserve the split");
-  const auto pickup_notices = client.pickup_notices.size();
-  require(guests.pickup(client.identity, "splitter-unacked-notice", 1, 0, 1).committed,
-          "Prepare an unacknowledged pickup notice before merging split flowers");
-  client.publish(false);
-  require(client.pickup_notices.size() == pickup_notices + 1 &&
-              !guests.pending_pickups(client.identity).empty(),
-          "The pickup notice must be sent without acknowledging its durable delivery");
-  require(sessions.mutate_talent_preset(client.identity, "load", 1).ok,
-          "Load a five-slot preset while Soul Splitter occupies the sixth slot");
-  world.step(0.05);
-  client.publish(false);
-  const auto profiles_after_unsplit = client.profiles;
-  world.step(0.05);
-  client.publish(false);
-  require(world.split_parts(account).empty() &&
-              client.entities.at(32770).split_entities.empty() &&
-              world.talent_stats(account).slots == 5 &&
-              std::ranges::none_of(*world.loadout(account), [](const auto& petal) {
-                return petal.kind == w::Petal::splitter;
-              }),
-          "Shrinking away the primary Soul Splitter slot must merge all sibling flowers");
-  require(client.profiles > profiles_after_unsplit &&
-              std::ranges::all_of(client.profile_talents, [](auto bits) { return bits == 0; }) &&
-              client.pickup_notices.size() == pickup_notices + 1,
-          "The post-merge primary profile must refresh without duplicating an unacknowledged pickup notice");
-  client.receipt(client.tick);
-  require(guests.pending_pickups(client.identity).empty(),
-          "The final receipt must acknowledge the retained pickup notice");
-}
 
 void soul_splitter_mechanics(const std::filesystem::path& database) {
   florr::store::Guests guests(database);
@@ -5942,7 +5560,6 @@ int main(int argc, char** argv) {
     coral_broccoli_projection(temporary.path / "coral-broccoli.sqlite");
     sewers_miss_and_evade_projection(temporary.path / "miss-evade.sqlite");
     restart_profile(database, identity);
-    high_level_progression(temporary.path / "high-level.sqlite");
     admin_profile_refresh(temporary.path / "admin-profile.sqlite");
     equipment_lifecycle(temporary.path / "equipment.sqlite");
     egg_summon_slot_projection(temporary.path / "beetle-egg.sqlite", w::Petal::beetle_egg);
@@ -5951,7 +5568,6 @@ int main(int argc, char** argv) {
     localized_mob_chat(temporary.path / "super-chat.sqlite", w::Rarity::super, {0x2b, 0xff, 0xa3});
     localized_mob_chat(temporary.path / "eternal-chat.sqlite", w::Rarity::eternal, {0xee, 0xee, 0xee});
     localized_corpse_chat(temporary.path / "localized-corpse-chat.sqlite");
-    super_craft_chat_toggle(temporary.path / "super-craft-chat-toggle.sqlite");
     squad_authoritative_status(temporary.path / "squad-status.sqlite");
     antennae_visibility(temporary.path / "antennae.sqlite");
     antennae_slow_consumer(temporary.path / "antennae-slow-consumer.sqlite");
@@ -5963,11 +5579,9 @@ int main(int argc, char** argv) {
     crown_virtual_petals(temporary.path / "crown-virtual-petals.sqlite");
     camera_axis_sparse_projection(temporary.path / "camera-axis-sparse.sqlite");
     ankh_teleport_camera_sync(temporary.path / "ankh-teleport-camera.sqlite");
-    soul_splitter_talent_preset(temporary.path / "soul-splitter-preset.sqlite");
     soul_splitter_mechanics(temporary.path / "soul-splitter.sqlite");
     mob_gallery_and_progression(temporary.path / "gallery.sqlite");
     pharaoh_gallery_and_progression(temporary.path / "pharaoh-gallery.sqlite");
-    auto_switch_talents_and_hide_low_rarity_drops(temporary.path / "talent-presets-and-drops.sqlite");
     std::cout
         << "Real Garden sessions: Ready, input, Continue, replacement, pickup ACK and restart passed\n";
   } catch (const std::exception& error) {

@@ -6,6 +6,7 @@
 #include "core/npc_rules.hpp"
 #include "wire/combat_projection.hpp"
 #include "wire/shop.hpp"
+#include "world/level_stats.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -65,7 +66,8 @@ void enqueue_progression(const LogicalSession& state, store::Guests& guests) {
     return;
   }
   state.world->enqueue_talents(state.account, guests.talents(state.identity));
-  state.world->enqueue_level(state.account, guests.level(state.identity));
+  state.world->enqueue_level(state.account,
+                             world::level_from_experience(guests.experience(state.identity)));
 }
 
 core::AccountId account_from_token(std::string_view token) {
@@ -319,12 +321,9 @@ void Sessions::bind_identity(LogicalSession& state, const std::string& identity)
   state.administrator = guests_.is_admin(identity);
   state.access = guests_.account_access(identity);
   state.public_id = store::public_account_id(identity);
-  guests_.claim_daily_stars(identity, unix_seconds());
-  state.login_stars_day = static_cast<std::int64_t>(std::floor((unix_seconds() + 8 * 3600) / 86400));
   state.ban_until = guests_.ban_until(identity, unix_seconds());
   state.ban_applied = false;
   state.social_settings = guests_.social_settings(identity);
-  state.ui_preferences = guests_.ui_preferences(identity);
   const auto settings = guests_.settings(identity);
   state.hide_other_petals = settings.hide_other_petals;
   state.selected_loadout = static_cast<std::uint8_t>(settings.selected_loadout.value_or(0));
@@ -381,7 +380,7 @@ void Sessions::refresh_shop_projection(const world::WorldCatalog& catalog) {
     return;
   }
   const auto now = unix_seconds();
-  if (shop_projection_ && now < shop_next_refresh_) {
+  if (shop_projection_ && shop_rotation_ >= static_cast<std::int64_t>(now) / store::ShopState::rotation_seconds) {
     return;
   }
   const auto shop = guests_.shop({}, catalog.shop_rules(), now);
@@ -390,9 +389,9 @@ void Sessions::refresh_shop_projection(const world::WorldCatalog& catalog) {
     const auto& offer = shop.offers[i];
     offers.at(i) = {offer.type, static_cast<std::uint8_t>(offer.rarity), offer.discount};
   }
-  shop_projection_ = std::make_shared<const Bytes>(
-      wire::world_shop_delta(region_handle, offers, shop.next_refresh_at));
-  shop_next_refresh_ = shop.next_refresh_at;
+  shop_projection_ = std::make_shared<const Bytes>(wire::world_shop_delta(
+      region_handle, offers, static_cast<double>((shop.rotation + 1) * store::ShopState::rotation_seconds)));
+  shop_rotation_ = shop.rotation;
 }
 
 void Session::refresh_equipment() {
@@ -422,103 +421,6 @@ void Sessions::refresh_admin_profile(const std::string& identity) {
   refresh_loadout(*state, guests_);
 }
 
-store::PlayerUiPreferences Sessions::ui_preferences(const std::string& identity) const {
-  return guests_.ui_preferences(identity);
-}
-
-bool Sessions::set_ui_preferences(const std::string& identity,
-                                  std::optional<bool> auto_switch_talents,
-                                  std::optional<bool> hide_low_rarity_drops) {
-  auto prefs = guests_.ui_preferences(identity);
-  if (auto_switch_talents) prefs.auto_switch_talents = *auto_switch_talents;
-  if (hide_low_rarity_drops) prefs.hide_low_rarity_drops = *hide_low_rarity_drops;
-  if (!guests_.save_ui_preferences(identity, prefs)) {
-    return false;
-  }
-  for (const auto& [token, state] : sessions_) {
-    if (state->identity == identity) {
-      state->ui_preferences = prefs;
-    }
-  }
-  return true;
-}
-
-Sessions::TalentPresetsState Sessions::talent_presets_state(const std::string& identity) const {
-  TalentPresetsState state;
-  const auto prefs = guests_.ui_preferences(identity);
-  state.active_slot = prefs.active_talent_preset;
-  state.presets = guests_.talent_presets(identity);
-  return state;
-}
-
-Sessions::TalentPresetsState Sessions::mutate_talent_preset(const std::string& identity,
-                                                            std::string_view action,
-                                                            std::uint32_t slot) {
-  TalentPresetsState response;
-  if (slot >= 5) {
-    response.ok = false;
-    response.error = "invalid-talent-preset";
-    return response;
-  }
-  const auto found = by_identity_.find(identity);
-  const auto live = found == by_identity_.end() ? nullptr : found->second.lock();
-  if (action == "save") {
-    if (!guests_.save_talent_preset(identity, slot, std::nullopt, true)) {
-      response.ok = false;
-      response.error = guests_.transient() ? "unavailable-in-rift" : "unknown-account";
-      return response;
-    }
-    if (live) live->ui_preferences.active_talent_preset = static_cast<int>(slot);
-  } else if (action == "delete") {
-    if (!guests_.delete_talent_preset(identity, slot)) {
-      response.ok = false;
-      response.error = guests_.transient() ? "unavailable-in-rift" : "unknown-account";
-      return response;
-    }
-    if (live && live->ui_preferences.active_talent_preset == static_cast<int>(slot)) {
-      live->ui_preferences.active_talent_preset = -1;
-    }
-  } else if (action == "load") {
-    const auto prefs = guests_.ui_preferences(identity);
-    const auto existing = guests_.talent_presets(identity);
-    if (guests_.settings(identity).auto_save && prefs.active_talent_preset >= 0 &&
-        prefs.active_talent_preset < 5 &&
-        static_cast<std::uint32_t>(prefs.active_talent_preset) != slot) {
-      const bool active_saved = std::any_of(existing.begin(), existing.end(), [&](const auto& p) {
-        return p.slot == static_cast<std::uint32_t>(prefs.active_talent_preset);
-      });
-      if (active_saved) {
-        guests_.save_talent_preset(identity, static_cast<std::uint32_t>(prefs.active_talent_preset),
-                                   std::nullopt, false);
-      }
-    }
-    const auto locked = live && live->playing && live->world
-                            ? live->world->locked_bandage_slot(live->account)
-                            : std::nullopt;
-    const auto outcome = guests_.apply_talent_preset(
-        identity, slot, locked ? static_cast<std::uint32_t>(*locked + 1) : 0);
-    if (!outcome.committed) {
-      response.ok = false;
-      response.error = outcome.error.empty() ? "talent-preset-failed" : outcome.error;
-      return response;
-    }
-    if (live) {
-      live->ui_preferences.active_talent_preset = static_cast<int>(slot);
-      live->profile_version = std::max(live->profile_version, outcome.version);
-      if (live->world) {
-        enqueue_progression(*live, guests_);
-      }
-      clear_petal_slots(*live, live->pending_deletions);
-      refresh_loadout(*live, guests_);
-    }
-  } else {
-    response.ok = false;
-    response.error = "invalid-request";
-    return response;
-  }
-  return talent_presets_state(identity);
-}
-
 void Sessions::refresh_admin_ban(const std::string& identity) {
   const auto until = guests_.ban_until(identity, unix_seconds());
   // Include replaced documents and every socket in a pooled logical session.
@@ -528,210 +430,6 @@ void Sessions::refresh_admin_ban(const std::string& identity) {
     state->ban_profile_pending = true;
     state->ban_applied = false;
   }
-}
-
-bool Sessions::release_admin_hel(const std::string& identity, bool move_to_garden) {
-  const auto account = account_from_token(identity);
-  const auto found = by_identity_.find(identity);
-  const auto state = found == by_identity_.end() ? nullptr : found->second.lock();
-  bool moved = false;
-  if (router_) {
-    if (state) {
-      const bool was_playing = state->playing;
-      moved = router_->release_from_hel(state->account, move_to_garden,
-                                        core::ConnectionId(state->control_connection), state->life,
-                                        was_playing);
-      auto* destination = router_->world_for(state->account);
-      if (moved && was_playing && destination && destination != state->world &&
-          !destination->players().find_account(state->account)) {
-        // A corpse in Hel returned via select_start_map resumes on the Garden home screen.
-        state->playing = false;
-        state->spawn_pending = false;
-      }
-    } else {
-      moved = router_->release_from_hel(account, move_to_garden);
-    }
-  }
-  if (state) {
-    state->cached_profile.reset();
-    refresh_admin_profile(identity);
-    social_notice(*state, moved ? "[ADMIN] 管理员已解除你的地狱禁足并将你送回花园。"
-                                : "[ADMIN] 管理员已解除你的地狱禁足。");
-  }
-  return moved;
-}
-
-void Sessions::refresh_admin_hel(const std::string& identity) {
-  const auto account = account_from_token(identity);
-  if (router_) {
-    router_->restore_hel_until(account, guests_.hel_until(identity));
-  }
-  if (const auto found = by_identity_.find(identity); found != by_identity_.end()) {
-    if (const auto state = found->second.lock()) {
-      state->cached_profile.reset();
-    }
-  }
-  refresh_admin_profile(identity);
-}
-
-void Sessions::notify_admin_message(const std::string& identity, std::string_view message) {
-  if (const auto found = by_identity_.find(identity); found != by_identity_.end()) {
-    if (const auto state = found->second.lock()) {
-      social_notice(*state, message);
-    }
-  }
-}
-
-ServerRuntimeStatus Sessions::server_runtime_status() const {
-  ServerRuntimeStatus status;
-  if (lifecycle_hooks_.uptime_seconds) {
-    status.uptime_seconds = lifecycle_hooks_.uptime_seconds();
-  }
-  if (lifecycle_hooks_.active_connections) {
-    status.active_connections = lifecycle_hooks_.active_connections();
-  }
-  if (lifecycle_hooks_.scheduled_lifecycle) {
-    status.scheduled = lifecycle_hooks_.scheduled_lifecycle();
-  }
-  status.online_players = online_identities().size();
-  std::map<std::string, const world::WorldInstance*> maps;
-  if (router_) {
-    for (const auto& [id, resource] : router_->maps()) {
-      (void)resource;
-      if (id == "crystal_room") continue;
-      maps.emplace(id, nullptr);
-    }
-    for (const auto& [id, instance] : router_->worlds()) {
-      if (id == "crystal_room" || id.starts_with("crystal_room:")) continue;
-      maps[id] = instance;
-    }
-  } else if (world_) {
-    maps.emplace(world_->map().map_id(), world_);
-  }
-  for (const auto& [id, instance] : maps) {
-    ServerRuntimeStatus::MapStats entry;
-    entry.id = id;
-    entry.loaded = instance != nullptr;
-    if (instance) {
-      ++status.active_worlds;
-      const auto counts = instance->admin_entity_counts();
-      entry.tick = instance->tick();
-      entry.players = counts.players;
-      entry.mobs = counts.mobs;
-      entry.rare_mobs = counts.rare_mobs;
-      entry.drops = counts.drops;
-      entry.entities = counts.entities;
-      entry.pyramid_changing = instance->pyramid_changing();
-      status.total_mobs += counts.mobs;
-      status.total_drops += counts.drops;
-    }
-    status.maps.push_back(std::move(entry));
-  }
-  return status;
-}
-
-bool Sessions::schedule_server_lifecycle(ScheduledLifecycle::Mode mode, std::uint32_t delay_seconds,
-                                         std::string reason, std::string requested_by) {
-  if (!lifecycle_hooks_.schedule_lifecycle) return false;
-  return lifecycle_hooks_.schedule_lifecycle(mode, delay_seconds, std::move(reason),
-                                             std::move(requested_by));
-}
-
-bool Sessions::cancel_server_lifecycle(std::string cancelled_by) {
-  if (!lifecycle_hooks_.cancel_lifecycle) return false;
-  return lifecycle_hooks_.cancel_lifecycle(std::move(cancelled_by));
-}
-
-Sessions::AdminActionOutcome Sessions::kick_admin_player(const std::string& identity,
-                                                         std::string_view reason) {
-  const auto account = account_from_token(identity);
-  const auto found = by_identity_.find(identity);
-  const auto state = found == by_identity_.end() ? nullptr : found->second.lock();
-  std::size_t closed = 0;
-  if (lifecycle_hooks_.kick_account) {
-    closed = lifecycle_hooks_.kick_account(account, reason.empty() ? "Kicked by administrator" : reason);
-  }
-  bool was_online = closed > 0;
-  if (state) {
-    was_online = was_online || !state->connections.empty() || state->playing;
-    leave_squad(identity);
-    if (state->world) {
-      state->world->expire_account(state->account);
-    }
-    state->playing = false;
-    state->spawn_pending = false;
-    state->transfer_pending = false;
-  }
-  if (!was_online) return {false, "player-offline", 0, {}};
-  return {true, {}, closed, state && state->world ? state->world->map().map_id() : std::string{}};
-}
-
-Sessions::AdminActionOutcome Sessions::kill_admin_player(const std::string& identity) {
-  const auto state = online(identity);
-  if (!state || !state->world || !state->playing) {
-    return {false, "player-not-playing", 0, {}};
-  }
-  if (!state->world->kill_player(state->account)) {
-    return {false, "player-not-alive", 0, state->world->map().map_id()};
-  }
-  return {true, {}, 1, state->world->map().map_id()};
-}
-
-Sessions::AdminActionOutcome Sessions::heal_admin_player(const std::string& identity) {
-  const auto state = online(identity);
-  if (!state || !state->world || !state->playing) {
-    return {false, "player-not-playing", 0, {}};
-  }
-  if (!state->world->heal_or_revive_player(state->account)) {
-    return {false, "player-not-playing", 0, state->world->map().map_id()};
-  }
-  social_notice(*state, "[ADMIN] 管理员为你恢复了满血 / 复活。");
-  return {true, {}, 1, state->world->map().map_id()};
-}
-
-Sessions::AdminActionOutcome Sessions::teleport_admin_player(const std::string& identity,
-                                                             const std::string& map_id,
-                                                             std::optional<core::Vec2> position) {
-  if (map_id.empty() || map_id == "crystal_room" || map_id.starts_with("crystal_room:") ||
-      map_id.starts_with("mound-")) {
-    return {false, "unknown-map", 0, {}};
-  }
-  const auto state = online(identity);
-  if (!state || !state->world) {
-    return {false, "player-offline", 0, {}};
-  }
-  if (!selectable_main_map(router_, world_, map_id)) {
-    return {false, "unknown-map", 0, {}};
-  }
-  if (state->world->map().map_id() == map_id) {
-    if (!state->playing) {
-      return {true, {}, 1, map_id};
-    }
-    const core::Vec2 dest = position ? *position : state->world->spawn_point();
-    const auto landed = state->world->teleport_player(state->account, dest);
-    if (!landed) {
-      return {false, "invalid-destination", 0, map_id};
-    }
-    state->entity_x = static_cast<float>(landed->x);
-    state->entity_y = static_cast<float>(landed->y);
-    social_notice(*state, "[ADMIN] 管理员已将你传送至 " + map_id + "。");
-    return {true, {}, 1, map_id};
-  }
-  if (!router_) {
-    return {false, "unknown-map", 0, {}};
-  }
-  if (state->playing) {
-    const auto op = router_->admin_teleport(
-        state->account, core::ConnectionId(state->control_connection), state->life, map_id,
-        position);
-    if (!op.committed()) {
-      return {false, std::string(transfer_reason_name(op.reason)), 0, map_id};
-    }
-  } else if (!router_->restore_map(state->account, map_id)) {
-    return {false, "unknown-map", 0, map_id};
-  }
-  social_notice(*state, "[ADMIN] 管理员已将你传送至地图 " + map_id + "。");
-  return {true, {}, 1, map_id};
 }
 
 bool Session::update_ban() {

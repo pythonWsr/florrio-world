@@ -1,6 +1,7 @@
 #include "app/session.hpp"
 #include "app/session_profile.hpp"
 #include "app/world_router.hpp"
+#include "world/level_stats.hpp"
 
 #include <algorithm>
 #include <cstdio>
@@ -62,7 +63,6 @@ Sessions::~Sessions() {
 
 void Sessions::configure_marks() {
   if (!router_) return;
-  router_->set_cancel_mark_confinement(guests_.world_settings().cancel_mark_confinement);
   router_->set_mark_handler([this](core::AccountId account, double until) {
     const auto identity = known_accounts_.find(account);
     if (identity == known_accounts_.end()) return false;
@@ -179,13 +179,13 @@ void Sessions::configure_rewards(world::WorldInstance& instance) {
     }
     return found->second.second;
   });
+  instance.set_base_drop_multiplier_handler([this] {
+    CallbackTimer timer{phases.database, "drop-settings"};
+    return rewards_.world_settings().base_drop_multiplier;
+  });
   instance.set_drop_multiplier_handler([this](auto account) {
     CallbackTimer timer{phases.database, "bonus"};
     return drop_multiplier(account);
-  });
-  instance.set_base_drop_multiplier_handler([this] {
-    CallbackTimer timer{phases.database, "world-settings"};
-    return rewards_.world_settings().base_drop_multiplier;
   });
   instance.enable_drop_snapshot();
   instance.set_checkpoint_handler([this](auto account, const auto& progress) {
@@ -330,7 +330,7 @@ void Sessions::refresh_levels(std::span<const world::MobDefeat> defeats) {
     if (!state || !state->world || state->account != account) {
       continue;
     }
-    const auto level = rewards_.level(identity);
+    const auto level = world::level_from_experience(rewards_.experience(identity));
     if (router_) {
       router_->enqueue_level(account, level);
     } else {

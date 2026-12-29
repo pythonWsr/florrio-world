@@ -257,9 +257,6 @@ class WorldInstance {
   [[nodiscard]] std::uint64_t event_cursor() const { return event_sequence_; }
   [[nodiscard]] double elapsed() const { return elapsed_; }
   void set_wall_clock(const core::WallClock* clock) { wall_clock_ = clock; }
-  [[nodiscard]] std::optional<std::int64_t> hel_daily_sacrifice_spawn_at() const {
-    return hel_sacrifice_day_ ? std::optional(hel_sacrifice_spawn_at_) : std::nullopt;
-  }
   void set_rift_elapsed(double elapsed);
   // A dispatcher must complete the call (or rethrow its exception) before
   // returning. The router uses it to keep external handlers on its own thread.
@@ -342,14 +339,14 @@ class WorldInstance {
     squad_snapshot_ = true;
   }
   void set_loot_squad_reader(SquadHandler reader) { loot_squad_reader_ = std::move(reader); }
-  using DropMultiplierHandler = std::function<std::uint32_t(core::AccountId)>;
-  void set_drop_multiplier_handler(DropMultiplierHandler handler) {
-    drop_multiplier_handler_ = std::move(handler);
-    use_drop_snapshot_ = false;
-  }
   using BaseDropMultiplierHandler = std::function<std::uint32_t()>;
   void set_base_drop_multiplier_handler(BaseDropMultiplierHandler handler) {
     base_drop_multiplier_handler_ = std::move(handler);
+    use_drop_snapshot_ = false;
+  }
+  using DropMultiplierHandler = std::function<std::uint32_t(core::AccountId)>;
+  void set_drop_multiplier_handler(DropMultiplierHandler handler) {
+    drop_multiplier_handler_ = std::move(handler);
     use_drop_snapshot_ = false;
   }
   struct DropRates {
@@ -364,15 +361,9 @@ class WorldInstance {
     drop_rates_ = std::move(rates);
     drop_rates_tick_ = tick_ + 1;
   }
-  void set_super_spawn_cooldowns(std::uint32_t seconds,
-                                 std::map<std::uint32_t, std::uint32_t> overrides) {
-    super_spawn_settings_->seconds = seconds;
-    super_spawn_settings_->overrides = std::move(overrides);
-  }
   void set_spawn_area_settings(std::uint32_t area_per_mob,
                                std::map<std::string, std::uint32_t> overrides);
   void share_spawn_settings(const WorldInstance& primary) {
-    super_spawn_settings_ = primary.super_spawn_settings_;
     spawn_area_settings_ = primary.spawn_area_settings_;
     refresh_spawn_capacities();
   }
@@ -459,29 +450,8 @@ class WorldInstance {
                                                                   double radius) const;
   [[nodiscard]] const EntityProfile* profile(core::EntityId id) const;
   [[nodiscard]] EntityProfile* profile(core::EntityId id);
-  struct AdminSpawnBatch {
-    std::vector<core::Vec2> positions;
-    std::vector<core::EntityId> entities;
-  };
-  struct AdminEntityCounts {
-    std::size_t players{};
-    std::size_t mobs{};
-    std::size_t rare_mobs{};
-    std::size_t drops{};
-    std::size_t entities{};
-  };
-  [[nodiscard]] AdminEntityCounts admin_entity_counts() const;
   [[nodiscard]] std::vector<core::Vec2> spawn_mobs_at(Mob kind, Rarity rarity,
                                                     core::Vec2 position, std::size_t count);
-  [[nodiscard]] AdminSpawnBatch spawn_mobs_at_tracked(Mob kind, Rarity rarity,
-                                                      core::Vec2 position, std::size_t count);
-  std::size_t despawn_mobs(std::span<const core::EntityId> heads);
-  std::size_t clear_wild_mobs(bool include_rare = false);
-  std::size_t clear_drops(bool include_map_pickups = false);
-  bool kill_player(core::AccountId account);
-  bool heal_or_revive_player(core::AccountId account);
-  std::size_t heal_all_players();
-  std::optional<core::Vec2> teleport_player(core::AccountId account, core::Vec2 destination);
   [[nodiscard]] std::optional<WorldEntityView> nearby_npc(
       core::AccountId account, std::optional<MapObjectKind> kind = std::nullopt) const;
   core::EntityId spawn_npc(MapObjectKind kind, Rarity rarity, core::Vec2 position,
@@ -511,7 +481,6 @@ class WorldInstance {
   [[nodiscard]] std::size_t spawn_area_count() const { return spawn_slots_.size(); }
   [[nodiscard]] std::vector<SpawnAreaStatus> spawn_area_status() const;
   [[nodiscard]] std::vector<RareMobPosition> rare_mobs() const;
-  [[nodiscard]] std::map<Mob, double> super_cooldowns() const;
 
  private:
   friend class WorldSnapshot;
@@ -758,15 +727,11 @@ class WorldInstance {
   void collect_drops(const TickTasks& tasks);
   void commit_pickups();
   void update_spawn_areas();
-  void update_hel_daily_sacrifice();
   void update_checkpoints();
   void update_pyramid();
   void reset_pyramid();
   void rebuild_spawn_slots();
   void refresh_spawn_capacities();
-  void balance_super_spawns();
-  [[nodiscard]] std::uint32_t super_cooldown_seconds(Mob kind) const;
-  [[nodiscard]] bool super_spawn_blocked(Mob kind) const;
   void remove_rare_mob(core::EntityId id, const EntityProfile& value);
   void rebuild_pyramid_lights() const;
   bool rescue_player(core::LifeId rescuer, core::LifeId target, double protection = 5,
@@ -795,9 +760,7 @@ class WorldInstance {
   core::EntityId spawn_mob_near(Mob kind, Rarity rarity, core::Vec2 position,
                                 double radius_scale = 1.0);
   [[nodiscard]] std::uint32_t flower_appearance(core::LifeId life) const;
-  [[nodiscard]] bool has_unique_corruption(core::LifeId life) const;
   void refresh_relic_auras();
-  void apply_unique_corruption_aura();
   void apply_fixture(fixtures::Kind kind);
   void rebuild_snapshot();
   std::optional<core::Vec2> available_spawn(core::AccountId account = {});
@@ -950,8 +913,8 @@ class WorldInstance {
     }
     return external_call([&] { return squad_handler_(account); });
   }
-  DropMultiplierHandler drop_multiplier_handler_;
   BaseDropMultiplierHandler base_drop_multiplier_handler_;
+  DropMultiplierHandler drop_multiplier_handler_;
   bool use_drop_snapshot_{};
   std::shared_ptr<const DropRates> drop_rates_;
   std::uint64_t drop_rates_tick_{};
@@ -1007,15 +970,9 @@ class WorldInstance {
     std::uint64_t attempted_positions{};
     std::uint64_t successful_spawns{};
     std::uint64_t blocked_attempts{}, unsupported_spawns{}, rare_spawns{};
-    std::array<double, client_rarity(Rarity::super) + 1> rarity_weights{};
   };
-  std::vector<MapSpawnArea> extra_spawn_areas_;
   std::vector<SpawnSlot> spawn_slots_;
   const core::WallClock* wall_clock_{};
-  std::optional<std::int64_t> hel_sacrifice_day_;
-  std::int64_t hel_sacrifice_spawn_at_{};
-  bool hel_sacrifice_spawned_{};
-  double super_scale_{};
   struct SpawnAreaSettings {
     std::uint32_t area_per_mob{limits::default_area_per_mob};
     std::map<std::string, std::uint32_t> overrides{
@@ -1024,22 +981,7 @@ class WorldInstance {
         {"pyramid", limits::pyramid_area_per_mob}};
   };
   std::shared_ptr<SpawnAreaSettings> spawn_area_settings_ = std::make_shared<SpawnAreaSettings>();
-  struct SuperSpawnSettings {
-    std::uint32_t seconds{900};
-    std::map<std::uint32_t, std::uint32_t> overrides;
-  };
-  std::shared_ptr<SuperSpawnSettings> super_spawn_settings_ = std::make_shared<SuperSpawnSettings>();
-  // A Pyramid shift can reassign spawn areas even to manually placed mobs.
-  // Track natural origin by entity identity across those changes.
   std::set<core::EntityId> rare_mob_ids_;
-  struct NaturalSuperState {
-    std::set<core::EntityId> living;
-    std::optional<double> last_death;
-    [[nodiscard]] double remaining(double now, std::uint32_t duration) const {
-      return last_death ? std::max(0.0, *last_death + duration - now) : 0;
-    }
-  };
-  std::map<Mob, NaturalSuperState> natural_supers_;
   std::vector<core::EntityId> npc_ids_;
   struct DummyChat {
     double damage{};

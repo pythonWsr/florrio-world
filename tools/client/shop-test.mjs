@@ -28,9 +28,9 @@ try {
   const offers = [[2, 4, 0], [5, 4, 1], [3, 5, 2], [6, 5, 3], [7, 5, 0],
     [8, 6, 0], [9, 6, 0], [10, 6, 0], [11, 7, 0], [12, 7, 0]];
   db(connection => {
-    connection.exec('UPDATE world_settings SET daily_login_stars=5000');
-    connection.prepare('INSERT INTO shop_rotation(id,rotation,refreshed_at) VALUES(1,?,?)')
-      .run(rotation, rotation * 72000);
+    connection.exec('UPDATE profiles SET stars=5000');
+    connection.prepare('INSERT INTO shop_rotation(id,rotation) VALUES(1,?)')
+      .run(rotation);
     const insert = connection.prepare('INSERT INTO shop_offers VALUES(?,?,?,?)');
     offers.forEach((offer, slot) => insert.run(slot, ...offer));
     connection.prepare('INSERT INTO inventory(account,type,rarity,count) VALUES(?,1,7,1)').run(token);
@@ -66,7 +66,7 @@ try {
   };
   const click = async text => { const row = await label(text); await clickAt(row.x, row.y); };
   const profile = () => db(connection => connection.prepare(
-    'SELECT stars,last_stars_day FROM profiles WHERE account=?').get(token));
+    'SELECT stars FROM profiles WHERE account=?').get(token));
   const native = () => page.evaluate(() => ({
     stars: Number(new DataView(Module.HEAPU8.buffer).getBigInt64(5650800, true)),
     locked: Module.HEAPU8[5661254],
@@ -90,7 +90,7 @@ try {
     await label("Today's offers:");
   };
   await enter();
-  await until(native, row => row.stars === 5000, 'login Stars in native profile');
+  await until(native, row => row.stars === 5000, 'saved Stars in native profile');
   assert.equal(profile().stars, 5000);
   await openShop();
   await label('Lock');
@@ -115,7 +115,7 @@ try {
   await page.reload();
   await enter();
   await openShop();
-  assert.equal(profile().stars, 4920, 'same-day reload cannot repeat gift');
+  assert.equal(profile().stars, 4920, 'reload preserves the saved Stars balance');
   await until(native, row => row.stars === 4920 && row.locked === 1, 'restored locked shop and Stars');
   await click('Lock');
   await until(native, row => row.locked === 0, 'native unlock');

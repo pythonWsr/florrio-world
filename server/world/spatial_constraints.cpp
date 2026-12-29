@@ -488,17 +488,6 @@ void WorldInstance::resolve_body_collisions(double dt, const TickTasks& tasks) {
   }
 }
 
-bool WorldInstance::has_unique_corruption(core::LifeId life) const {
-  if (!life.valid()) return false;
-  for (const auto index : petal_indices(life)) {
-    const auto& slot = petal_slots_[index];
-    if (slot.owner_life == life && slot.kind == Petal::corruption &&
-        slot.rarity == Rarity::unique) {
-      return !petals_disabled(life, Petal::corruption);
-    }
-  }
-  return false;
-}
 
 void WorldInstance::refresh_relic_auras() {
   relic_aura_lives_.clear();
@@ -540,71 +529,6 @@ void WorldInstance::refresh_relic_auras() {
   }
 }
 
-void WorldInstance::apply_unique_corruption_aura() {
-  std::vector<core::LifeId> sources;
-  for (const auto& slot : petal_slots_) {
-    if (slot.kind == Petal::corruption && slot.rarity == Rarity::unique &&
-        !petals_disabled(slot.owner_life, Petal::corruption)) {
-      sources.push_back(slot.owner_life);
-    }
-  }
-  if (sources.empty()) {
-    return;
-  }
-  constexpr double aura_radius = 1200.0;
-  constexpr double duration = 1.0;
-  for (const auto source_life : sources) {
-    const auto* source = players_.find_life(source_life);
-    const auto* source_body = source ? store_.find(source->body) : nullptr;
-    const auto* source_profile = source ? profile(source->body) : nullptr;
-    if (!source || source->phase != sim::PlayerPhase::alive || !source_body || !source_profile ||
-        source_profile->health <= 0) {
-      continue;
-    }
-    for (const auto& [account, other] : players_.present()) {
-      (void)account;
-      if (other.phase != sim::PlayerPhase::alive || other.life == source_life) {
-        continue;
-      }
-      const auto* other_body = store_.find(other.body);
-      auto* other_flower = profile(other.body);
-      if (!other_body || !other_body->alive || !other_flower || other_flower->health <= 0 ||
-          map_->petals_disabled(other_body->position)) {
-        continue;
-      }
-      const double reach = aura_radius + source_profile->radius + other_flower->radius;
-      bool in_aura = (other_body->position - source_body->position).squared_length() <= reach * reach;
-      if (!in_aura) {
-        for (const auto i : petal_indices(other.life)) {
-          const auto& slot = petal_slots_[i];
-          if (slot.kind != Petal::moon && slot.kind != Petal::wax) continue;
-          const auto* petal_body = store_.find(slot.entity);
-          const auto* petal_profile = profile(slot.entity);
-          if (!petal_body || !petal_body->alive || !petal_profile || petal_profile->health <= 0) {
-            continue;
-          }
-          const double petal_reach = aura_radius + source_profile->radius + petal_profile->radius;
-          if ((petal_body->position - source_body->position).squared_length() <=
-              petal_reach * petal_reach) {
-            in_aura = true;
-            break;
-          }
-        }
-      }
-      if (!in_aura) {
-        continue;
-      }
-      other_flower->status.corrupted_until =
-          std::max(other_flower->status.corrupted_until, elapsed_ + duration);
-      other_flower->status.corrupted_duration =
-          std::max(other_flower->status.corrupted_duration, duration);
-      corrupt_summoned_beetles(other.life);
-      if (other_flower->status.undead(elapsed_)) {
-        other_flower->status.undead_until = elapsed_;
-      }
-    }
-  }
-}
 
 std::uint32_t WorldInstance::flower_appearance(core::LifeId life) const {
   const auto* player = players_.find_life(life);

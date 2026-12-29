@@ -153,50 +153,24 @@ std::string equipment_fingerprint(const EquipmentEntry& item) {
   return ":" + std::to_string(item.slot) + "," + std::to_string(item.type) + "," +
          std::to_string(item.rarity);
 }
-struct ShopRotation {
-  std::int64_t rotation{};
-  double refreshed_at{}, next_refresh_at{};
-};
-
-std::optional<ShopRotation> current_shop_rotation(sqlite3* db) {
-  Statement query(db, "SELECT rotation,refreshed_at,refreshed_at+shop_refresh_seconds "
-                      "FROM shop_rotation JOIN world_settings USING(id) WHERE id=1");
+std::optional<std::int64_t> current_shop_rotation(sqlite3* db) {
+  Statement query(db, "SELECT rotation FROM shop_rotation WHERE id=1");
   if (query.step() != SQLITE_ROW) return std::nullopt;
-  return ShopRotation{sqlite3_column_int64(query.value, 0), sqlite3_column_double(query.value, 1),
-                      sqlite3_column_double(query.value, 2)};
+  return sqlite3_column_int64(query.value, 0);
 }
 
 // Caller holds a write transaction. Recheck after acquiring SQLite's writer
 // lock so simultaneous logins cannot generate different shops for one period.
-void ensure_shop(sqlite3* db, const core::ShopRules& rules, double now, bool force = false) {
+void ensure_shop(sqlite3* db, const core::ShopRules& rules, double now) {
+  const auto rotation = static_cast<std::int64_t>(now) / ShopState::rotation_seconds;
   const auto previous = current_shop_rotation(db);
-  if (!force && previous && now < previous->next_refresh_at) {
-    return;
-  }
-  Statement settings(db, "SELECT shop_legendary_count,shop_mythic_count,shop_ultra_count,"
-                         "shop_super_count,shop_refresh_seconds FROM world_settings WHERE id=1");
-  if (settings.step() != SQLITE_ROW) {
-    throw std::runtime_error("Missing shop settings");
-  }
-  const auto seconds = sqlite3_column_int64(settings.value, 4);
-  std::int64_t rotation = static_cast<std::int64_t>(now) / seconds;
-  double refreshed_at = static_cast<double>(rotation * seconds);
-  if (previous) {
-    const auto periods =
-        force ? std::int64_t{1}
-              : std::max<std::int64_t>(
-                    1, static_cast<std::int64_t>((now - previous->refreshed_at) / seconds));
-    rotation = previous->rotation + periods;
-    refreshed_at = force ? now : previous->refreshed_at + static_cast<double>(periods * seconds);
-  } else if (force) {
-    refreshed_at = now;
-  }
+  if (previous && *previous >= rotation) return;
   std::mt19937_64 random(core::random_seed());
   std::vector<ShopOffer> offers;
-  offers.reserve(10);
+  constexpr std::array<int, 4> counts{2, 3, 3, 2};
   for (int rarity = 4; rarity <= 7; ++rarity) {
     const auto tier = static_cast<std::size_t>(rarity - 4);
-    const auto count = sqlite3_column_int(settings.value, static_cast<int>(tier));
+    const auto count = counts[tier];
     if (count <= 0) continue;
     std::vector<std::uint32_t> candidates;
     for (const auto& [type, petal] : rules) {
@@ -220,18 +194,13 @@ void ensure_shop(sqlite3* db, const core::ShopRules& rules, double now, bool for
     run(db, "INSERT INTO shop_offers(slot,type,rarity,discount) VALUES(?1,?2,?3,?4)",
         slot, offer.type, offer.rarity, offer.discount);
   }
-  run(db,
-      "INSERT INTO shop_rotation(id,rotation,refreshed_at) VALUES(1,?1,?2) "
-      "ON CONFLICT(id) DO UPDATE SET rotation=excluded.rotation,refreshed_at=excluded.refreshed_at",
-      rotation, refreshed_at);
+  run(db, "INSERT INTO shop_rotation(id,rotation) VALUES(1,?1) "
+          "ON CONFLICT(id) DO UPDATE SET rotation=excluded.rotation", rotation);
 }
 
 ShopState read_shop(sqlite3* db, const std::string& token) {
   ShopState result;
-  if (const auto rotation = current_shop_rotation(db)) {
-    result.rotation = rotation->rotation;
-    result.next_refresh_at = rotation->next_refresh_at;
-  }
+  result.rotation = current_shop_rotation(db).value_or(0);
   Statement locked(db, "SELECT rotation FROM locked_shops WHERE account=?1", token);
   result.locked = locked.step() == SQLITE_ROW;
   if (result.locked) result.rotation = sqlite3_column_int64(locked.value, 0);
@@ -354,7 +323,7 @@ EconomyResult Guests::change_talents(const std::string& token, const std::string
       }
     }
     after.insert(*talent);
-    const auto level = progression_.level(sqlite3_column_int64(profile.value, 0));
+    const auto level = core::level_from_experience(sqlite3_column_int64(profile.value, 0));
     if (!within_talent_budget(after, level)) {
       return rejected("insufficient-talent-points");
     }
@@ -382,206 +351,6 @@ EconomyResult Guests::change_talents(const std::string& token, const std::string
     remap_equipment(db_, token, old_slots, new_slots, InventoryCheck::already_owned);
   }
   return write.commit_success();
-}
-
-namespace {
-std::string encode_talent_set(const core::TalentSet& talents) {
-  std::string out;
-  bool first = true;
-  for (const auto id : talents) {
-    if (!first) out += ',';
-    first = false;
-    out += std::to_string(id);
-  }
-  return out;
-}
-
-std::optional<core::TalentSet> decode_talent_set(std::string_view text) {
-  core::TalentSet result;
-  if (text.empty()) return result;
-  std::size_t pos = 0;
-  while (pos < text.size()) {
-    const auto comma = text.find(',', pos);
-    const auto part =
-        comma == std::string_view::npos ? text.substr(pos) : text.substr(pos, comma - pos);
-    if (part.empty()) return std::nullopt;
-    std::uint64_t value{};
-    for (const char ch : part) {
-      if (ch < '0' || ch > '9') return std::nullopt;
-      value = value * 10 + static_cast<std::uint64_t>(ch - '0');
-      if (value > std::numeric_limits<std::uint32_t>::max()) return std::nullopt;
-    }
-    const auto id = static_cast<std::uint32_t>(value);
-    if (!core::talent_definition(id)) return std::nullopt;
-    result.insert(id);
-    if (comma == std::string_view::npos) break;
-    pos = comma + 1;
-  }
-  return result;
-}
-
-bool valid_talent_dependencies(const core::TalentSet& talents) {
-  for (const auto id : talents) {
-    const auto* def = core::talent_definition(id);
-    if (!def) return false;
-    for (const auto dep : def->deps) {
-      if (!talents.contains(dep)) return false;
-    }
-  }
-  return true;
-}
-
-PlayerUiPreferences read_ui_preferences(sqlite3* db, const std::string& token) {
-  PlayerUiPreferences result;
-  Statement query(
-      db,
-      "SELECT auto_switch_talents,hide_low_rarity_drops,active_talent_preset "
-      "FROM player_ui_preferences WHERE account=?1",
-      token);
-  if (query.step() == SQLITE_ROW) {
-    result.auto_switch_talents = sqlite3_column_int(query.value, 0) != 0;
-    result.hide_low_rarity_drops = sqlite3_column_int(query.value, 1) != 0;
-    result.active_talent_preset = sqlite3_column_int(query.value, 2);
-  }
-  return result;
-}
-
-void write_active_talent_preset(sqlite3* db, const std::string& token, int slot) {
-  run(db,
-      "INSERT INTO player_ui_preferences(account,active_talent_preset) VALUES(?1,?2) "
-      "ON CONFLICT(account) DO UPDATE SET active_talent_preset=excluded.active_talent_preset",
-      token, slot);
-}
-}  // namespace
-
-PlayerUiPreferences Guests::ui_preferences(const std::string& token) const {
-  if (memory_) return {};
-  std::lock_guard lock(mutex_);
-  return read_ui_preferences(db_, token);
-}
-
-bool Guests::save_ui_preferences(const std::string& token,
-                                 const PlayerUiPreferences& preferences) {
-  if (memory_) return false;
-  if (preferences.active_talent_preset < -1 || preferences.active_talent_preset > 4) {
-    return false;
-  }
-  std::lock_guard lock(mutex_);
-  Transaction transaction(db_);
-  if (!has_profile(db_, token)) return false;
-  run(db_,
-      "INSERT INTO player_ui_preferences(account,auto_switch_talents,hide_low_rarity_drops,"
-      "active_talent_preset) VALUES(?1,?2,?3,?4) "
-      "ON CONFLICT(account) DO UPDATE SET "
-      "auto_switch_talents=excluded.auto_switch_talents,"
-      "hide_low_rarity_drops=excluded.hide_low_rarity_drops,"
-      "active_talent_preset=excluded.active_talent_preset",
-      token, preferences.auto_switch_talents ? 1 : 0, preferences.hide_low_rarity_drops ? 1 : 0,
-      preferences.active_talent_preset);
-  transaction.commit();
-  return true;
-}
-
-std::vector<TalentPreset> Guests::talent_presets(const std::string& token) const {
-  std::vector<TalentPreset> result;
-  if (memory_) return result;
-  std::lock_guard lock(mutex_);
-  Statement query(db_, "SELECT slot,talents FROM talent_presets WHERE account=?1 ORDER BY slot",
-                  token);
-  while (query.step() == SQLITE_ROW) {
-    const auto slot = static_cast<std::uint32_t>(sqlite3_column_int(query.value, 0));
-    const auto parsed = decode_talent_set(column_text(query.value, 1));
-    if (slot < 5 && parsed) {
-      result.push_back({slot, *parsed});
-    }
-  }
-  return result;
-}
-
-bool Guests::save_talent_preset(const std::string& token, std::uint32_t slot,
-                                std::optional<core::TalentSet> explicit_talents, bool set_active) {
-  if (memory_ || slot >= 5) return false;
-  if (explicit_talents && !valid_talent_dependencies(*explicit_talents)) return false;
-  std::lock_guard lock(mutex_);
-  Transaction transaction(db_);
-  if (!has_profile(db_, token)) return false;
-  const auto snapshot = explicit_talents ? *explicit_talents : read_talents(db_, token);
-  if (!valid_talent_dependencies(snapshot)) return false;
-  run(db_,
-      "INSERT INTO talent_presets(account,slot,talents) VALUES(?1,?2,?3) "
-      "ON CONFLICT(account,slot) DO UPDATE SET talents=excluded.talents",
-      token, slot, encode_talent_set(snapshot));
-  if (set_active) {
-    write_active_talent_preset(db_, token, static_cast<int>(slot));
-  }
-  transaction.commit();
-  return true;
-}
-
-bool Guests::delete_talent_preset(const std::string& token, std::uint32_t slot) {
-  if (memory_ || slot >= 5) return false;
-  std::lock_guard lock(mutex_);
-  Transaction transaction(db_);
-  if (!has_profile(db_, token)) return false;
-  run(db_, "DELETE FROM talent_presets WHERE account=?1 AND slot=?2", token, slot);
-  const auto prefs = read_ui_preferences(db_, token);
-  if (prefs.active_talent_preset == static_cast<int>(slot)) {
-    write_active_talent_preset(db_, token, -1);
-  }
-  transaction.commit();
-  return true;
-}
-
-EconomyResult Guests::apply_talent_preset(const std::string& token, std::uint32_t slot,
-                                          std::uint32_t minimum_slots) {
-  if (memory_) return TransientStore::rejected("unavailable-in-rift");
-  if (slot >= 5 || minimum_slots > limits::maximum_active_loadout_slots) {
-    return rejected("invalid-talent-preset");
-  }
-  std::lock_guard lock(mutex_);
-  Transaction transaction(db_);
-  Statement profile(db_, "SELECT experience FROM profiles WHERE account=?1", token);
-  if (profile.step() != SQLITE_ROW) {
-    return rejected("unknown-account");
-  }
-  const auto level = core::level_from_experience(sqlite3_column_int64(profile.value, 0));
-  Statement query(db_, "SELECT talents FROM talent_presets WHERE account=?1 AND slot=?2", token,
-                  slot);
-  if (query.step() != SQLITE_ROW) {
-    return rejected("preset-not-found");
-  }
-  const auto parsed = decode_talent_set(column_text(query.value, 0));
-  if (!parsed || !valid_talent_dependencies(*parsed)) {
-    return rejected("invalid-talent-preset");
-  }
-  if (!within_talent_budget(*parsed, level)) {
-    return rejected("insufficient-talent-points");
-  }
-  const auto old_slots = read_equipment_slots(db_, token);
-  run(db_, "DELETE FROM talents WHERE account=?1", token);
-  for (const auto id : *parsed) {
-    run(db_, "INSERT INTO talents(account,id) VALUES(?1,?2)", token, id);
-  }
-  const auto new_slots = std::max<std::size_t>(minimum_slots, core::talent_effects(*parsed).slots);
-  if (new_slots != old_slots) {
-    remap_equipment(db_, token, old_slots, new_slots, InventoryCheck::already_owned);
-  }
-  write_active_talent_preset(db_, token, static_cast<int>(slot));
-  run(db_,
-      "UPDATE profiles SET version=version+1 WHERE account=?1 "
-      "AND version<9223372036854775807",
-      token);
-  if (sqlite3_changes(db_) != 1) {
-    throw std::runtime_error("Economy profile version exhausted");
-  }
-  Statement version(db_, "SELECT version FROM profiles WHERE account=?1", token);
-  version.step();
-  EconomyResult result;
-  result.committed = true;
-  result.success = true;
-  result.version = static_cast<std::uint64_t>(sqlite3_column_int64(version.value, 0));
-  transaction.commit();
-  return result;
 }
 
 EconomyResult Guests::change_equipment(const std::string& token, const std::string& key,
@@ -834,7 +603,7 @@ ShopState Guests::shop(const std::string& token, const core::ShopRules& rules, d
   }
   std::lock_guard lock(mutex_);
   const auto rotation = current_shop_rotation(db_);
-  if (!rotation || now >= rotation->next_refresh_at) {
+  if (!rotation || *rotation < static_cast<std::int64_t>(now) / ShopState::rotation_seconds) {
     try {
       Transaction write(db_);
       ensure_shop(db_, rules, now);
@@ -849,30 +618,6 @@ ShopState Guests::shop(const std::string& token, const core::ShopRules& rules, d
   auto result = read_shop(db_, token);
   snapshot.commit();
   return result;
-}
-
-AdminResult Guests::admin_refresh_shop(const std::string& actor, const core::ShopRules& rules,
-                                       double now) {
-  if (memory_) {
-    return {false, "unavailable-in-rift"};
-  }
-  if (!std::isfinite(now) || now < 0 || now >= limits::maximum_npc_time) {
-    return {false, "invalid-shop-clock"};
-  }
-  std::lock_guard lock(mutex_);
-  Transaction write(db_);
-  if (!administrator(db_, actor)) {
-    return {false, "admin-required"};
-  }
-  ensure_shop(db_, rules, now, true);
-  run(db_,
-      "INSERT INTO admin_audit_logs(actor,actor_name,action,summary,target_name) "
-      "SELECT ?1,COALESCE(name,''),'shop_refresh','立即刷新商店','商店' "
-      "FROM profiles WHERE account=?1",
-      actor);
-  const auto audit_id = sqlite3_last_insert_rowid(db_);
-  write.commit();
-  return {true, {}, audit_id};
 }
 
 EconomyResult Guests::lock_shop(const std::string& token, const std::string& key, bool locked,
@@ -935,24 +680,6 @@ EconomyResult Guests::buy_shop_petal(const std::string& token, const std::string
   result.produced = 1;
   result.consumed = price;
   return write.commit(result);
-}
-
-bool Guests::claim_daily_stars(const std::string& token, double now) {
-  if (memory_) return false;
-  if (!std::isfinite(now) || now < 0 || now >= limits::maximum_npc_time) return false;
-  const auto day = static_cast<std::int64_t>(std::floor((now + 8 * 3600) / 86400));
-  std::lock_guard lock(mutex_);
-  Transaction transaction(db_);
-  // The conditional write also arbitrates independent SQLite connections. Never
-  // move the claim date backwards when the wall clock is corrected.
-  run(db_, "UPDATE profiles SET stars=MIN(4294967295,stars+"
-           "(SELECT daily_login_stars FROM world_settings WHERE id=1)),"
-           "last_stars_day=?2,version=version+(stars<4294967295 AND "
-           "(SELECT daily_login_stars FROM world_settings WHERE id=1)>0) WHERE account=?1 "
-           "AND last_stars_day<?2 AND version<9223372036854775807", token, day);
-  const bool claimed = sqlite3_changes(db_) == 1;
-  transaction.commit();
-  return claimed;
 }
 
 EconomyResult Guests::activate_bonus(const std::string& token, const std::string& key, double now) {
@@ -1170,8 +897,7 @@ EconomyResult Guests::craft(const std::string& token, const std::string& key, st
   static constexpr std::array<double, 8> craft_chances{
       0.64, 0.32, 0.16, 0.08, 0.04, 0.02, 0.01, 0.001};
   static_assert(craft_chances.size() == limits::maximum_droppable_rarity + 1);
-  // Square (type 4) crafts with a guaranteed 100% success rate across all rarities.
-  const auto chance = type == 4 ? 1.0 : craft_chances[static_cast<std::size_t>(rarity)];
+  const auto chance = craft_chances[static_cast<std::size_t>(rarity)];
   while (selected - result.consumed >= 5) {
     const auto roll = next_roll();
     if (!std::isfinite(roll.value) || roll.value < 0 || roll.value >= 1 || roll.failure_loss < 1 ||
@@ -1349,9 +1075,6 @@ NpcResult Guests::forge(const std::string& token, const std::string& key, std::u
   auto cooldown = previous.owner.empty()
                       ? maximum
                       : std::clamp((now - previous.forged_at) / 2, minimum, maximum);
-  const auto fixed = unique_fixed_cooldowns(db_);
-  if (const auto configured = fixed.find(type); configured != fixed.end())
-    cooldown = configured->second;
   auto result = transfer_unique_ownership(db_, type, token, now, now + cooldown);
   if (!result.success) return result;
   if (!previous.owner.empty()) {

@@ -70,22 +70,11 @@ Sharp Edges英文wiki称各节点相加，但冻结客户端f4848逐节点乘1.3
 Crafting、Talented Crafting、Salvaging、Rigid Body、Quick Hands均处于wiki的Removed章节，
 当前96节点导出不存在这些节点；不能因旧翻译残留而重新加入。
 
-## 等级与天赋点
-
-`npm start -- --level-cap 320 --tp-multiplier 2` 将上限设为 320 级，等级提供的 TP 翻倍。
-`--level-cap` 默认 200，范围 1 至 320。`--tp-multiplier` 默认 1，接受 1 至 6721388 的整数，
-确保 320 级的 639 点基础预算乘以倍率后仍在 Wasm 无符号 32 位范围内。
-
-令 `L = min(经验对应等级, levelCap)`。等级提供的总 TP 为
-`tpMultiplier * (L - 1 + floor(L/5) + 8*floor(L/10))`。
-倍率只作用于总额，扣除已买节点的原价后才是余额。默认满级提供 399 TP，示例配置满级提供 1278 TP。
-调整参数不改写已有经验或自动洗点；超出新预算的已有天赋保留，余额显示为 0，可退款或 Reset 后重新分配。
-Reset 不扣经验、不降级。
-
-当前 `52618cae` 版本在 [`web/catalog.js`](../web/catalog.js) 实例化 Wasm 前读取账号策略。
-`f2544` 处理经验变化，`f906` 计算原生天赋面板和购买判断使用的余额，
-`f869` 和 `f5152` 处理两处经验条及下一级 TP 提示。默认参数不修改这些函数。
-`node tools/client/extract-level-stats.mjs --check` 使用同一适配器验证等级边界和 TP。
+TP来自等级：`level + floor(level/5) + 8*floor(level/10) - 1`。
+等级1为0TP，每逢5尾等级增加2TP，0尾增加10TP，其余等级增加1TP。
+WASM采用等价式`level + 9*floor(level/10) + floor((level+5)/10) - 1`。
+原始客户端和服务端最多200级，即399TP。
+天赋只花TP；Reset不扣经验、不降级。
 
 天赋节点按账号存入SQLite，购买、退款、Reset与可靠请求去重记录在同一事务中提交；
 重连和刷新均投影同一14字节原生位图。Loadout每级同步增加主槽与备用槽，

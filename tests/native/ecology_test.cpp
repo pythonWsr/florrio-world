@@ -180,30 +180,6 @@ void player_spawn_exclusion(const std::shared_ptr<const w::WorldCatalog>& catalo
         "a retained dead player inside the exclusion zone does not block natural spawns");
 }
 
-void balanced_supers(const std::shared_ptr<const w::WorldCatalog>& catalog) {
-  for (const int peak : {60, 75}) {
-    const auto map = std::make_shared<const w::GardenMap>(fixture("fixture", "fly", peak));
-    std::size_t heads{}, ultras{}, supers{};
-    for (std::uint64_t seed = 1; seed <= 128; ++seed) {
-      w::WorldInstance world(core::WorldInstanceId(1), map, seed, catalog);
-      world.set_super_spawn_cooldowns(0, {});
-      world.step(.05);
-      const auto zone = world.spawn_area_status().front();
-      check(zone.capacity == 35 && zone.population == 35, "Super balancing changed density");
-      heads += zone.population;
-      for (const auto& entity : world.visible_entities()) {
-        if (entity.rarity == w::Rarity::ultra) ++ultras;
-        if (entity.rarity == w::Rarity::super) ++supers;
-      }
-    }
-    const double super_rate = static_cast<double>(supers) / heads;
-    check(super_rate > .008 && super_rate < .022, "small maps must bound Super frequency");
-    // Original Gaussian weights among Common through Ultra at difficulty 60 and 75.
-    const double ultra_rate = static_cast<double>(ultras) / (heads - supers);
-    check(std::abs(ultra_rate - (peak == 60 ? .05467 : .73057)) < .025,
-          "Super balancing must preserve the original lower-tier distribution");
-  }
-}
 
 double weight(const w::MapSpawnArea& area, w::Mob kind) {
   double result{};
@@ -229,20 +205,6 @@ void pool_contract() {
 
   const auto jungle = fixture("jungle", "jungle");
   const auto& forest = jungle.spawn_areas().front();
-  constexpr double jungle_total = 989.1;
-  check(std::abs(weight(forest, w::Mob::termite_mound) - 9.1 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::bush) - 125 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::leafbug) - 165 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::mantis) - 226 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::firefly) - 91 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::wasp) - 220 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::centipede_evil) - 23 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::ladybug_dark) - 127 / jungle_total) < 1e-12 &&
-            std::abs(weight(forest, w::Mob::leafbug_shiny) - 3 / jungle_total) < 1e-12,
-        "Only the ordinary Jungle mound weight decreases by 30 percent");
-  const auto regional = fixture("jungle", "jungle;termite_mound:0.1");
-  check(std::abs(weight(regional.spawn_areas().front(), w::Mob::termite_mound) -
-                 (9.1 / jungle_total + .1)) < 1e-12, "Regional mound additions remain independent");
   check(weight(forest, w::Mob::centipede) == 0 && weight(forest, w::Mob::centipede_evil) > 0 &&
             weight(forest, w::Mob::ladybug_dark) > 0,
         "Jungle resolves the native evil Centipede and dark Ladybug identities");
@@ -394,7 +356,6 @@ int main() {
     sample_pool("garden", 32, catalog);
     sample_pool("jungle", 34, catalog);
     sample_pool("desert", 35, catalog);
-    balanced_supers(catalog);
     configurable_population(catalog);
     failed_spawn_retries(catalog);
     player_spawn_exclusion(catalog);

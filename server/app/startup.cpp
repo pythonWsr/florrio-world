@@ -14,9 +14,7 @@ namespace florr::app {
 namespace {
 void write_world_identity(std::ostream& out, const StartupIdentity& identity) {
   const auto& build = catalog::build_info();
-  out << ",\"levelCap\":" << identity.progression.level_cap
-      << ",\"tpMultiplier\":" << identity.progression.tp_multiplier
-      << ",\"worldMaps\":{\"index\":" << core::quote_json(identity.world_index_path.string())
+  out << ",\"worldMaps\":{\"index\":" << core::quote_json(identity.world_index_path.string())
       << ",\"sha256\":" << core::quote_json(identity.world_index_sha256)
       << ",\"gardenCompiledSha256\":" << core::quote_json(identity.runtime_map_sha256)
       << ",\"resources\":" << identity.world_resource_count

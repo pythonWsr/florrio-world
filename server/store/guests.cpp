@@ -136,18 +136,6 @@ NpcResult transfer_unique_ownership(sqlite3* db, std::uint32_t type, const std::
   return result;
 }
 
-std::map<std::uint32_t, std::uint32_t> unique_fixed_cooldowns(sqlite3* db) {
-  Statement query(db, "SELECT unique_fixed_cooldowns FROM world_settings WHERE id=1");
-  if (query.step() != SQLITE_ROW) throw std::runtime_error("Missing world settings");
-  const auto values = core::parse_json(column_text(query.value, 0));
-  std::map<std::uint32_t, std::uint32_t> result;
-  for (const auto& item : values.items()) {
-    result.emplace(static_cast<std::uint32_t>(item.at("type").as_integer()),
-                   static_cast<std::uint32_t>(item.at("seconds").as_integer()));
-  }
-  return result;
-}
-
 bool has_profile(sqlite3* db, const std::string& token) {
   Statement profile(db, "SELECT 1 FROM profiles WHERE account=?1", token);
   return profile.step() == SQLITE_ROW;
@@ -167,12 +155,12 @@ void insert_equipment(sqlite3* db, const std::string& token, std::uint32_t slot,
       rarity);
 }
 
-bool Guests::within_talent_budget(const core::TalentSet& talents, std::uint32_t level) const {
+bool within_talent_budget(const core::TalentSet& talents, std::uint32_t level) {
   std::uint32_t spent{};
   for (const auto id : talents) {
     spent += core::talent_definition(id)->cost;
   }
-  return spent <= progression_.talent_points(level);
+  return spent <= level - 1 + level / 5 + 8 * (level / 10);
 }
 
 void remap_equipment(sqlite3* db, const std::string& token, std::uint32_t old_slots,
@@ -195,16 +183,16 @@ void remap_equipment(sqlite3* db, const std::string& token, std::uint32_t old_sl
   run(db, "UPDATE profiles SET equipment_slots=?2 WHERE account=?1", token, new_slots);
 }
 
-static std::int64_t initial_experience(sqlite3* db, std::uint32_t cap) {
+static std::int64_t initial_experience(sqlite3* db) {
   Statement query(db, "SELECT initial_level FROM world_settings WHERE id=1");
   if (query.step() != SQLITE_ROW) {
     throw std::runtime_error("Missing world settings");
   }
-  const auto level = std::min(cap, static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 0)));
+  const auto level = static_cast<std::size_t>(sqlite3_column_int(query.value, 0));
   if (level == 0) return 0;
   // Each threshold starts a level. Stop one XP before the next promotion.
   const auto& thresholds = core::level_experience_thresholds;
-  return level == cap ? thresholds.at(level - 1) : thresholds.at(level) - 1;
+  return level == thresholds.size() ? thresholds.back() : thresholds.at(level) - 1;
 }
 
 static std::string login_account(sqlite3* db, const std::string& token) {
@@ -234,7 +222,7 @@ Guest Guests::identify(const std::string& token, bool allow_create) {
   {
     run(db_, "INSERT INTO guests(token) VALUES(?1)", guest.token);
     run(db_, "INSERT INTO profiles(account,experience) VALUES(?1,?2)", guest.token,
-        initial_experience(db_, progression_.level_cap));
+        initial_experience(db_));
   }
   transaction.commit();
   ensure_starter_locked(guest.token);
@@ -262,7 +250,7 @@ AccountResult Guests::register_account(const std::string& value, const std::stri
     }
     run(db_, "INSERT INTO guests(token) VALUES(?1)", token);
     run(db_, "INSERT INTO profiles(account,name,version,experience) VALUES(?1,?2,1,?3)", token,
-        value, initial_experience(db_, progression_.level_cap));
+        value, initial_experience(db_));
     run(db_,
         "INSERT INTO account_passwords(account,scheme,salt,digest) "
         "VALUES(?1,'scrypt/1',?2,?3)",

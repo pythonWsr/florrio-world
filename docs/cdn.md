@@ -83,8 +83,7 @@ release-001/
 ├── game-icons.css
 ├── unique.js
 ├── unique.css
-├── report-bug.js
-├── report-bug.css
+├── pages.css
 ├── assets/
 │   └── catalog/
 │       ├── manifest.json

@@ -1,7 +1,7 @@
 import { gameIcon, mapName, rarities } from './game-icons.js';
 import { createWorldMap, loadTerrain } from './world-map.js';
 
-export function createSpawnEditor({ api, message, toast, getMobs, choose, onAuditChanged }) {
+export function createSpawnEditor({ api, message, toast, getMobs, choose }) {
   const $ = (id) => document.getElementById(id);
   const canvas = $('spawn-canvas');
   const viewport = createWorldMap(canvas, { drawOverlay, onSelect: selectPoint });
@@ -12,23 +12,15 @@ export function createSpawnEditor({ api, message, toast, getMobs, choose, onAudi
   let maxCount = 100;
   let busy = false;
   let sending = false;
-  let undoing = false;
   let playersLoading = false;
   let request = 0;
   let lastSpawn = [];
-  let lastSpawnAuditId = 0;
   let players = [];
   const recent = [];
 
   function updateSubmit() {
-    $('spawn-submit').disabled = sending || busy || undoing || !map || !inside(point) || !item;
+    $('spawn-submit').disabled = sending || busy || !map || !inside(point) || !item;
     $('spawn-submit').textContent = sending ? '正在生成…' : '刷怪';
-    const undoBtn = $('spawn-undo');
-    if (undoBtn) {
-      undoBtn.hidden = !lastSpawnAuditId;
-      undoBtn.disabled = sending || busy || undoing;
-      undoBtn.textContent = undoing ? '正在撤销…' : '撤销上次刷怪';
-    }
   }
   function selectPoint(position, syncInputs = true) {
     point = position;
@@ -298,12 +290,10 @@ export function createSpawnEditor({ api, message, toast, getMobs, choose, onAudi
         body: JSON.stringify({ map: selected.id, revision: selected.revision, ...item, ...point }),
       });
       lastSpawn = result.positions;
-      lastSpawnAuditId = Number(result.auditId) || 0;
       recordRecent(item);
       const summary = `已在 ${mapName(selected.id)} 生成 ${result.spawned} / ${result.requested} 个怪物。`;
       message(summary);
       toast?.(summary);
-      onAuditChanged?.();
       redraw();
     } catch (error) {
       message(error.message, true);
@@ -314,42 +304,12 @@ export function createSpawnEditor({ api, message, toast, getMobs, choose, onAudi
       updateSubmit();
     }
   });
-  $('spawn-undo')?.addEventListener('click', async () => {
-    if (!lastSpawnAuditId || undoing || sending || busy) return;
-    if (!window.confirm('确定撤销上次刷怪并清除该批次仍然存活的怪物吗？')) return;
-    undoing = true;
-    updateSubmit();
-    message('');
-    try {
-      const result = await api(`audit/${lastSpawnAuditId}/undo`, { method: 'POST', body: '{}' });
-      lastSpawn = [];
-      lastSpawnAuditId = 0;
-      const summary = `已撤销上次刷怪，共清除 ${result.despawned} 只存活怪物。`;
-      message(summary);
-      toast?.(summary);
-      onAuditChanged?.();
-      redraw();
-    } catch (error) {
-      message(error.message, true);
-    } finally {
-      undoing = false;
-      updateSubmit();
-    }
-  });
   return {
     load,
     refreshPlayers,
     setItem,
-    clearUndo(auditId) {
-      if (lastSpawnAuditId && (!auditId || lastSpawnAuditId === auditId)) {
-        lastSpawnAuditId = 0;
-        lastSpawn = [];
-        updateSubmit();
-        redraw();
-      }
-    },
     get item() { return item; },
     get maxCount() { return maxCount; },
-    get loading() { return busy || sending || undoing; },
+    get loading() { return busy || sending; },
   };
 }

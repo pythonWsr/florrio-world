@@ -1741,21 +1741,17 @@ void missile_auto_aim_leads_moving_targets_and_pvp() {
   }
 }
 
-void compass_ignores_super_and_eternal_target_dummies() {
+void compass_ignores_super_target_dummies() {
   w::Loadout loadout{};
   loadout[0] = {w::Petal::compass, w::Rarity::super};
   auto instance = world(loadout);
   const auto owner_pos = instance->bodies().find(player(*instance).body)->position;
 
-  // Spawn closer Super and Eternal Target Dummies (clear of flower radius) plus a farther real Super Rock.
+  // Spawn a closer Target Dummy plus a farther real Super Rock.
   const auto super_dummy = instance->spawn_entity(w::EntityKind::mob, "Target Dummy",
                                                   owner_pos + core::Vec2{600, 0}, 344.5, 1e10);
   instance->profile(super_dummy)->map_object = w::MapObjectKind::target_dummy;
   instance->profile(super_dummy)->rarity = w::Rarity::super;
-  const auto eternal_dummy = instance->spawn_entity(w::EntityKind::mob, "Target Dummy",
-                                                    owner_pos + core::Vec2{0, 600}, 477.0, 1e10);
-  instance->profile(eternal_dummy)->map_object = w::MapObjectKind::target_dummy;
-  instance->profile(eternal_dummy)->rarity = w::Rarity::eternal;
   const auto real_super = instance->spawn_mob(w::Mob::rock, owner_pos + core::Vec2{0, -1500}, 100, 1e6);
   instance->profile(real_super)->rarity = w::Rarity::super;
 
@@ -1769,7 +1765,7 @@ void compass_ignores_super_and_eternal_target_dummies() {
   check(compass_id.valid(), "Super Compass spawns");
   const auto facing_real = instance->bodies().find(compass_id)->facing;
   check((facing_real - core::Vec2{0, -1}).length() < 1e-4,
-        "Compass ignores closer Super and Eternal Target Dummies and points to real Super mob");
+        "Compass ignores closer Target Dummies and points to real Super mob");
 
   // Remove the real Super mob; with only Target Dummies left, Compass must spin randomly instead of locking.
   instance->profile(real_super)->health = 0;
@@ -1780,59 +1776,9 @@ void compass_ignores_super_and_eternal_target_dummies() {
   check((first_idle - core::Vec2{1, 0}).length() > 1e-3 &&
             (first_idle - core::Vec2{0, 1}).length() > 1e-3 &&
             (first_idle - second_idle).length() > 1e-3,
-        "Compass does not lock onto Super or Eternal Target Dummies when no real Super mob exists");
+        "Compass does not lock onto Target Dummies when no real Super mob exists");
 }
 
-void jungle_spawns_eternal_target_dummy_above_super() {
-  const auto jungle = std::make_shared<const w::GardenMap>(w::GardenMap::load(
-      std::string(WORLD_SOURCE_ROOT) + "/data/maps/world/jungle.compiled.json"));
-  w::WorldInstance instance(core::WorldInstanceId(99), jungle, 42, catalog());
-  for (int i = 0; i < 40; ++i) {
-    instance.step(.05);
-    const auto entities = instance.visible_entities();
-    if (std::ranges::any_of(entities, [](const auto& e) {
-          return e.map_object == w::MapObjectKind::target_dummy && e.rarity == w::Rarity::eternal;
-        })) {
-      break;
-    }
-  }
-  const auto entities = instance.visible_entities();
-  const w::WorldEntityView* super_dummy = nullptr;
-  const w::WorldEntityView* eternal_dummy = nullptr;
-  for (const auto& entity : entities) {
-    if (entity.map_object != w::MapObjectKind::target_dummy) continue;
-    if (entity.rarity == w::Rarity::super) super_dummy = &entity;
-    if (entity.rarity == w::Rarity::eternal) eternal_dummy = &entity;
-  }
-  check(super_dummy != nullptr && eternal_dummy != nullptr,
-        "Jungle spawns both the original Super Target Dummy and the new Eternal Target Dummy");
-  check(eternal_dummy->position.y < super_dummy->position.y &&
-            std::abs(eternal_dummy->position.x - 24550.0) < 1e-6 &&
-            std::abs(eternal_dummy->position.y - 11920.0) < 1e-6,
-        "Eternal Target Dummy spawns directly above Super Target Dummy at the calibrated coordinates");
-  const double edge_gap = (eternal_dummy->position - super_dummy->position).length() -
-                          eternal_dummy->radius - super_dummy->radius;
-  check(edge_gap > 1950.0 && edge_gap < 2050.0,
-        "Eternal-to-Super Target Dummy edge spacing matches the Ultra-to-Super spacing");
-  const auto* eternal_profile = instance.profile(eternal_dummy->id);
-  check(eternal_profile && std::abs(eternal_dummy->radius - 477.0) < 1e-6 &&
-            eternal_profile->armor == 583.0 && eternal_profile->damage == 65610.0 &&
-            eternal_profile->max_health == 10'000'000'000.0 &&
-            w::client_entity_type(eternal_dummy->kind, eternal_dummy->petal, eternal_dummy->mob,
-                                  eternal_dummy->map_object) == 57 &&
-            !jungle->blocked(eternal_dummy->position, eternal_dummy->radius),
-        "Eternal Target Dummy uses 18x radius, Eternal stats, native dummy kind 57, and clear wall bounds");
-  const auto rare = instance.rare_mobs();
-  check(std::ranges::none_of(rare, [&](const auto& entry) {
-          return entry.id == eternal_dummy->id || entry.id == super_dummy->id;
-        }),
-        "Target Dummies are excluded from rare_mobs tracking");
-  const auto chat = instance.take_chat_events();
-  check(std::ranges::none_of(chat, [](const auto& event) {
-          return std::holds_alternative<w::MobSpawnAnnouncement>(event);
-        }),
-        "Spawning Target Dummies never emits a Super/Eternal spawn announcement");
-}
 
 void egg_break_near_wall_and_random_mob_facing() {
   // 1. Naturally spawned Shells (and other ecology mobs) must not all face {1, 0}.
@@ -1914,7 +1860,7 @@ void egg_break_near_wall_and_random_mob_facing() {
   }
 }
 
-void relic_aura_appearance_and_unique_corruption_pvp() {
+void relic_aura_appearance() {
   const auto make_coop = [](std::initializer_list<std::pair<unsigned, w::Loadout>> players) {
     auto it = players.begin();
     auto instance = world(it->second, {}, 0, "garden");
@@ -1952,62 +1898,6 @@ void relic_aura_appearance_and_unique_corruption_pvp() {
           "Ally beyond 2000 units does not get Relic tint");
   }
 
-  // 2. Eternal Corruption MUST NOT corrupt nearby players or enable PvP.
-  {
-    w::Loadout et_corr{};
-    et_corr[0] = {w::Petal::corruption, w::Rarity::eternal};
-    auto instance = make_coop({{1, et_corr}, {2, et_corr}, {3, {}}});
-    const auto p1 = instance->players().find_account(core::AccountId(1))->body;
-    const auto p2 = instance->players().find_account(core::AccountId(2))->body;
-    const auto p3 = instance->players().find_account(core::AccountId(3))->body;
-    instance->bodies().find(p1)->position = {3000, 3000};
-    instance->bodies().find(p2)->position = {3030, 3000};
-    instance->bodies().find(p3)->position = {3300, 3000};
-    const double hp1 = instance->profile(p1)->health;
-    const double hp2 = instance->profile(p2)->health;
-    instance->step(.05);
-    check(instance->profile(p1)->health == hp1 && instance->profile(p2)->health == hp2,
-          "Eternal Corruption must NOT enable PvP between wearers");
-    check(instance->profile(p3)->status.corrupted_until <= instance->elapsed(),
-          "Eternal Corruption must NOT corrupt nearby players");
-  }
-
-  // 3. Unique Corruption corrupts nearby players (within 1200) and enables PvP between
-  //    wearer & corrupted bystanders, as well as between two corrupted bystanders.
-  {
-    w::Loadout q_corr{};
-    q_corr[0] = {w::Petal::corruption, w::Rarity::unique};
-    auto instance = make_coop({{1, q_corr}, {2, {}}, {3, {}}, {4, {}}});
-    const auto p1 = instance->players().find_account(core::AccountId(1))->body;
-    const auto p2 = instance->players().find_account(core::AccountId(2))->body;
-    const auto p3 = instance->players().find_account(core::AccountId(3))->body;
-    const auto p4 = instance->players().find_account(core::AccountId(4))->body;
-    instance->bodies().find(p1)->position = {2000, 3000};
-    instance->bodies().find(p2)->position = {2500, 3000};  // within 1200
-    instance->bodies().find(p3)->position = {2520, 3000};  // touching p2, within 1200 of p1
-    instance->bodies().find(p4)->position = {4500, 3000};  // outside 1200
-    for (const auto body : {p1, p2, p3, p4}) {
-      instance->profile(body)->status.corrupted_until = 0;
-      instance->profile(body)->status.corrupted_duration = 0;
-    }
-    const double before_hp2 = instance->profile(p2)->health;
-    const double before_hp3 = instance->profile(p3)->health;
-    instance->step(.05);
-    check(instance->profile(p2)->status.corrupted_until > instance->elapsed() &&
-              instance->profile(p3)->status.corrupted_until > instance->elapsed() &&
-              (instance->view(p2)->appearance_flags & 512u) != 0 &&
-              instance->profile(p4)->status.corrupted_until <= instance->elapsed(),
-          "Unique Corruption corrupts nearby players within 1200 units and spares distant players");
-    check(instance->profile(p2)->health < before_hp2 && instance->profile(p3)->health < before_hp3,
-          "Two bystanders corrupted by Unique Corruption can PvP each other");
-    // Now collide Unique Corruption wearer (p1) directly with corrupted bystander (p2).
-    const double hp1 = instance->profile(p1)->health;
-    const double hp2 = instance->profile(p2)->health;
-    instance->bodies().find(p2)->position = {2030, 3000};
-    instance->step(.05);
-    check(instance->profile(p1)->health < hp1 && instance->profile(p2)->health < hp2,
-          "Unique Corruption wearer and corrupted bystander can PvP each other");
-  }
 }
 
 void moth_attracted_by_bulb_approaches_even_when_damaged() {
@@ -2152,14 +2042,14 @@ void ghost_requires_matching_goggles_for_combat_and_collision() {
 }
 
 void corrupted_moon_pvp_and_plank_bonus() {
-  // 1. Under Corruption PvP (Unique Corruption aura), enemy Moon is in the body
+  // 1. Under Corruption PvP, enemy Moon is in the body
   //    grid and breakable by orbiting petals (including Plank 20x), missiles,
-  //    and lightning, even when the Moon owner stands outside flower aura range.
+  //    and lightning, even when the Moon owner stands far away.
   w::Loadout attacker_loadout{};
-  attacker_loadout[0] = {w::Petal::corruption, w::Rarity::unique};
   auto instance = world(attacker_loadout);
   const auto attacker_flower = player(*instance).body;
   instance->profile(attacker_flower)->status.invulnerable_until = 0;
+  instance->profile(attacker_flower)->status.corrupted_until = 1000;
 
   instance->enqueue_join(core::AccountId(2), core::ConnectionId(2));
   instance->step(.01);
@@ -2167,9 +2057,9 @@ void corrupted_moon_pvp_and_plank_bonus() {
   check(defender != nullptr, "defender joined");
   const auto defender_flower = defender->body;
   instance->profile(defender_flower)->status.invulnerable_until = 0;
+  instance->profile(defender_flower)->status.corrupted_until = 1000;
 
-  // Park defender's flower far away (>1200) while placing Moon within Unique
-  // Corruption aura range and overlapping attacker's Plank.
+  // Park the corrupted defender far away while overlapping Moon and Plank.
   const auto attacker_pos = instance->bodies().find(attacker_flower)->position;
   instance->bodies().find(defender_flower)->position = attacker_pos + core::Vec2{1600, 0};
   const auto moon_pos = attacker_pos + core::Vec2{120, 0};
@@ -2181,7 +2071,7 @@ void corrupted_moon_pvp_and_plank_bonus() {
 
   const double moon_hp_before = instance->profile(moon_id)->health;
   const double plank_base_dmg = instance->profile(plank_id)->damage;
-  // Step once to apply Unique Corruption aura via Moon's proximity and resolve contact.
+  // Resolve contact against the corrupted flower's Moon.
   instance->step(.02);
   if (auto* moon_body = instance->bodies().find(moon_id)) {
     if (const auto* plank_body = instance->bodies().find(plank_id)) {
@@ -2193,20 +2083,21 @@ void corrupted_moon_pvp_and_plank_bonus() {
   const auto* moon_after = instance->profile(moon_id);
   const double moon_hp_after = moon_after ? moon_after->health : 0.0;
   check(moon_hp_before - moon_hp_after >= plank_base_dmg * 19.0,
-        "Plank deals 20x damage to enemy Moon under Unique Corruption PvP even when defender flower is far away");
+        "Plank deals 20x damage to enemy Moon under Corruption PvP even when defender flower is far away");
 
   // 2. Lightning petal can also trigger on and damage enemy Moon under Corruption PvP.
   {
     w::Loadout l_attacker{};
-    l_attacker[0] = {w::Petal::corruption, w::Rarity::unique};
     auto l_world = world(l_attacker);
     const auto l_att_flower = player(*l_world).body;
     l_world->profile(l_att_flower)->status.invulnerable_until = 0;
+    l_world->profile(l_att_flower)->status.corrupted_until = 1000;
     const auto l_att_pos = l_world->bodies().find(l_att_flower)->position;
     l_world->enqueue_join(core::AccountId(2), core::ConnectionId(2));
     l_world->step(.01);
     const auto* def = l_world->players().find_account(core::AccountId(2));
     l_world->profile(def->body)->status.invulnerable_until = 0;
+    l_world->profile(def->body)->status.corrupted_until = 1000;
     l_world->bodies().find(def->body)->position = l_att_pos + core::Vec2{1600, 0};
     const auto l_pos = l_att_pos + core::Vec2{120, 0};
     const auto l_light = l_world->spawn_petal_from_catalog(
@@ -2305,7 +2196,7 @@ int main() {
     carrot_radial_launch_range_and_bounces();
     grapes_and_peas_cluster_defend_and_poison();
     status_corrupted_players_pvp_without_corruption_petal();
-    relic_aura_appearance_and_unique_corruption_pvp();
+    relic_aura_appearance();
     poo_changes_acquisition_only();
     moon_orbit_and_bubble_recipient();
     moon_anchor_petal_reload_and_radial_direction();
@@ -2323,8 +2214,7 @@ int main() {
     summon_and_mecha_missile_prioritize_player_nearest();
     players_do_not_collide_near_portals();
     missile_auto_aim_leads_moving_targets_and_pvp();
-    compass_ignores_super_and_eternal_target_dummies();
-    jungle_spawns_eternal_target_dummy_above_super();
+  compass_ignores_super_target_dummies();
     egg_break_near_wall_and_random_mob_facing();
     moth_attracted_by_bulb_approaches_even_when_damaged();
     ghost_requires_matching_goggles_for_combat_and_collision();

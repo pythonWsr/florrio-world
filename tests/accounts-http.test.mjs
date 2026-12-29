@@ -95,116 +95,12 @@ test(
       ]);
       assert.deepEqual(concurrent.map((response) => response.status).sort(), [201, 409]);
       assert.equal((await fetch(host.url + 'world/health')).status, 200);
-      const authHeaders = { Authorization: 'Bearer ' + rotated.token };
-      assert.equal(
-        (await fetch(host.url + 'world/accounts/chat-preferences', {
-          headers: { Authorization: 'Bearer ' + account.token },
-        })).status,
-        401,
-      );
-      assert.equal((await fetch(host.url + 'world/accounts/chat-preferences')).status, 401);
-      assert.deepEqual(
-        await (await fetch(host.url + 'world/accounts/chat-preferences', { headers: authHeaders })).json(),
-        { superCraft: true },
-      );
-      assert.equal((await post('chat-preferences', { superCraft: 'yes' }, authHeaders)).status, 400);
-      const updatedPrefs = await post('chat-preferences', { superCraft: false }, authHeaders);
-      assert.equal(updatedPrefs.status, 200);
-      assert.deepEqual(await updatedPrefs.json(), { superCraft: false });
-      assert.equal((await fetch(host.url + 'world/accounts/guild-ui')).status, 401);
-      assert.equal((await post('guild-ui', { page: 0 })).status, 401);
-      const guildUi = await fetch(host.url + 'world/accounts/guild-ui', { headers: authHeaders });
-      assert.equal(guildUi.status, 200);
-      assert.deepEqual(await guildUi.json(), {
-        inGuild: false,
-        name: '',
-        tag: '',
-        leaderName: '',
-        totalMembers: 0,
-        maxMembers: 200,
-        page: 0,
-        pageCount: 1,
-        pageSize: 100,
-        officerCount: 0,
-        maxOfficers: 10,
-        isLeader: false,
-        isOfficer: false,
-        officerNames: [],
-        memberNames: [],
-      });
-      assert.equal((await post('guild-ui', { page: -1 }, authHeaders)).status, 400);
-      assert.equal((await post('guild-ui', { page: 'abc' }, authHeaders)).status, 400);
-      assert.equal((await post('guild-ui', { action: 'set-officer', name: '', officer: true }, authHeaders)).status, 400);
-      assert.equal((await post('guild-ui', { action: 'set-officer', name: 'NoSuchPlayer', officer: true }, authHeaders)).status, 404);
-      assert.equal((await post('guild-ui', { action: 'command', command: '' }, authHeaders)).status, 400);
-      assert.equal((await post('guild-ui', { action: 'command', command: '/officers' }, authHeaders)).status, 409);
-      const guildPage = await post('guild-ui', { page: 0 }, authHeaders);
-      assert.equal(guildPage.status, 200);
-      assert.equal((await guildPage.json()).inGuild, false);
-
-      // Extended UI preferences (/world/accounts/preferences)
-      assert.equal((await fetch(host.url + 'world/accounts/preferences')).status, 401);
-      assert.equal((await post('preferences', { autoSwitchTalents: true })).status, 401);
-      assert.deepEqual(
-        await (await fetch(host.url + 'world/accounts/preferences', { headers: authHeaders })).json(),
-        { autoSwitchTalents: false, hideLowRarityDrops: false },
-      );
-      assert.equal((await post('preferences', {}, authHeaders)).status, 400);
-      assert.equal((await post('preferences', { unknownKey: true }, authHeaders)).status, 400);
-      const savedUiPrefs = await post(
-        'preferences',
-        { autoSwitchTalents: true, hideLowRarityDrops: true },
-        authHeaders,
-      );
-      assert.equal(savedUiPrefs.status, 200);
-      assert.deepEqual(await savedUiPrefs.json(), {
-        autoSwitchTalents: true,
-        hideLowRarityDrops: true,
-      });
-
-      // Talent presets (/world/accounts/talent-presets)
-      assert.equal((await fetch(host.url + 'world/accounts/talent-presets')).status, 401);
-      assert.equal((await post('talent-presets', { action: 'save', slot: 0 })).status, 401);
-      const initialPresets = await (
-        await fetch(host.url + 'world/accounts/talent-presets', { headers: authHeaders })
-      ).json();
-      assert.equal(initialPresets.activeSlot, -1);
-      assert.equal(initialPresets.slots.length, 5);
-      assert.ok(initialPresets.slots.every((s) => !s.saved && s.count === 0));
-      assert.equal((await post('talent-presets', { action: 'save', slot: 5 }, authHeaders)).status, 400);
-      assert.equal((await post('talent-presets', { action: 'bogus', slot: 0 }, authHeaders)).status, 400);
-      assert.equal((await post('talent-presets', { action: 'load', slot: 4 }, authHeaders)).status, 404);
-      const savedPreset0 = await post('talent-presets', { action: 'save', slot: 0 }, authHeaders);
-      assert.equal(savedPreset0.status, 200);
-      const preset0Body = await savedPreset0.json();
-      assert.equal(preset0Body.activeSlot, 0);
-      assert.equal(preset0Body.slots[0].saved, true);
-      const loadedPreset0 = await post('talent-presets', { action: 'load', slot: 0 }, authHeaders);
-      assert.equal(loadedPreset0.status, 200);
-      const deletedPreset0 = await post('talent-presets', { action: 'delete', slot: 0 }, authHeaders);
-      assert.equal(deletedPreset0.status, 200);
-      assert.equal((await deletedPreset0.json()).activeSlot, -1);
-      await post('talent-presets', { action: 'save', slot: 2 }, authHeaders);
       await host.close();
       host = await startWorldHost({ database });
       const updated = { ...input, password: reset.password };
       assert.deepEqual(await (await post('token', updated)).json(), rotated);
       assert.equal((await post('verify', { token: rotated.token })).status, 204);
       assert.equal((await post('verify', { token: account.token })).status, 401);
-      assert.deepEqual(
-        await (await fetch(host.url + 'world/accounts/chat-preferences', { headers: authHeaders })).json(),
-        { superCraft: false },
-      );
-      assert.deepEqual(
-        await (await fetch(host.url + 'world/accounts/preferences', { headers: authHeaders })).json(),
-        { autoSwitchTalents: true, hideLowRarityDrops: true },
-      );
-      const restoredPresets = await (
-        await fetch(host.url + 'world/accounts/talent-presets', { headers: authHeaders })
-      ).json();
-      assert.equal(restoredPresets.activeSlot, 2);
-      assert.equal(restoredPresets.slots[2].saved, true);
-      assert.equal(restoredPresets.slots[0].saved, false);
     } finally {
       await host?.close();
       await rm(directory, { recursive: true, force: true });

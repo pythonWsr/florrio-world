@@ -52,7 +52,6 @@ test('CDN pages use the configured prefix while navigation, accounts and discove
       'admin',
       'mobs',
       'unique',
-      'report-bug',
       'register/',
       'admin.html',
     ]) {
@@ -79,8 +78,6 @@ test('CDN pages use the configured prefix while navigation, accounts and discove
         if (/\.(?:js|css|png|json)$/.test(match[1])) assert.ok(match[1].startsWith(cdn), match[1]);
       }
       if (!route) {
-        assert.ok(html.includes(`src="${cdn}catalog.js"`));
-        assert.ok(html.indexOf('catalog.js') < html.indexOf('local.js'));
         assert.ok(html.includes(`src="${cdn}local.js"`));
         assert.ok(html.indexOf('local.js') < html.indexOf('bootstrap.js'));
         const window = {};
@@ -105,7 +102,7 @@ test('CDN pages use the configured prefix while navigation, accounts and discove
     assert.equal((await discovery.json()).id, 'world-map-0');
     const client = await fetch(host.url + 'client.js');
     assert.equal(await client.text(), adaptClient().source);
-    for (const route of ['', 'register/', 'admin.html', 'mobs', 'unique', 'report-bug']) {
+    for (const route of ['', 'register/', 'admin.html', 'mobs', 'unique']) {
       for (const options of [
         { suffix: '?other=1&__world_cdn=off' },
         { suffix: '', headers: { Cookie: 'other=1; world_cdn_fallback=1' } },
@@ -152,7 +149,7 @@ test('CDN export contains the complete public asset set and the same runtime tra
     assert.match(headers, /Content-Type: application\/wasm/);
     const app = JSON.parse(await readFile(path.join(output, 'manifest.json'), 'utf8'));
     for (const icon of app.icons) assert.ok(files.has(icon.src.replace(/^\.\//, '')));
-    for (const name of ['register.css', 'report-bug.css', 'game-icons.css']) {
+    for (const name of ['register.css', 'pages.css', 'game-icons.css']) {
       assert.match(await readFile(path.join(output, name), 'utf8'), /url\('\.\/Ubuntu-B.ttf'\)/);
     }
     host = await startWorldHost({ staticOnly: true });
@@ -160,7 +157,6 @@ test('CDN export contains the complete public asset set and the same runtime tra
     assert.ok(!html.includes('__worldCdn =') && !html.includes('src="/local.js"'));
     for (const route of [
       '/client.wasm',
-      '/catalog.js',
       '/local.js',
       '/bootstrap.js',
       '/admin-map.js',

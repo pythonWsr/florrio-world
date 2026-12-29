@@ -513,7 +513,7 @@ void saturated_pool_does_not_block_publication() {
                                              {1200, 1200}, 1, 1, account, life);
     instance->profile(shot)->damage = 1;
     instance->profile(shot)->lifetime = instance->elapsed() + 1;
-    instance->set_base_drop_multiplier_handler([&] {
+    instance->set_drop_multiplier_handler([&](auto) {
       check(std::this_thread::get_id() == owner, "callback escaped the session owner");
       ++effects;
       return 1u;

@@ -108,80 +108,7 @@ void drop_chance_contract(const w::WorldCatalog& catalog) {
         "each petal keeps its actual droppable tier mask");
 }
 
-void summon_buff_catalog_contract(const app::StartupIdentity& original) {
-  const auto root = std::filesystem::path(WORLD_SOURCE_ROOT) / "data";
-  const auto path = root / "catalog/summon-buff.json";
-  const auto selected = app::load_identity(root, false, path);
-  check(original.catalog_path == root / "catalog/catalog.json" &&
-            selected.catalog_path == path && !selected.content->rift_mode(),
-        "World keeps its original default and can select the summon-buff catalog");
-  check(selected.content->sha256() ==
-                core::sha256_hex(core::read_text_file(path, 4 * 1024 * 1024)) &&
-            selected.content->sha256() != original.content->sha256(),
-        "selected catalog identity hashes its own exact file");
-  for (const auto& petal : original.content->petals()) {
-    const bool boosted = petal.kind == w::Petal::stick || petal.kind == w::Petal::magic_stick ||
-                         petal.kind == w::Petal::beetle_egg || petal.kind == w::Petal::ant_egg;
-    for (const auto& tier : w::rarity_registry) {
-      const auto& before = petal.rarities[tier.kind];
-      const auto& after = selected.content->petal(petal.kind).rarities[tier.kind];
-      check(before.has_value() == after.has_value(), "catalog selection preserves rarity support");
-      if (!before || !after) continue;
-      check(before->health == after->health && before->damage == after->damage &&
-                before->reload_seconds == after->reload_seconds,
-            "summon-buff preserves petal body and reload stats");
-      check(before->attributes.size() == after->attributes.size(),
-            "summon-buff preserves the petal attribute set");
-      for (const auto& [name, value] : before->attributes) {
-        const double scale = boosted && (name == "mob_health" || name == "mob_damage") ? 1.3 : 1;
-        check(std::abs(after->attributes.at(name) - value * scale) < 1e-6,
-              "only four sources' summon health and damage change across all ten tiers");
-      }
-    }
-  }
-  const auto health = core::parse_json(app::health_record(selected));
-  check(health.at("catalog").at("sha256").as_string() == selected.content->sha256(),
-        "health identifies the selected catalog");
-  rejects([&] { (void)app::load_identity(root, true, path); },
-          "Rift refuses World catalog overrides");
-  rejects([&] { (void)app::load_identity(root, false, root / "catalog/rift.json"); },
-          "World refuses a Rift catalog");
-  rejects([&] { (void)app::load_identity(root, false, root / "catalog/missing.json"); },
-          "a missing override fails instead of silently falling back");
-}
 
-void balance_catalog_contract(const app::StartupIdentity& original) {
-  const auto root = std::filesystem::path(WORLD_SOURCE_ROOT) / "data";
-  const auto selected = app::load_identity(root, false, root / "catalog/balance.json");
-  const auto& catalog = *selected.content;
-  check(catalog.version().ends_with("-balance") &&
-            catalog.sha256() == core::sha256_hex(catalog.json()) &&
-            catalog.json() == core::read_text_file(selected.catalog_path, 4 * 1024 * 1024),
-        "balance policy retains the complete validated startup package and its identity");
-  for (const auto kind : {w::Petal::stick, w::Petal::magic_stick}) {
-    for (const auto& tier : w::rarity_registry) {
-      const auto& before = original.content->petal(kind).rarities[tier.kind];
-      const auto& after = catalog.petal(kind).rarities[tier.kind];
-      check(before && after && after->health == before->health && after->damage == before->damage &&
-                after->attributes.at("mob_health") == 2 * before->attributes.at("mob_health") &&
-                after->attributes.at("mob_damage") == 2 * before->attributes.at("mob_damage"),
-            "only the independent balance catalog doubles Stick summons, including Unique");
-    }
-  }
-  for (const auto& tier : w::rarity_registry) {
-    const auto& before = original.content->petal(w::Petal::jelly).rarities[tier.kind];
-    const auto& jelly = catalog.petal(w::Petal::jelly).rarities[tier.kind];
-    const auto& mark = catalog.petal(w::Petal::mark).rarities[tier.kind];
-    check(before && jelly && jelly->reload_seconds == 5.0 && before->reload_seconds == 10.0 &&
-              jelly->attributes.at("knockback") == 3 * before->attributes.at("knockback"),
-          "balance Jelly rules resolve the 5s reload and triple knockback for every rarity");
-    check(mark && mark->attributes.at("lock_in_hel") == 300,
-          "balance Marks confine for five minutes at every rarity");
-  }
-  const auto& eternal_mark = original.content->petal(w::Petal::mark).rarities[w::Rarity::eternal];
-  check(eternal_mark->attributes.at("lock_in_hel") == 3600,
-        "loading balance does not mutate the original catalog or its Mark duration");
-}
 
 void rift_catalog_contract(const w::WorldCatalog& world) {
   const auto root = std::filesystem::path(WORLD_SOURCE_ROOT);
@@ -484,8 +411,6 @@ int main() {
     enum_contracts(*identity.content);
     behavior_parameters();
     drop_chance_contract(*identity.content);
-    summon_buff_catalog_contract(identity);
-    balance_catalog_contract(identity);
     rift_catalog_contract(*identity.content);
     petal_reload_contract(*identity.content);
     unique_petal_contract(*identity.content);

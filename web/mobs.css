@@ -150,34 +150,6 @@ h2 span {
   margin-top: 4px;
   font: 13px/1.4 ui-monospace, monospace;
 }
-.cooling {
-  margin: 26px 0;
-}
-.cooling h2 {
-  padding-bottom: 14px;
-  border-bottom: 1px solid #dce3df;
-}
-#cooldowns {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(310px, 100%), 1fr));
-  gap: 0 28px;
-}
-#cooldowns .mob {
-  padding: 14px 0;
-}
-#cooldowns small {
-  margin: 0 0 0 auto;
-  font-weight: 600;
-  color: #82541a;
-}
-.empty {
-  margin: 0;
-  padding: 28px 16px;
-}
-.cooling .empty {
-  padding: 18px 0;
-  text-align: left;
-}
 @media (max-width: 820px) {
   .atlas {
     grid-template-columns: minmax(0, 1fr);

@@ -9,29 +9,7 @@ python3 tools/catalog/generate.py --self-test
 npm run catalog:check
 ```
 
-生成器同时生成主世界的 `catalog.json`、`summon-buff.json`、`balance.json` 和 C++ 枚举注册表，`--check` 同时校验四份产物。注册表随源码提交，正常 C++ 构建无需运行 Python。
-
-主世界默认使用原始 `catalog.json`。选择可选的召唤物强化目录：
-
-```sh
-npm start -- --catalog data/catalog/summon-buff.json
-# 直接运行原生服务端：
-build/world/native/world_host --catalog data/catalog/summon-buff.json
-```
-
-`summon-buff.json` 是完整的主世界目录，仅将 Stick、Magic Stick、Beetle Egg、Ant Egg 各稀有度的 `derived.attributes.mob_health`、`mob_damage` 乘以 1.3；Unique 沿用现有 Eternal 继承规则。原始 `raw` 证据、花瓣本体属性、其他召唤来源和野生怪物数值保持原值，调整在 `localSimulation.summonBuff` 中标为本地配置。召唤物直接读取所选目录的数值，生命值继续叠加 Summoner 天赋。
-
-独立的平衡目录 `balance.json` 包含 Stick / Magic Stick 召唤物生命、伤害 2 倍，Beetle Egg / Ant Egg 召唤物生命、伤害 1.3 倍，Jelly 回充 5 秒、击退 3 倍，以及全稀有度 Dark Mark 禁足 300 秒。该目录直接从原始目录复制后调整 `derived`，保留所有 `raw` 证据；不会叠乘 `summon-buff.json`，也不改变现有两个目录或默认选择。
-
-```sh
-npm start -- --catalog data/catalog/balance.json
-```
-
-`GET /world/accounts/policy` 的 `catalog` 字段返回服务端启动时实际加载并验证的完整 JSON 对象，包括所有花瓣、怪物、稀有度、原始证据及本地配置；Rift 返回自己的完整目录。响应直接复用加载时保留的 JSON，不在请求中重新读盘或解析。管理设置只改变同一响应中的账号策略，不会替换所选目录。
-
-客户端启动前保存完整 policy，通用显示适配器 [`web/catalog.js`](../web/catalog.js) 按实体 ID 和稀有度读取 `derived`。它沿 `_Util_GetPetals` / `_Util_GetMobs` 的调用结构动态定位工厂、虚函数和属性格式化入口，将规则接入原生面板；不再使用特定花瓣的常量字节窗口或绝对堆地址。默认、summon-buff、balance 和 Rift 共用这一流程。后续修改已有原生属性、回充、激活、数量和召唤 Mana 消耗无需新增花瓣专用代码或 policy 字段。支持复合参数、实体引用和原生属性行的增删；原始 `raw` 仍作为证据保留。原理、字段优先级和覆盖边界见 [catalog-display-hooks.md](protocol/catalog-display-hooks.md)。
-
-`npm run test:catalog-tooltips` 分别使用四个现有目录和一个自定义逐稀有度目录启动真实原客户端，通过原生 `_Util_GetPetals` / `_Util_GetMobs` 检查全部可导出实体的属性及 getter 值，并核对目录与 policy；报告位于 `reports/local/catalog-tooltips/`。`tests/catalog-adapter.test.mjs` 另外直接调用原生面板虚函数，验证本地化文本和内存增长后的行为，默认目录的原生导出须与存档逐字节一致。
+生成器生成主世界的 `catalog.json` 和 C++ 枚举注册表，`--check` 同时校验两份产物。注册表随源码提交，正常 C++ 构建无需运行 Python。
 
 `--catalog` 的相对路径基于启动时的工作目录。启动记录包含所选文件路径，启动及 health 记录均包含所选目录的 SHA-256。此选项只用于主世界，不能与 `--rift` 同用；Rift 仍固定加载现有的 `rift.json`，生成器的 `--rift` 行为不变。
 

@@ -2,7 +2,6 @@
 #include "app/session_profile.hpp"
 #include "app/world_router.hpp"
 #include "core/json.hpp"
-#include "net/admin_routes.hpp"
 #include "wire/identity.hpp"
 #include "wire/protocol.hpp"
 
@@ -133,20 +132,6 @@ void execute_sql(const std::filesystem::path& path, const char* sql) {
   require(result == SQLITE_OK, "Cannot install Mark failure fixture");
 }
 
-void set_cancel_confinement(store::Guests& guests, Fixture& fixture,
-                           const std::string& actor, bool cancel) {
-  const auto settings = guests.world_settings();
-  const auto body = "{\"version\":" + core::quote_json(std::to_string(settings.version)) +
-                    ",\"allowGuests\":true,\"baseDropMultiplier\":1,\"cancelMarkConfinement\":" +
-                    (cancel ? "true}" : "false}");
-  const auto result = net::handle_admin_request(
-      "PUT", "/world/admin/settings", "Bearer " + actor, "application/json", body,
-      guests, fixture.sessions, *fixture.catalog, {});
-  require(result.status == 200, "Cannot update Mark confinement through the admin API");
-  require(guests.world_settings().cancel_mark_confinement == cancel,
-          "Admin Mark confinement setting was not persisted");
-}
-
 void lifecycle_and_restart(const std::filesystem::path& path) {
   store::Guests guests(path);
   const auto caster_token = guests.identify("").token;
@@ -246,14 +231,10 @@ void lifecycle_and_restart(const std::filesystem::path& path) {
   }
 }
 
-void failed_commit_retries(const std::filesystem::path& path, bool cancel = false) {
+void failed_commit_retries(const std::filesystem::path& path) {
   store::Guests guests(path);
   Fixture fixture(guests);
   const auto caster_token = guests.identify("").token, token = guests.identify("").token;
-  if (cancel) {
-    execute_sql(path, "UPDATE guests SET is_admin=1;");
-    set_cancel_confinement(guests, fixture, caster_token, true);
-  }
   Client caster(fixture.sessions, caster_token), target(fixture.sessions, token);
   fixture.ready(caster);
   fixture.ready(target);
@@ -270,106 +251,13 @@ void failed_commit_retries(const std::filesystem::path& path, bool cancel = fals
           "Failed Mark commit moved the flower or partially saved unlock/deadline/version");
   execute_sql(path, "DROP TRIGGER fail_mark;");
   fixture.finish_mark(account, life);
-  require(guests.hel_until(token) == (cancel ? 0 : 1800003600) &&
-              fixture.router.hel_locked(account) == !cancel &&
+  require(guests.hel_until(token) == 1800003600 &&
+              fixture.router.hel_locked(account)  &&
               fixture.router.world_for(account)->map().map_id() == "hel",
           "A failed persistence attempt lost the completed Mark instead of retrying");
 }
 
-void global_confinement_setting(const std::filesystem::path& path) {
-  std::string caster_token, target_token;
-  {
-    store::Guests guests(path);
-    require(!guests.world_settings().cancel_mark_confinement,
-            "New worlds must use the original Mark confinement rules");
-    caster_token = guests.identify("").token;
-    target_token = guests.identify("").token;
-    execute_sql(path, "UPDATE guests SET is_admin=1;");
-    Fixture fixture(guests);
-    Client caster(fixture.sessions, caster_token), target(fixture.sessions, target_token);
-    fixture.ready(caster);
-    fixture.ready(target);
-    const auto account = target.session.account();
-    auto life = fixture.begin_mark(caster, target, world::Rarity::super);
-    fixture.finish_mark(account, life);
-    target.tick();
-    app::LogicalSession projection;
-    projection.identity = target_token;
-    projection.account = account;
-    projection.world = fixture.router.world_for(account);
-    require(app::stored_profile(guests, projection, *fixture.catalog, &fixture.router)
-                .hel_until.has_value(),
-            "Default Mark must publish a native confinement timer");
-    const auto version = guests.profile_version(target_token);
-    set_cancel_confinement(guests, fixture, caster_token, true);
-    require(guests.hel_until(target_token) == 0 && fixture.router.hel_until(account) == 0 &&
-                !fixture.router.hel_locked(account) &&
-                guests.profile_version(target_token) == version + 1 &&
-                !app::stored_profile(guests, projection, *fixture.catalog, &fixture.router).hel_until,
-            "Cancelling confinement must immediately clear saved/runtime/native countdowns");
-    life = fixture.begin_mark(caster, target, world::Rarity::eternal);
-    fixture.finish_mark(account, life);
-    target.tick();
-    require(guests.hel_until(target_token) == 0 && !fixture.router.hel_locked(account),
-            "Mark must still revive in Hel without confinement while cancellation is enabled");
-  }
-  {
-    store::Guests reopened(path);
-    require(reopened.world_settings().cancel_mark_confinement,
-            "Mark cancellation setting must survive restart");
-    Fixture fixture(reopened);
-    Client caster(fixture.sessions, caster_token), target(fixture.sessions, target_token);
-    fixture.ready(caster);
-    fixture.ready(target);
-    const auto account = target.session.account();
-    auto life = fixture.begin_mark(caster, target, world::Rarity::unique);
-    fixture.finish_mark(account, life);
-    target.tick();
-    require(reopened.hel_until(target_token) == 0 && !fixture.router.hel_locked(account),
-            "Restart must apply cancellation to new Unique Marks");
-    set_cancel_confinement(reopened, fixture, caster_token, false);
-    require(!fixture.router.hel_locked(account),
-            "Restoring default rules must not resurrect an old confinement deadline");
-    life = fixture.begin_mark(caster, target, world::Rarity::unique);
-    fixture.finish_mark(account, life);
-    target.tick();
-    require(reopened.hel_until(target_token) == 1800003600 && fixture.router.hel_locked(account) &&
-                !fixture.router.select_start_map(account, "garden"),
-            "Disabling cancellation must restore the inherited one-hour Unique confinement");
-    set_cancel_confinement(reopened, fixture, caster_token, true);
-    require(fixture.router.select_start_map(account, "garden"),
-            "Cancelling active confinement must immediately allow selecting another map");
-  }
-}
 
-void migration_preserves_confinement(const std::filesystem::path& directory) {
-  for (const auto schema : {35, 36}) {
-    const auto path = directory / ("schema-" + std::to_string(schema) + ".sqlite");
-    std::string token;
-    {
-      store::Guests guests(path);
-      token = guests.identify("").token;
-      guests.mark_in_hel(token, 1800000300);
-    }
-    const auto sql = "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-                     "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-                     "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-                     "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-                     "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-                     "ALTER TABLE shop_rotation DROP COLUMN refreshed_at;"
-                     "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-                     "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
-                     "DELETE FROM schema_migrations WHERE version>" + std::to_string(schema) +
-                     "; PRAGMA user_version=" + std::to_string(schema) + ";";
-    execute_sql(path, sql.c_str());
-    for (unsigned attempt = 0; attempt < 2; ++attempt) {
-      store::Guests migrated(path);
-      require(!migrated.world_settings().cancel_mark_confinement &&
-                  migrated.hel_until(token) == 1800000300,
-              "Upgrading schema 35/36 must preserve active deadlines and default to confinement");
-    }
-  }
-}
 
 void unavailable_hel_stays_confined() {
   auto catalog = std::make_shared<const world::WorldCatalog>(
@@ -393,11 +281,8 @@ int main() {
     TemporaryDirectory temporary;
     lifecycle_and_restart(temporary.path / "lifecycle.sqlite");
     failed_commit_retries(temporary.path / "rollback.sqlite");
-    failed_commit_retries(temporary.path / "unconfined-rollback.sqlite", true);
-    global_confinement_setting(temporary.path / "settings.sqlite");
-    migration_preserves_confinement(temporary.path);
     unavailable_hel_stays_confined();
-    std::cout << "Hel routing, native home profile, confinement, rollback and restart checks passed\n";
+    std::cout << "Hel routing, confinement and restart checks passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

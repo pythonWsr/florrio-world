@@ -54,8 +54,6 @@ class InteractionRules {
   [[nodiscard]] bool corrupted(core::LifeId life) const;
   [[nodiscard]] bool status_corrupted(core::LifeId life) const;
   [[nodiscard]] bool status_corrupted_account(core::AccountId account) const;
-  [[nodiscard]] bool unique_corruption_account(core::AccountId account) const;
-  [[nodiscard]] bool pvp_corrupted_account(core::AccountId account) const;
 
   enum class Attack {
     direct,

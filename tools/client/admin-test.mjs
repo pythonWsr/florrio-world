@@ -3,8 +3,8 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { startWorldHost } from './serve.mjs';
 import { accountFixture } from '../../tests/account-fixture.mjs';
+import { startWorldHost } from './serve.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
 
@@ -63,7 +63,7 @@ async function assertLayout() {
   const layout = await adminPage.evaluate(() => {
     const controls = [
       ...document.querySelectorAll(
-        '#user-editor input, #user-editor button, #notices-view input, #notices-view textarea, #notices-view button, #settings-view input, #settings-view button, #spawn-view input, #spawn-view button, #spawn-view select, #item-dialog input, #item-dialog button, .filters input, .roster-footer select, .roster-footer button',
+        '#user-editor input, #user-editor button, #settings-view input, #settings-view button, #spawn-view input, #spawn-view button, #spawn-view select, #item-dialog input, #item-dialog button, .filters input, .roster-footer select, .roster-footer button',
       ),
     ];
     return {
@@ -99,11 +99,11 @@ async function assertLayout() {
   );
 }
 async function register(username) {
-  return accountFixture(database, username, 'example-password', 320);
+  return accountFixture(database, username, 'example-password');
 }
 
 try {
-  host = await startWorldHost({ database, levelCap: 320 });
+  host = await startWorldHost({ database });
   const admin = await register('BrowserAdmin');
   const player = await register('GardenPlayer');
   await register('OceanPlayer');
@@ -136,20 +136,13 @@ try {
   await adminPage.locator('#console:not([hidden])').waitFor();
   await adminPage.getByText('GardenPlayer', { exact: true }).waitFor();
 
-  // The native HUD animates every level gained online. Start one level below the cap.
-  await adminPage.getByRole('button', { name: '编辑 GardenPlayer', exact: true }).click();
-  await adminPage.locator('#editor-content:not([hidden])').waitFor();
-  await adminPage.locator('#level').fill('319');
-  await adminPage.locator('#save-user').click();
-  await adminPage.locator('#user-status').filter({ hasText: '已保存，在线玩家已同步。' }).waitFor();
-
   observed = await observedPage(browser, host.url + '?token=' + player.token);
   await clickNative('Play as guest');
   await skipNativePasskey(observed.page);
   await clickNative('Ready');
   await until(
     () => readNativeUi(observed.page),
-    (labels) => labels.some((label) => label.text === 'Lvl 319'),
+    (labels) => labels.some((label) => label.text === 'Lvl 1'),
     'Original level HUD',
   );
   const gameViewport = observed.page.viewportSize();
@@ -308,7 +301,7 @@ try {
     );
   }
 
-  await adminPage.locator('#level').fill('320');
+  await adminPage.locator('#level').fill('5');
   assert.equal(await adminPage.locator('#stars').inputValue(), '0');
   await adminPage.locator('#stars').fill('12345');
   await editCount('user', 1, 2);
@@ -316,7 +309,7 @@ try {
   assert.equal(await adminPage.locator('#user-inventory select').count(), 0);
   assert.equal(await commonPetal('user', 5).locator('.game-icon-count').innerText(), '\u00d77');
   await adminPage.locator('#save-user').click();
-  await adminPage.locator('#user-status').filter({ hasText: '已保存，在线玩家已同步。' }).waitFor();
+  await adminPage.getByText('已保存，在线玩家已同步。', { exact: true }).waitFor();
   assert.equal(await adminPage.locator('#stars').inputValue(), '12345');
   assert.equal(
     withDatabase((db) => db.prepare('SELECT stars FROM profiles WHERE account=?').get(player.token).stars),
@@ -324,7 +317,7 @@ try {
   );
   await until(
     () => readNativeUi(observed.page),
-    (labels) => labels.some((label) => label.text === 'Lvl 320'),
+    (labels) => labels.some((label) => label.text === 'Lvl 5'),
     'Live native profile update',
   );
   assert.equal(
@@ -335,7 +328,7 @@ try {
   );
   await observed.page.screenshot({ path: path.join(output, 'native-level-updated.png') });
   checks.push(
-    'admin form updates Stars and inventory, removes surplus equipment and raises the native level from 319 to 320 without reconnecting',
+    'admin form updates Stars and inventory, removes surplus equipment and updates native level without reconnecting',
   );
 
   await editCount('user', 5, 8);
@@ -379,19 +372,20 @@ try {
   }
   await adminPage.locator('#settings-tab').click();
   await adminPage.locator('#settings-fields:not([disabled])').waitFor();
+  const multiplierInput = adminPage.locator('#base-drop-multiplier');
+  assert.equal(await multiplierInput.inputValue(), '1');
+  await multiplierInput.fill('5');
   const initialLevel = adminPage.locator('#initial-level');
-  const dailyLoginStars = adminPage.locator('#daily-login-stars');
   assert.equal(await initialLevel.inputValue(), '0');
-  assert.equal(await dailyLoginStars.inputValue(), '0');
   await initialLevel.fill('2');
-  await dailyLoginStars.fill('250');
   await adminPage.locator('#save-settings').click();
-  await adminPage.locator('#settings-status').filter({ hasText: '全局设置已保存。' }).waitFor();
+  await adminPage.getByText('全局设置已保存。', { exact: true }).waitFor();
   assert.equal(await initialLevel.inputValue(), '2');
-  assert.equal(await dailyLoginStars.inputValue(), '250');
+  assert.equal(await multiplierInput.inputValue(), '5');
   assert.equal(
-    withDatabase((db) => db.prepare('SELECT daily_login_stars AS amount FROM world_settings WHERE id=1').get().amount),
-    250,
+    withDatabase((db) =>
+      db.prepare('SELECT base_drop_multiplier FROM world_settings').get().base_drop_multiplier),
+    5,
   );
   await commonPetal('starter', 5).waitFor();
   await editCount('starter', 5, 4);
@@ -510,264 +504,6 @@ try {
   assert.ok(await adminPage.locator('#spawn-submit').isDisabled());
   await adminPage.screenshot({ path: path.join(output, 'spawn-pyramid-mobile.png'), fullPage: true });
   checks.push('map geometry renders; zoom, point selection, rarity/count choice, stale-map drafts, actual spawning and Pyramid switching work on desktop/mobile');
-
-  await adminPage.locator('#notices-tab').click();
-  assert.ok(await adminPage.locator('#send-notice').isDisabled());
-  await adminPage.locator('#notice-message').fill('中'.repeat(171));
-  assert.equal(await adminPage.locator('#notice-length').innerText(), '513 / 512 字节');
-  assert.ok(await adminPage.locator('#send-notice').isDisabled());
-  const notice = 'Admin notice 中文';
-  await adminPage.locator('#notice-message').fill(notice);
-  await adminPage.locator('#notice-color').fill('#ff6633');
-  assert.equal(await adminPage.locator('#notice-color-hex').inputValue(), '#ff6633');
-  await adminPage.locator('#notice-color-hex').fill('#12abef');
-  assert.equal(await adminPage.locator('#notice-color').inputValue(), '#12abef');
-  assert.equal(
-    await adminPage.locator('#notice-preview').evaluate((node) => getComputedStyle(node).color),
-    'rgb(18, 171, 239)',
-  );
-  await observed.page.evaluate((target) => {
-    window.__adminNoticeColors = [];
-    const fillText = CanvasRenderingContext2D.prototype.fillText;
-    CanvasRenderingContext2D.prototype.fillText = function (text, ...args) {
-      if (String(text).includes(target)) window.__adminNoticeColors.push(this.fillStyle);
-      return fillText.call(this, text, ...args);
-    };
-  }, notice);
-  for (const width of [1440, 390, 360]) {
-    await adminPage.setViewportSize({ width, height: 900 });
-    await assertLayout();
-    await adminPage.screenshot({
-      path: path.join(output, `notices-${width}.png`),
-      fullPage: true,
-    });
-  }
-  await adminPage.locator('#send-notice').click();
-  await adminPage.locator('#notice-status').filter({ hasText: '已发送至 1 位在线玩家。' }).waitFor();
-  assert.equal(await adminPage.locator('#notice-message').inputValue(), '');
-  await until(
-    () => readNativeUi(observed.page),
-    (labels) => labels.some((label) => label.text === notice),
-    'Native system notice',
-  );
-  assert.deepEqual(
-    await observed.page.evaluate(() => [...new Set(window.__adminNoticeColors)]),
-    ['#12abef'],
-    'The original canvas must draw the notice in the selected RGB color',
-  );
-  await observed.page.screenshot({ path: path.join(output, 'native-system-notice.png') });
-  await adminPage.locator('#notice-message').fill('保留失败草稿');
-  await adminPage.route(
-    '**/world/admin/notices',
-    (route) =>
-      route.fulfill({
-        status: 503,
-        contentType: 'application/json',
-        body: '{"error":"admin-unavailable"}',
-      }),
-    { times: 1 },
-  );
-  await adminPage.locator('#send-notice').click();
-  await adminPage.locator('#notice-status.error').waitFor();
-  assert.equal(await adminPage.locator('#notice-message').inputValue(), '保留失败草稿');
-  assert.ok(await adminPage.locator('#send-notice').isEnabled());
-  checks.push(
-    'global notices validate UTF-8 byte length, sync color controls, fit mobile, preserve failed drafts and render in the selected color in the original client',
-  );
-
-  await adminPage.locator('#settings-tab').click();
-  await adminPage.locator('#settings-fields:not([disabled])').waitFor();
-  assert.ok(await adminPage.locator('#allow-guests').isChecked());
-  assert.equal(await adminPage.locator('#cancel-mark-confinement').isChecked(), false);
-  await adminPage.locator('#cancel-mark-confinement').check();
-  assert.equal(await adminPage.locator('#settings-dirty').innerText(), '有未保存修改');
-  const multiplierInput = adminPage.locator('#base-drop-multiplier');
-  const areaPerMob = adminPage.locator('#area-per-mob');
-  const gardenArea = adminPage.locator('#area-per-mob-overrides input[data-map="garden"]');
-  const jungleArea = adminPage.locator('#area-per-mob-overrides input[data-map="jungle"]');
-  const oceanArea = adminPage.locator('#area-per-mob-overrides input[data-map="ocean"]');
-  assert.equal(await areaPerMob.inputValue(), '1000000');
-  assert.equal(await adminPage.locator('.spawn-area-details').getAttribute('open'), null);
-  await adminPage.locator('.spawn-area-details summary').click();
-  assert.equal(await gardenArea.inputValue(), '1100000');
-  assert.equal(await jungleArea.inputValue(), '1050000');
-  assert.equal(await oceanArea.inputValue(), '');
-  for (const invalid of ['', '0', '-1', '1.5', '4294967296']) {
-    await areaPerMob.fill(invalid);
-    assert.equal(await areaPerMob.evaluate((input) => input.checkValidity()), false);
-  }
-  await areaPerMob.fill('2000000');
-  for (const invalid of ['0', '-1', '1.5', '4294967296']) {
-    await gardenArea.fill(invalid);
-    assert.equal(await gardenArea.evaluate((input) => input.checkValidity()), false);
-  }
-  await gardenArea.fill('1500000');
-  await jungleArea.fill('');
-  await oceanArea.fill('2500000');
-  const superCooldown = adminPage.locator('#super-spawn-cooldown');
-  const rockCooldown = adminPage.locator('#super-spawn-overrides input[data-type="1"]');
-  assert.equal(await superCooldown.inputValue(), '900');
-  await adminPage.locator('.super-cooldown-details summary').click();
-  assert.equal(await rockCooldown.inputValue(), '');
-  await rockCooldown.fill('0');
-  await superCooldown.fill('300');
-  const squadLimit = adminPage.locator('#squad-level-limit');
-  assert.equal(await squadLimit.inputValue(), '20');
-  for (const valid of ['200', '319']) {
-    await squadLimit.fill(valid);
-    assert.equal(await squadLimit.evaluate((input) => input.checkValidity()), true);
-  }
-  for (const invalid of ['', '-1', '1.5', '320']) {
-    await squadLimit.fill(invalid);
-    assert.equal(await squadLimit.evaluate((input) => input.checkValidity()), false);
-  }
-  await squadLimit.fill('7');
-  assert.equal(await multiplierInput.inputValue(), '1');
-  for (const invalid of ['', '0', '-1', '1.5', '4294967296']) {
-    await multiplierInput.fill(invalid);
-    assert.equal(await multiplierInput.evaluate((input) => input.checkValidity()), false);
-  }
-  await multiplierInput.fill('5');
-  assert.equal(await adminPage.locator('#settings-dirty').innerText(), '有未保存修改');
-  await adminPage.locator('#allow-guests').uncheck();
-  withDatabase((db) => db.exec('UPDATE world_settings SET version=version+1'));
-  await adminPage.locator('#save-settings').click();
-  await adminPage.locator('#settings-status.error').waitFor();
-  assert.equal(await areaPerMob.inputValue(), '2000000');
-  assert.equal(await gardenArea.inputValue(), '1500000');
-  assert.equal(await jungleArea.inputValue(), '');
-  assert.equal(await oceanArea.inputValue(), '2500000');
-  assert.equal(await superCooldown.inputValue(), '300');
-  assert.equal(await rockCooldown.inputValue(), '0');
-  assert.equal(await adminPage.locator('#allow-guests').isChecked(), false);
-  assert.equal(await multiplierInput.inputValue(), '5');
-  assert.equal(await squadLimit.inputValue(), '7');
-  assert.equal(
-    withDatabase((db) => db.prepare('SELECT allow_guests FROM world_settings').get().allow_guests),
-    1,
-  );
-  assert.equal(
-    withDatabase(
-      (db) =>
-        db.prepare('SELECT base_drop_multiplier FROM world_settings').get().base_drop_multiplier,
-    ),
-    1,
-  );
-  await adminPage.locator('#reload-settings').click();
-  await until(
-    () => adminPage.locator('#allow-guests').isChecked(),
-    Boolean,
-    'Reload guest policy conflict',
-  );
-  assert.equal(await multiplierInput.inputValue(), '1');
-  assert.equal(await squadLimit.inputValue(), '20');
-  assert.equal(await adminPage.locator('#cancel-mark-confinement').isChecked(), false);
-  await adminPage.locator('#cancel-mark-confinement').check();
-  assert.equal(await areaPerMob.inputValue(), '1000000');
-  assert.equal(await gardenArea.inputValue(), '1100000');
-  await areaPerMob.fill('2000000');
-  await gardenArea.fill('1500000');
-  await jungleArea.fill('');
-  await oceanArea.fill('2500000');
-  assert.equal(await superCooldown.inputValue(), '900');
-  assert.equal(await rockCooldown.inputValue(), '');
-  await superCooldown.fill('600');
-  await rockCooldown.fill('1200');
-  await adminPage.locator('.super-cooldown-details summary').click();
-  await adminPage.locator('#allow-guests').uncheck();
-  await multiplierInput.fill('5');
-  await squadLimit.fill('7');
-  await adminPage.locator('#save-settings').click();
-  await adminPage.locator('#settings-status').filter({ hasText: '全局设置已保存。' }).waitFor();
-  assert.equal(await multiplierInput.inputValue(), '5');
-  assert.equal(await adminPage.locator('#cancel-mark-confinement').isChecked(), true);
-  assert.equal(withDatabase((db) => db.prepare('SELECT cancel_mark_confinement FROM world_settings').get().cancel_mark_confinement), 1);
-  assert.equal(await superCooldown.inputValue(), '600');
-  assert.equal(await areaPerMob.inputValue(), '2000000');
-  assert.equal(await gardenArea.inputValue(), '1500000');
-  assert.equal(await jungleArea.inputValue(), '');
-  assert.equal(await oceanArea.inputValue(), '2500000');
-  assert.equal(withDatabase((db) => db.prepare('SELECT area_per_mob FROM world_settings').get().area_per_mob), 2000000);
-  assert.deepEqual(withDatabase((db) => db.prepare('SELECT map_id,area_per_mob FROM spawn_area_overrides ORDER BY map_id').all()).map((row) => [row.map_id, row.area_per_mob]), [
-    ['garden', 1500000], ['ocean', 2500000], ['pyramid', 700000],
-  ]);
-  assert.equal(await rockCooldown.inputValue(), '1200');
-  assert.equal(
-    withDatabase((db) => db.prepare('SELECT squad_level_limit FROM world_settings').get().squad_level_limit),
-    7,
-  );
-  assert.equal(
-    withDatabase(
-      (db) =>
-        db.prepare('SELECT base_drop_multiplier FROM world_settings').get().base_drop_multiplier,
-    ),
-    5,
-  );
-  for (const width of [1440, 390, 360]) {
-    await adminPage.setViewportSize({ width, height: 900 });
-    await assertLayout();
-    await adminPage.screenshot({
-      path: path.join(output, `settings-${width}.png`),
-      fullPage: true,
-    });
-  }
-  const accountCount = () =>
-    withDatabase((db) => db.prepare('SELECT count(*) AS n FROM guests').get().n);
-  const beforeRedirects = accountCount();
-  for (const { savedToken, query } of [
-    {},
-    { savedToken: 'malformed' },
-    { savedToken: 'a'.repeat(64) },
-    { savedToken: player.token, query: '?token=invalid' },
-    { savedToken: player.token, query: '?token=' + 'a'.repeat(64) },
-  ]) {
-    const visitor = await browser.newContext();
-    try {
-      if (savedToken) {
-        await visitor.addInitScript(
-          (token) => localStorage.setItem('cp6_player_id', token),
-          savedToken,
-        );
-      }
-      const page = await visitor.newPage();
-      const clientRequests = [];
-      page.on('request', (request) => {
-        if (new URL(request.url()).pathname === '/client.js') clientRequests.push(request.url());
-      });
-      await page.goto(host.url + (query || ''));
-      await page.waitForURL(host.url + 'register');
-      assert.deepEqual(clientRequests, [], 'Redirected visits must never load the original client');
-    } finally {
-      await visitor.close();
-    }
-  }
-  assert.equal(accountCount(), beforeRedirects, 'Redirects must not allocate guest accounts');
-  const beforeReload = observed.requests.length;
-  await observed.page.reload();
-  await until(
-    () => observed.page.evaluate(() => Boolean(window.Module?.calledRun)),
-    Boolean,
-    'Original runtime after policy verification',
-  );
-  assert.equal(observed.page.url(), host.url);
-  const startupPaths = observed.requests
-    .slice(beforeReload)
-    .map((request) => new URL(request.url).pathname);
-  assert.ok(
-    startupPaths.indexOf('/world/accounts/policy') < startupPaths.indexOf('/world/accounts/verify'),
-  );
-  assert.ok(startupPaths.indexOf('/world/accounts/verify') < startupPaths.indexOf('/client.js'));
-  checks.push(
-    'disabled guests redirect missing, malformed and unknown tokens before client load; valid stored account starts after verification',
-  );
-  await adminPage.locator('#allow-guests').check();
-  await adminPage.locator('#save-settings').click();
-  await adminPage.locator('#settings-status').filter({ hasText: '全局设置已保存。' }).waitFor();
-  const guest = await observedPage(browser, host.url);
-  await guest.context.close();
-  checks.push(
-    'global settings validate and persist the base drop multiplier, preserve conflicted drafts, fit desktop and mobile, and re-enable anonymous startup',
-  );
 
   await observed.context.close();
   await adminPage.locator('#users-tab').click();

@@ -330,8 +330,7 @@ void native_admin_channels(const std::filesystem::path& path) {
   drain({&admin, &resumed});
   require(resumed.consumer.has("Map broadcasts require administrator permission.") &&
               resumed.consumer.has("Global broadcasts require administrator permission.") &&
-              !admin.consumer.has("revoked-map") && !admin.consumer.has("revoked-global") &&
-              guests.admin_audit_logs(20).empty(),
+              !admin.consumer.has("revoked-map") && !admin.consumer.has("revoked-global"),
           "Revoked administrators retained Map or Global authority");
   administrator(path, ordinary->identity, true);
   const auto promoted_again = admin_marker(resumed.poll());
@@ -463,116 +462,6 @@ void channel_delivery(const std::filesystem::path& path) {
 
 world::GardenMap map(std::string_view id);
 
-void slash_text_and_native_channels(const std::filesystem::path& path) {
-  florr::store::Guests guests(path);
-  const auto catalog = florr::test::current_catalog();
-  world::WorldInstance garden(core::WorldInstanceId(1), map("garden"), 1, catalog);
-  app::WorldRouter router(garden, catalog);
-  router.register_map(std::make_shared<const world::GardenMap>(map("desert")));
-  app::Sessions sessions(guests, &garden, "social-test/1", &router);
-  auto alice = named(sessions, guests, "Alice");
-  {
-    sqlite3* db{};
-    require(sqlite3_open(path.string().c_str(), &db) == SQLITE_OK, "Cannot open admin fixture");
-    const auto promoted = sqlite3_exec(db, "UPDATE guests SET is_admin=1", nullptr, nullptr, nullptr);
-    sqlite3_close(db);
-    require(promoted == SQLITE_OK, "Cannot promote broadcast fixture");
-  }
-  auto bob = named(sessions, guests, "Bobby");
-  auto eve = named(sessions, guests, "Evelyn");
-  const auto remote_account = eve->session.account();
-  require(router.select_start_map(remote_account, "desert"), "Cannot select the remote map");
-  eve->poll();
-  eve->control(client_command::ready, {1});
-  router.step(0.05);
-  eve->poll();
-  const auto* remote = eve->session.active_world();
-  const auto* player = remote ? remote->players().find_account(remote_account) : nullptr;
-  require(remote && remote->map().map_id() == "desert" && player &&
-              player->phase == florr::sim::PlayerPhase::alive,
-          "Cannot prepare cross-map broadcast recipient");
-  wire::PlayerSettings silent;
-  silent.local_chat = false;
-  eve->settings(silent);
-  clear({alice.get(), bob.get(), eve.get()});
-
-  bob->chat("/guild-create Accidental AC");
-  const auto ignored = "/guild-create Legacy LG";
-  bob->control(client_command::chat_command, wire::Writer{}.cstring(ignored).bytes);
-  drain({alice.get(), bob.get(), eve.get()});
-  require(!guests.guild(bob->identity) && bob->consumer.ack == bob->sequence &&
-              alice->consumer.message("/guild-create Accidental AC").chat &&
-              !alice->consumer.has(ignored) && !bob->consumer.has(ignored),
-          "Slash chat executed a command or an ignored text event failed to ACK");
-  wire::Writer records;
-  records.varuint(++bob->sequence).varuint(client_command::chat_command).cstring(ignored);
-  records.varuint(++bob->sequence).varuint(client_command::guild_create).cstring("Native").cstring("NT");
-  wire::transform_reliable_body(records.bytes);
-  bob->consume(bob->send(wire::Writer{}.u8(transport::client_reliable).varuint(0)
-                             .append(records.bytes).bytes));
-  drain({bob.get()});
-  const auto guild = guests.guild(bob->identity);
-  require(guild && guild->name == "Native" && bob->consumer.ack == bob->sequence,
-          "The ignored text event interrupted a subsequent guild event in the same batch");
-
-  clear({alice.get(), bob.get(), eve.get()});
-  bob->chat("!all ordinary");
-  bob->chat("forged-global", 5);
-  bob->chat("forged-map", 4);
-  drain({alice.get(), bob.get(), eve.get()});
-  for (const auto* recipient : {alice.get(), bob.get()}) {
-    const auto& message = recipient->consumer.message("!all ordinary");
-    require(message.chat && message.channel == 0 && message.sender == "Bobby",
-            "The removed broadcast prefix must be literal local chat for non-administrators");
-  }
-  require(!eve->consumer.has("ordinary") && !alice->consumer.has("forged-global") &&
-              !bob->consumer.has("forged-global") && !eve->consumer.has("forged-global") &&
-              !alice->consumer.has("forged-map") && !bob->consumer.has("forged-map") &&
-              !eve->consumer.has("forged-map") &&
-              bob->consumer.has("Map broadcasts require administrator permission.") &&
-              bob->consumer.count("Global broadcasts require administrator permission.") == 1 &&
-              bob->consumer.ack == bob->sequence && guests.admin_audit_logs(20).empty(),
-          "Non-administrator broadcasts must be privately rejected without delivery or audit");
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!all announcement");
-  drain({alice.get(), bob.get(), eve.get()});
-  for (const auto* recipient : {alice.get(), bob.get()}) {
-    const auto& message = recipient->consumer.message("!all announcement");
-    require(message.chat && message.channel == 0 && message.sender == "Alice",
-            "The removed broadcast prefix must be literal local chat for administrators");
-  }
-  require(!eve->consumer.has("announcement") && guests.admin_audit_logs(20).empty(),
-          "The removed broadcast prefix must not broadcast across maps or create a notice audit");
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("native-global", 5);
-  alice->chat("native-map", 4);
-  drain({alice.get(), bob.get(), eve.get()});
-  for (const auto* recipient : {alice.get(), bob.get(), eve.get()}) {
-    const auto& message = recipient->consumer.message("native-global");
-    require(message.chat && message.channel == 5 && message.sender == "Alice" &&
-                message.level == guests.level(alice->identity) &&
-                recipient->consumer.count("native-global") == 1,
-            "Global must send one native channel message with unmodified body and sender across maps");
-  }
-  for (const auto* recipient : {alice.get(), bob.get()}) {
-    const auto& message = recipient->consumer.message("native-map");
-    require(message.chat && message.channel == 4 && message.sender == "Alice" &&
-                recipient->consumer.count("native-map") == 1,
-            "Map must send one native channel message with unmodified body and sender");
-  }
-  const auto audits = guests.admin_audit_logs(20);
-  require(!eve->consumer.has("native-map") && audits.size() == 1 &&
-              audits.front().action == "notice" && audits.front().target_id == "Global" &&
-              audits.front().summary.find("native-global") != std::string::npos,
-          "Native Global must retain its audit while Map remains scoped to its world");
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!help");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(!alice->consumer.has("!all") && alice->consumer.has("/global") &&
-              alice->consumer.has("/map") && bob->consumer.messages.empty() &&
-              eve->consumer.messages.empty(),
-          "Administrator help must advertise only native broadcast channels and stay private");
-}
 
 void squads_and_guilds(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
@@ -1216,7 +1105,7 @@ void configurable_squad_levels(const std::filesystem::path& path) {
     require(promoted == SQLITE_OK, "Cannot promote squad settings fixture");
     const auto limit = [&](std::int64_t value) {
       require(guests.admin_update_settings(alice->identity, guests.world_settings().version,
-                                           true, 1, std::nullopt, value).committed,
+                                           true, value).committed,
               "Cannot update squad level policy");
     };
     enter(world, {alice.get(), bob.get()});
@@ -1315,7 +1204,7 @@ void cross_map_channels(const std::filesystem::path& path) {
             "A non-administrator broadcast leaked across maps or echoed to the sender");
   }
   require(alice->consumer.count("Global broadcasts require administrator permission.") == 1 &&
-              alice->consumer.ack == alice->sequence && guests.admin_audit_logs(20).empty() &&
+              alice->consumer.ack == alice->sequence &&
               bob->consumer.has("Map broadcasts require administrator permission.") &&
               remote->consumer.has("whisper-across-maps") &&
               !bob->consumer.has("whisper-across-maps"),
@@ -2223,303 +2112,6 @@ void chat_sender_color_identities(const std::filesystem::path& path) {
           "Non-guild player local chat must carry empty guild_tag");
 }
 
-void admin_chat_commands(const std::filesystem::path& path) {
-  florr::store::Guests guests(path);
-  const auto catalog = florr::test::current_catalog();
-  world::WorldInstance garden(core::WorldInstanceId(1), map("garden"), 1, catalog);
-  app::WorldRouter router(garden, catalog);
-  router.register_map(std::make_shared<const world::GardenMap>(map("desert")));
-  router.register_map(std::make_shared<const world::GardenMap>(map("hel")));
-  app::Sessions sessions(guests, &garden, "social-test/1", &router);
-
-  auto alice = named(sessions, guests, "AdminAlice");
-  {
-    sqlite3* db{};
-    require(sqlite3_open(path.string().c_str(), &db) == SQLITE_OK, "Cannot open admin cmd fixture");
-    const auto promoted = sqlite3_exec(db, "UPDATE guests SET is_admin=1", nullptr, nullptr, nullptr);
-    sqlite3_close(db);
-    require(promoted == SQLITE_OK, "Cannot promote admin cmd fixture");
-  }
-  auto bob = named(sessions, guests, "CmdBob");
-  auto eve = named(sessions, guests, "CmdEve");
-
-  // Put AdminAlice and CmdBob alive in garden; put CmdEve alive in desert.
-  require(router.select_start_map(eve->session.account(), "desert"), "Select desert for CmdEve");
-  eve->poll();
-  alice->control(client_command::ready, {1});
-  bob->control(client_command::ready, {1});
-  eve->control(client_command::ready, {1});
-  router.step(0.05);
-  drain({alice.get(), bob.get(), eve.get()});
-  clear({alice.get(), bob.get(), eve.get()});
-
-  // 1. Non-admin cannot execute any admin chat command.
-  const auto count_super_rocks = [&] {
-    std::size_t n{};
-    for (const auto& mob : garden.rare_mobs()) {
-      if (mob.kind == world::Mob::rock && mob.rarity == world::Rarity::super) ++n;
-    }
-    return n;
-  };
-  const auto owned_count = [&](const std::string& token, world::Petal kind, world::Rarity rarity) {
-    const auto type = world::client_petal(kind);
-    const auto rar = world::client_rarity(rarity);
-    for (const auto& item : guests.administrative_inventory(token)) {
-      if (item.type == type && item.rarity == rar) return item.count;
-    }
-    return std::int64_t{0};
-  };
-  bob->chat("!spawn rock super 2");
-  bob->chat("!give CmdBob yinyang ultra 5");
-  bob->chat("!giveall all clover super 3");
-  bob->chat("!giverandom 2 clover super 3");
-  bob->chat("!givestar CmdBob 10k");
-  bob->chat("!giveallstar all 10k");
-  bob->chat("!giverandomstar 2 10k");
-  bob->chat("!ban AdminAlice 1h");
-  bob->chat("!unhel CmdEve");
-  bob->chat("!tp desert");
-  bob->chat("!undo");
-  bob->chat("!help");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(count_super_rocks() == 0 &&
-              owned_count(bob->identity, world::Petal::yin_yang, world::Rarity::ultra) == 0 &&
-              owned_count(alice->identity, world::Petal::clover, world::Rarity::super) == 0 &&
-              !guests.ban_until(alice->identity, sessions.unix_seconds()).has_value() &&
-              guests.admin_audit_logs(20).empty(),
-          "Non-admin chat must never trigger admin commands or create audit logs");
-
-  // 2. !help delivers private instructions only to the admin.
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!help");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(alice->consumer.has("[ADMIN 指令帮助]") && !bob->consumer.has("[ADMIN 指令帮助]"),
-          "!help must deliver private instructions only to the admin");
-
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!help", 5);  // Global channel must not turn a command into an announcement.
-  drain({alice.get(), bob.get(), eve.get()});
-  require(alice->consumer.has("[ADMIN 指令帮助]") && !bob->consumer.has("!help") &&
-              !eve->consumer.has("!help") && guests.admin_audit_logs(20).empty(),
-          "Global admin command must stay private and must not create a notice");
-
-  // 3. !spawn + !undo spawns and despawns surviving mobs.
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!spawn rock super 2");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(count_super_rocks() == 2 && alice->consumer.has("已生成 2 只 Super Rock") &&
-              !bob->consumer.has("已生成 2 只"),
-          "!spawn must spawn tracked mobs and notify only the admin");
-  alice->chat("!undo");
-  drain({alice.get(), bob.get()});
-  require(count_super_rocks() == 0 && alice->consumer.has("共清除 2 只存活怪物"),
-          "!undo must despawn surviving mobs from the admin's latest !spawn");
-
-  // 4. !give (multi-word petal name with quotes or spaces) + !undo.
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!give CmdBob \"Yin Yang\" ultra 5");
-  drain({alice.get(), bob.get()});
-  require(owned_count(bob->identity, world::Petal::yin_yang, world::Rarity::ultra) == 5 &&
-              alice->consumer.has("已向 CmdBob 发放 Ultra Yin Yang"),
-          "!give must add petals to the target player and record audit");
-  alice->chat("!undo");
-  drain({alice.get(), bob.get()});
-  require(owned_count(bob->identity, world::Petal::yin_yang, world::Rarity::ultra) == 0,
-          "!undo must revert !give cleanly");
-
-  // 5. !giveall all & online + !undo (latest and explicit ID).
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!giveall all clover super 3");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(owned_count(alice->identity, world::Petal::clover, world::Rarity::super) == 3 &&
-              owned_count(bob->identity, world::Petal::clover, world::Rarity::super) == 3 &&
-              owned_count(eve->identity, world::Petal::clover, world::Rarity::super) == 3,
-          "!giveall all must grant petals to every account");
-  const auto giveall_id = guests.admin_audit_logs(5).front().id;
-  alice->chat("!undo #" + std::to_string(giveall_id));
-  drain({alice.get(), bob.get(), eve.get()});
-  require(owned_count(alice->identity, world::Petal::clover, world::Rarity::super) == 0 &&
-              owned_count(bob->identity, world::Petal::clover, world::Rarity::super) == 0 &&
-              owned_count(eve->identity, world::Petal::clover, world::Rarity::super) == 0,
-          "!undo #<id> must revert !giveall across every account");
-
-  alice->chat("!giveall online basic mythic 2");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(owned_count(bob->identity, world::Petal::basic, world::Rarity::mythic) == 2 &&
-              owned_count(eve->identity, world::Petal::basic, world::Rarity::mythic) == 2,
-          "!giveall online must grant petals to all online players");
-  alice->chat("!undo");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(owned_count(bob->identity, world::Petal::basic, world::Rarity::mythic) == 0 &&
-              owned_count(eve->identity, world::Petal::basic, world::Rarity::mythic) == 0,
-          "!undo must revert !giveall online");
-
-  // 6. !ban / !unban + self-ban rejection + !undo.
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!ban AdminAlice 1h");
-  drain({alice.get()});
-  require(!guests.ban_until(alice->identity, sessions.unix_seconds()).has_value() &&
-              alice->consumer.has("不能封禁自己"),
-          "!ban must reject banning self");
-  alice->chat("!ban CmdBob 1h");
-  drain({alice.get(), bob.get()});
-  require(guests.ban_until(bob->identity, sessions.unix_seconds()).has_value(),
-          "!ban must ban the target player");
-  alice->chat("!unban CmdBob");
-  drain({alice.get(), bob.get()});
-  require(!guests.ban_until(bob->identity, sessions.unix_seconds()).has_value(),
-          "!unban must lift the ban");
-  alice->chat("!undo");  // Undo unban -> restores active ban
-  drain({alice.get()});
-  require(guests.ban_until(bob->identity, sessions.unix_seconds()).has_value(),
-          "!undo of !unban must restore previous ban");
-  const auto ban_id = [&] {
-    for (const auto& entry : guests.admin_audit_logs(10)) {
-      if (entry.action == "ban" && entry.undone_at.empty()) return entry.id;
-    }
-    return std::int64_t{0};
-  }();
-  require(ban_id > 0, "Active ban audit record must exist");
-  alice->chat("!undo " + std::to_string(ban_id));
-  drain({alice.get()});
-  require(!guests.ban_until(bob->identity, sessions.unix_seconds()).has_value(),
-          "!undo of !ban must restore unbanned state");
-
-  // 7. !tp: same-map coordinates, cross-map player, and Chinese map alias.
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!tp 1500 1600");
-  drain({alice.get()});
-  const auto* alice_in_garden = garden.players().find_account(alice->session.account());
-  const auto* alice_body = alice_in_garden ? garden.bodies().find(alice_in_garden->body) : nullptr;
-  require(alice_body && std::abs(alice_body->position.x - 1500.0) < 1.0 &&
-              std::abs(alice_body->position.y - 1600.0) < 1.0,
-          "!tp x y must relocate the admin in the current map");
-
-  alice->chat("!tp CmdEve");
-  router.step(0.05);
-  drain({alice.get(), eve.get()});
-  alice->receipt();
-  require(alice->session.active_world() &&
-              alice->session.active_world()->map().map_id() == "desert",
-          "!tp <player> must teleport admin across maps to the target player's world");
-
-  alice->chat("!tp 花园");
-  router.step(0.05);
-  drain({alice.get()});
-  alice->receipt();
-  require(alice->session.active_world() &&
-              alice->session.active_world()->map().map_id() == "garden",
-          "!tp <map alias> must teleport admin back to garden");
-
-  // 8. !unhel: release Hel confinement (stay vs move to garden) + !undo restore.
-  clear({alice.get(), bob.get(), eve.get()});
-  {
-    const auto* eve_in_desert =
-        eve->session.active_world()->players().find_account(eve->session.account());
-    require(eve_in_desert && eve_in_desert->life.valid(), "CmdEve must be alive before Hel confinement");
-    const auto op = router.admin_teleport(eve->session.account(), eve_in_desert->controller,
-                                          eve_in_desert->life, "hel", std::nullopt);
-    require(op.committed(), "Move CmdEve into Hel for !unhel test");
-    router.step(0.05);
-    drain({eve.get()});
-    eve->receipt();
-    require(eve->session.active_world() &&
-                eve->session.active_world()->map().map_id() == "hel",
-            "CmdEve must be alive in Hel");
-    const double deadline = sessions.unix_seconds() + 300;
-    guests.mark_in_hel(eve->identity, deadline);
-    router.restore_hel_until(eve->session.account(), deadline);
-    require(router.hel_locked(eve->session.account()), "CmdEve must be locked in Hel");
-  }
-  clear({alice.get(), eve.get()});
-  alice->chat("!unhel CmdEve stay");
-  drain({alice.get(), eve.get()});
-  require(!router.hel_locked(eve->session.account()) && guests.hel_until(eve->identity) == 0 &&
-              eve->session.active_world()->map().map_id() == "hel",
-          "!unhel <player> stay must clear confinement while keeping the player in Hel");
-  alice->chat("!undo");
-  drain({alice.get(), eve.get()});
-  require(router.hel_locked(eve->session.account()) &&
-              guests.hel_until(eve->identity) > sessions.unix_seconds(),
-          "!undo of !unhel must restore active Hel confinement");
-  clear({alice.get(), eve.get()});
-  alice->chat("!unhel CmdEve");
-  router.step(0.05);
-  drain({alice.get(), eve.get()});
-  eve->receipt();
-  require(!router.hel_locked(eve->session.account()) && guests.hel_until(eve->identity) == 0 &&
-              eve->session.active_world() &&
-              eve->session.active_world()->map().map_id() == "garden" &&
-              eve->consumer.has("解除你的地狱禁足并将你送回花园"),
-          "!unhel <player> must clear confinement, move the live player to Garden, and notify them");
-
-  // 9. !giverandom (random N players petal grant) + !undo.
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!giverandom 2 clover super 4");
-  drain({alice.get(), bob.get(), eve.get()});
-  {
-    const auto a = owned_count(alice->identity, world::Petal::clover, world::Rarity::super);
-    const auto b = owned_count(bob->identity, world::Petal::clover, world::Rarity::super);
-    const auto e = owned_count(eve->identity, world::Petal::clover, world::Rarity::super);
-    const int winners = (a == 4 ? 1 : 0) + (b == 4 ? 1 : 0) + (e == 4 ? 1 : 0);
-    require(winners == 2 && (a + b + e) == 8 && alice->consumer.has("影响 2 人"),
-            "!giverandom 2 must grant the petal to exactly two distinct players");
-  }
-  alice->chat("!undo");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(owned_count(alice->identity, world::Petal::clover, world::Rarity::super) == 0 &&
-              owned_count(bob->identity, world::Petal::clover, world::Rarity::super) == 0 &&
-              owned_count(eve->identity, world::Petal::clover, world::Rarity::super) == 0,
-          "!undo must revert !giverandom cleanly");
-
-  // 10. One-click Star commands: !givestar, !giveallstar, !giverandomstar + !undo.
-  const auto stars_of = [&](const std::string& token) {
-    for (const auto& u : guests.admin_users()) {
-      if (u.account == token) return u.stars;
-    }
-    return std::uint32_t{0};
-  };
-  const auto s_alice0 = stars_of(alice->identity);
-  const auto s_bob0 = stars_of(bob->identity);
-  const auto s_eve0 = stars_of(eve->identity);
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!givestar CmdBob 10k");
-  drain({alice.get(), bob.get()});
-  require(stars_of(bob->identity) == s_bob0 + 10000 && bob->consumer.has("10000 Stars"),
-          "!givestar must add Stars to the target player and notify them");
-  alice->chat("!undo");
-  drain({alice.get(), bob.get()});
-  require(stars_of(bob->identity) == s_bob0, "!undo must revert !givestar");
-
-  alice->chat("!giveallstar all 5w");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(stars_of(alice->identity) == s_alice0 + 50000 &&
-              stars_of(bob->identity) == s_bob0 + 50000 &&
-              stars_of(eve->identity) == s_eve0 + 50000,
-          "!giveallstar all must grant Stars to every account");
-  alice->chat("!undo");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(stars_of(alice->identity) == s_alice0 && stars_of(bob->identity) == s_bob0 &&
-              stars_of(eve->identity) == s_eve0,
-          "!undo must revert !giveallstar");
-
-  clear({alice.get(), bob.get(), eve.get()});
-  alice->chat("!giverandomstar 2 online 1k");
-  drain({alice.get(), bob.get(), eve.get()});
-  {
-    const auto da = stars_of(alice->identity) - s_alice0;
-    const auto db = stars_of(bob->identity) - s_bob0;
-    const auto de = stars_of(eve->identity) - s_eve0;
-    const int winners = (da == 1000 ? 1 : 0) + (db == 1000 ? 1 : 0) + (de == 1000 ? 1 : 0);
-    require(winners == 2 && (da + db + de) == 2000,
-            "!giverandomstar 2 online must grant 1000 Stars to exactly two online players");
-  }
-  alice->chat("!undo");
-  drain({alice.get(), bob.get(), eve.get()});
-  require(stars_of(alice->identity) == s_alice0 && stars_of(bob->identity) == s_bob0 &&
-              stars_of(eve->identity) == s_eve0,
-          "!undo must revert !giverandomstar");
-}
 void dead_join_and_merge_squads(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
   auto world = florr::test::empty_world();
@@ -2671,137 +2263,14 @@ void dead_join_and_merge_squads(const std::filesystem::path& path) {
             "Merging squads exceeding four total members must be rejected cleanly");
   }
 }
-
-void guild_officers_and_paging(const std::filesystem::path& path) {
-  florr::store::Guests guests(path);
-  auto world = florr::test::empty_world();
-  app::Sessions sessions(guests, &world);
-
-  auto leader = named(sessions, guests, "GuildBoss");
-  auto officer = named(sessions, guests, "GuildOff");
-  auto officer2 = named(sessions, guests, "GuildOff2");
-  auto member = named(sessions, guests, "GuildMem");
-  auto outsider = named(sessions, guests, "GuildOut");
-  enter(world, {leader.get(), officer.get(), officer2.get(), member.get(), outsider.get()});
-
-  require(guests.create_guild(leader->identity, "GrandGuild", "GG").committed,
-          "Cannot create guild for officer session test");
-  for (const auto* target : {officer.get(), officer2.get(), member.get()}) {
-    require(guests.invite_guild(leader->identity, target->identity).committed &&
-                guests.accept_guild(target->identity).committed,
-            "Cannot populate initial guild members");
-  }
-  // Seed 101 extra offline members so total = 105 (2 pages: 100 + 5).
-  for (int i = 0; i < 101; ++i) {
-    const auto extra = guests.identify("").token;
-    require(guests.set_name(extra, "GMem" + std::to_string(1000 + i)).committed, "Extra member name");
-    require(guests.invite_guild(leader->identity, extra).committed &&
-                guests.accept_guild(extra).committed,
-            "Extra member join");
-  }
-  drain({leader.get(), officer.get(), officer2.get(), member.get(), outsider.get()});
-  clear({leader.get(), officer.get(), officer2.get(), member.get(), outsider.get()});
-
-  // Leader promotes GuildOff and GuildOff2 via slash commands.
-  leader->chat("/officer add GuildOff", 2);
-  leader->chat("/promote GuildOff2", 2);
-  drain({leader.get(), officer.get(), officer2.get(), member.get()});
-  require(leader->consumer.has("GuildOff has been promoted to Officer") &&
-              leader->consumer.has("GuildOff2 has been promoted to Officer"),
-          "Leader must be able to promote officers via slash commands");
-
-  // Officer cannot promote/demote others.
-  clear({officer.get()});
-  officer->chat("/officer add GuildMem", 2);
-  drain({officer.get()});
-  require(officer->consumer.localized("Chat/CommandError/MustBeLeaderToDoThat"),
-          "Officers must not be allowed to appoint other officers");
-
-  // Officer can update MOTD, invite nearby outsiders, and kick regular members,
-  // but cannot kick the leader or another officer.
-  clear({leader.get(), officer.get(), officer2.get(), member.get(), outsider.get()});
-  officer->control(client_command::guild_motd, wire::Writer{}.cstring("Officer MOTD").bytes);
-  officer->control(client_command::guild_invite, wire::Writer{}.cstring("GuildOut").bytes);
-  drain({leader.get(), officer.get(), outsider.get()});
-  require(officer->consumer.localized("Chat/Guild/MOTDUpdated") &&
-              officer->consumer.localized("Chat/Guild/InviteSent") &&
-              outsider->consumer.localized("Chat/Guild/Invited", {"GrandGuild"}),
-          "Officers must be able to set MOTD and send guild invites");
-
-  clear({officer.get(), officer2.get(), leader.get()});
-  officer->control(client_command::guild_kick, wire::Writer{}.cstring("GuildBoss").bytes);
-  officer->control(client_command::guild_kick, wire::Writer{}.cstring("GuildOff2").bytes);
-  drain({officer.get(), officer2.get(), leader.get()});
-  require(officer->consumer.count("Officers cannot kick") == 2 &&
-              guests.guild(leader->identity).has_value() &&
-              guests.guild(officer2->identity).has_value(),
-          "Officers must be rejected when kicking the leader or another officer");
-
-  // Officer kicks regular member via /gkick.
-  clear({officer.get(), member.get()});
-  officer->chat("/gkick GuildMem", 2);
-  drain({officer.get(), member.get()});
-  require(officer->consumer.localized("Chat/Guild/Kicked") &&
-              member->consumer.localized("Chat/Guild/Left") &&
-              !guests.guild(member->identity).has_value(),
-          "Officers must be able to kick regular members");
-
-  // Check guild_ui_state and native paging (104 remaining members -> 2 pages).
-  const auto ui1 = sessions.guild_ui_state(leader->identity);
-  require(ui1.in_guild && ui1.total_members == 104 && ui1.max_members == 200 &&
-              ui1.page_size == 100 && ui1.page == 0 && ui1.page_count == 2 &&
-              ui1.leader_name == "GuildBoss" && ui1.officer_names.size() == 2 &&
-              ui1.member_names.size() == 104 && ui1.is_leader && !ui1.is_officer,
-          "Guild UI state must report 104/200 members, 2 pages and 2 officers");
-  const auto ui_off = sessions.guild_ui_state(officer->identity);
-  require(ui_off.in_guild && !ui_off.is_leader && ui_off.is_officer,
-          "Guild UI state must report officer viewer role");
-
-  // Switch page via set_guild_page and via /guild-page command.
-  const auto ui2 = sessions.set_guild_page(leader->identity, 1);
-  require(ui2.in_guild && ui2.page == 1 && ui2.page_count == 2,
-          "set_guild_page must advance active page to index 1");
-  const auto frames_page2 = leader->poll();
-  require(!frames_page2.empty(), "Changing guild page must emit a fresh social guild delta");
-
-  clear({leader.get()});
-  leader->chat("/guild-page 1", 2);
-  leader->chat("/officers", 2);
-  drain({leader.get()});
-  require(sessions.guild_ui_state(leader->identity).page == 0 &&
-              leader->consumer.has("1/2") && leader->consumer.has("GuildOff"),
-          "/guild-page and /officers commands must switch pages and list officers");
-
-  // Leader demotes GuildOff2 via /officer remove and toggles via set_guild_officer_by_name.
-  clear({leader.get(), officer2.get()});
-  leader->chat("/officer remove GuildOff2", 2);
-  drain({leader.get(), officer2.get()});
-  require(leader->consumer.has("GuildOff2 is no longer an Officer") &&
-              sessions.guild_ui_state(leader->identity).officer_names.size() == 1,
-          "Leader must be able to demote officers via /officer remove");
-
-  clear({leader.get(), officer2.get()});
-  const auto toggle_on = sessions.set_guild_officer_by_name(leader->identity, "GuildOff2", true);
-  drain({leader.get(), officer2.get()});
-  require(toggle_on.ok && toggle_on.state.officer_names.size() == 2 &&
-              leader->consumer.has("GuildOff2 has been promoted to Officer"),
-          "Leader must be able to promote officers via guild UI toggle");
-  const auto forbidden = sessions.set_guild_officer_by_name(officer->identity, "GuildOff2", false);
-  require(!forbidden.ok && forbidden.status == 403 && forbidden.error == "must-be-leader",
-          "Non-leaders must be rejected by guild UI officer toggle");
-  const auto cmd_res = sessions.execute_guild_command(leader->identity, "/demote GuildOff2");
-  drain({leader.get(), officer2.get()});
-  require(cmd_res.ok && cmd_res.state.officer_names.size() == 1,
-          "execute_guild_command must run slash officer commands on the live session");
-}
 }  // namespace
 int main() {
   try {
     TemporaryDirectory temporary;
     native_request_boundaries();
-    channel_delivery(temporary.path / "channels.sqlite");
-    slash_text_and_native_channels(temporary.path / "chat-boundary.sqlite");
     native_admin_channels(temporary.path / "native-admin-channels.sqlite");
+    cross_map_channels(temporary.path / "maps.sqlite");
+    channel_delivery(temporary.path / "channels.sqlite");
     squads_and_guilds(temporary.path / "groups.sqlite");
     singleton_squads(temporary.path / "singletons.sqlite");
     settings_filtering_and_restart(temporary.path / "settings.sqlite");
@@ -2811,7 +2280,6 @@ int main() {
     automatic_squads(temporary.path / "automatic.sqlite");
     hel_forbids_squads(temporary.path / "hel-squads.sqlite");
     configurable_squad_levels(temporary.path / "configured-levels.sqlite");
-    cross_map_channels(temporary.path / "maps.sqlite");
     guild_tag_cache_invalidation(temporary.path / "guild-tags.sqlite");
     distant_guild_members(temporary.path / "guild-minimap.sqlite");
     distant_squad_and_transfer_replay(temporary.path / "minimap-transfer.sqlite");
@@ -2820,9 +2288,7 @@ int main() {
     pending_invites_and_disconnect_presence(temporary.path / "pending-invites-presence.sqlite");
     disconnected_squad_guild_tags(temporary.path / "disconnected-squad-guild-tags.sqlite");
     chat_sender_color_identities(temporary.path / "chat-sender-color-identities.sqlite");
-    admin_chat_commands(temporary.path / "admin-chat-commands.sqlite");
     dead_join_and_merge_squads(temporary.path / "dead-join-merge.sqlite");
-    guild_officers_and_paging(temporary.path / "guild-officers-paging.sqlite");
     std::cout << "Social channels, membership, validation, duplicate requests and pooled replay passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

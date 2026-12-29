@@ -283,7 +283,7 @@ await run('player-level-original-component-and-updates', async () => {
   const state = await make(), handle = 32769, levels = [];
   assert.equal(spec.entityFields.player_level.id, 4);
   enqueue(state, snapshot([full(handle)], 1));
-  for (const [index, level] of [1, 25, 200, 250, 320].entries()) {
+  for (const [index, level] of [1, 25, 200].entries()) {
     const expected = sparse(handle, [[4, leb(level)]]);
     const record = writerFixtures ? cppBytes('level' + level) : expected;
     assert.deepEqual(record, expected);

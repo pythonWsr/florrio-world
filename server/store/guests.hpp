@@ -2,12 +2,10 @@
 
 #include <sqlite3.h>
 
-#include "core/progression.hpp"
 #include "core/talents.hpp"
 #include "core/shop_rules.hpp"
 #include "store/store_limits.hpp"
 
-#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -73,12 +71,6 @@ struct InventoryEntry {
   std::int64_t count{};
 };
 
-struct InventoryDelta {
-  std::uint32_t type{};
-  int rarity{};
-  std::int64_t delta{};
-};
-
 // Only mutations whose entire effect on the native profile is known can
 // advance a cached version. Other writes leave a gap and force a fresh read.
 struct ProfileChange {
@@ -98,17 +90,11 @@ struct ShopOffer {
   bool operator==(const ShopOffer&) const = default;
 };
 
-struct ShopSettings {
-  std::array<std::int64_t, 4> rarity_counts{2, 3, 3, 2};
-  std::int64_t refresh_seconds{20 * 3600};
-};
-
 struct ShopState {
   static constexpr std::int64_t rotation_seconds = 20 * 3600;
   std::int64_t rotation{};
   bool locked{};
   std::vector<ShopOffer> offers;
-  double next_refresh_at{};
 };
 
 [[nodiscard]] std::uint32_t shop_price(const ShopOffer& offer, const core::ShopRules& rules);
@@ -121,7 +107,6 @@ struct AdminUser {
   std::int64_t ban_until{};
   std::uint64_t ban_version{};
   std::uint32_t stars{};
-  double hel_until{};
 };
 
 struct StarterGrant {
@@ -136,117 +121,18 @@ struct ForgeCooldown {
 struct WorldSettings {
   std::uint64_t version{};
   bool allow_guests{true};
-  std::uint32_t base_drop_multiplier{1};
-  std::vector<InventoryEntry> bug_reward_pool;
   std::uint32_t squad_level_limit{limits::default_squad_level_limit};
   std::uint32_t initial_level{};
   ForgeCooldown forge_cooldown;
-  std::uint32_t super_spawn_cooldown_seconds{900};
-  std::map<std::uint32_t, std::uint32_t> super_spawn_cooldowns;
   std::uint32_t area_per_mob{1'000'000};
   std::map<std::string, std::uint32_t> area_per_mob_overrides;
-  std::uint32_t daily_login_stars{};
-  bool cancel_mark_confinement{};
-  std::map<std::uint32_t, std::uint32_t> unique_fixed_cooldowns;
-  ShopSettings shop;
+  std::uint32_t base_drop_multiplier{1};
 };
 
 struct AdminResult {
   bool committed{};
   std::string error;
-  std::int64_t audit_id{};
 };
-
-enum class BulkGrantMode { set, min, add };
-
-struct BulkGrantResult {
-  bool committed{};
-  std::string error;
-  std::size_t updated{};
-  std::uint64_t version{};
-  std::int64_t audit_id{};
-};
-
-struct UserForgedUnique {
-  std::uint32_t type{};
-  std::int64_t forged_at_ms{};
-  std::int64_t ready_at_ms{};
-};
-
-struct AdminAuditEntry {
-  std::int64_t id{};
-  std::string created_at;
-  std::string actor_id;
-  std::string actor_name;
-  std::string action;
-  std::string summary;
-  std::string target_id;
-  std::string target_name;
-  bool undoable{};
-  std::string undone_at;
-  std::string undone_by_id;
-  std::string undone_by_name;
-};
-
-struct AdminAuditRecord : AdminAuditEntry {
-  std::string undo_payload;
-};
-
-struct BroadcastRecipient {
-  std::string id;
-  std::string name;
-};
-
-struct BroadcastGrantResult {
-  bool committed{};
-  std::string error;
-  std::size_t affected_accounts{};
-  std::size_t updated_entries{};
-  std::int64_t audit_id{};
-  std::vector<std::string> affected_tokens;
-  std::vector<BroadcastRecipient> recipients;
-};
-
-struct UndoResult {
-  bool committed{};
-  std::string error;
-  std::string action;
-  std::size_t restored_accounts{};
-  std::vector<std::string> affected_tokens;
-  bool ban_changed{};
-  bool hel_changed{};
-};
-
-struct BugReward {
-  std::uint32_t type{};
-  int rarity{};
-  std::string granted_at;
-};
-
-struct BugReport {
-  std::int64_t id{};
-  std::string username, title, description, status, created_at, updated_at;
-  std::int64_t version{};
-  std::int64_t reply_count{};
-  std::optional<BugReward> reward;
-};
-
-struct BugReply {
-  std::int64_t id{};
-  std::string username, content, created_at;
-};
-
-struct BugReplies {
-  std::vector<BugReply> replies;
-  std::int64_t total{};
-};
-
-struct BugResult {
-  std::int64_t id{};
-  std::string error;
-};
-
-[[nodiscard]] bool valid_bug_status(std::string_view status);
 
 struct MobDefeatCount {
   std::uint32_t type{};
@@ -295,21 +181,7 @@ struct SocialSettings {
   bool whispers{true};
   bool squad_chat{true};
   bool guild_chat{true};
-  bool super_craft_chat{true};
   bool operator==(const SocialSettings&) const = default;
-};
-
-struct PlayerUiPreferences {
-  bool auto_switch_talents{false};
-  bool hide_low_rarity_drops{false};
-  int active_talent_preset{-1};
-  bool operator==(const PlayerUiPreferences&) const = default;
-};
-
-struct TalentPreset {
-  std::uint32_t slot{};
-  core::TalentSet talents;
-  bool operator==(const TalentPreset&) const = default;
 };
 
 struct EconomyResult {
@@ -394,7 +266,6 @@ struct NameResult {
 struct GuildMember {
   std::string account, name;
   std::int64_t experience{};
-  bool officer{};
 };
 struct Guild {
   std::string id, name, tag, motd, leader;
@@ -415,7 +286,6 @@ enum class SocialError : std::uint8_t {
   none,
   not_in_guild,
   must_be_leader,
-  must_be_leader_or_officer,
   target_not_in_guild,
   unknown_account,
   name_required,
@@ -431,10 +301,6 @@ enum class SocialError : std::uint8_t {
   guild_invite_expired,
   leader_cannot_leave,
   guild_cannot_kick_self,
-  cannot_kick_officer_or_leader,
-  officer_limit_reached,
-  already_officer,
-  not_officer,
   invalid_guild_motd,
   block_list_full,
   blocked_player_not_found,
@@ -451,12 +317,7 @@ class Guests {
  public:
   PickupResult redeem_rift_reward(const std::string& token, const std::string& receipt_id,
                                    std::uint32_t type, int rarity, double now = -1);
-  explicit Guests(const std::filesystem::path& path, bool transient = false,
-                  core::Progression progression = {});
-  [[nodiscard]] const core::Progression& progression() const { return progression_; }
-  [[nodiscard]] std::uint32_t level(const std::string& token) const {
-    return progression_.level(experience(token));
-  }
+  explicit Guests(const std::filesystem::path& path, bool transient = false);
   ~Guests();
   Guests(const Guests&) = delete;
   Guests& operator=(const Guests&) = delete;
@@ -479,11 +340,7 @@ class Guests {
   [[nodiscard]] std::unique_lock<std::mutex> background_write_access();
   Guest identify(const std::string& token, bool allow_create = true);
   [[nodiscard]] std::uint32_t stars(const std::string& token) const;
-  // The date is computed with a fixed UTC+8 offset, independently of host TZ.
-  bool claim_daily_stars(const std::string& token, double now);
   [[nodiscard]] ShopState shop(const std::string& token, const core::ShopRules& rules, double now);
-  AdminResult admin_refresh_shop(const std::string& actor, const core::ShopRules& rules,
-                                 double now);
   EconomyResult lock_shop(const std::string& token, const std::string& key, bool locked,
                           const core::ShopRules& rules, double now);
   EconomyResult buy_shop_petal(const std::string& token, const std::string& key,
@@ -498,25 +355,11 @@ class Guests {
   [[nodiscard]] std::string account_for_token(const std::string& token) const;
   [[nodiscard]] AccountAccess account_access(const std::string& account);
   [[nodiscard]] bool is_admin(const std::string& token) const;
-  [[nodiscard]] std::vector<BugReport> bug_reports(std::int64_t before,
-                                                   const std::string& status) const;
-  BugResult report_bug(const std::string& actor, const std::string& title,
-                       const std::string& description);
-  [[nodiscard]] std::optional<BugReplies> bug_replies(std::int64_t bug, std::int64_t before) const;
-  BugResult reply_to_bug(const std::string& actor, std::int64_t bug, const std::string& content);
-  AdminResult reward_bug(const std::string& actor, std::int64_t bug);
-  AdminResult moderate_bug(const std::string& actor, std::int64_t id, std::int64_t version,
-                           const std::optional<std::string>& status);
   [[nodiscard]] std::vector<AdminUser> admin_users() const;
   [[nodiscard]] std::optional<std::int64_t> ban_until(const std::string& account, double now) const;
-  [[nodiscard]] std::optional<std::uint64_t> ban_version(const std::string& account) const;
   AdminResult admin_ban_user(const std::string& actor, const std::string& account,
                              std::uint64_t version, std::optional<std::int64_t> duration_seconds,
                              double now);
-  AdminResult admin_release_hel(const std::string& actor, const std::string& account,
-                                bool move_to_garden, double now, bool in_hel = false);
-  AdminResult admin_set_admin(const std::string& actor, const std::string& account, bool is_admin);
-  AdminResult admin_reset_talents(const std::string& actor, const std::string& account);
   [[nodiscard]] StarterGrant starter_grant() const;
   [[nodiscard]] WorldSettings world_settings(bool include_lists = false) const;
   [[nodiscard]] std::uint32_t squad_level_limit() const {
@@ -526,52 +369,16 @@ class Guests {
                                 std::uint64_t version, const std::vector<InventoryEntry>& inventory,
                                 std::optional<std::uint32_t> level,
                                 std::optional<std::uint32_t> stars = std::nullopt);
-  AdminResult admin_merge_user(const std::string& actor, const std::string& account,
-                               const std::vector<InventoryDelta>& deltas,
-                               std::optional<std::uint32_t> level,
-                               std::optional<std::uint32_t> stars = std::nullopt,
-                               std::optional<std::int64_t> stars_delta = std::nullopt);
-  BulkGrantResult admin_bulk_grant_user(const std::string& actor, const std::string& account,
-                                        std::optional<std::uint64_t> version,
-                                        const std::vector<InventoryEntry>& items,
-                                        BulkGrantMode mode,
-                                        std::optional<std::uint32_t> level = std::nullopt,
-                                        std::optional<std::uint32_t> stars = std::nullopt);
-  BroadcastGrantResult admin_broadcast_grant(
-      const std::string& actor, const std::vector<InventoryEntry>& items, std::uint32_t add_stars,
-      const std::optional<std::vector<std::string>>& target_accounts, const std::string& summary,
-      const std::string& scope_label, std::optional<std::size_t> random_count = std::nullopt,
-      bool exclude_banned = false, double now = 0);
-  AdminResult admin_record_audit(const std::string& actor, const std::string& action,
-                                 const std::string& summary, const std::string& target_id,
-                                 const std::string& target_name, bool undoable,
-                                 const std::string& undo_payload);
-  [[nodiscard]] std::vector<AdminAuditEntry> admin_audit_logs(
-      std::size_t limit = 100, const std::string& action_filter = {}) const;
-  [[nodiscard]] std::optional<AdminAuditRecord> admin_audit_record(std::int64_t id) const;
-  UndoResult admin_undo_audit(const std::string& actor, std::int64_t id, double now);
-  AdminResult admin_mark_audit_undone(const std::string& actor, std::int64_t id);
-  [[nodiscard]] std::vector<UserForgedUnique> user_forged_uniques(const std::string& token) const;
   AdminResult admin_update_starter(const std::string& actor, std::uint64_t version,
                                    const std::vector<InventoryEntry>& inventory);
   AdminResult admin_update_settings(
       const std::string& actor, std::uint64_t version, bool allow_guests,
-      std::int64_t base_drop_multiplier,
-      const std::optional<std::vector<InventoryEntry>>& reward_pool = std::nullopt,
       std::optional<std::int64_t> squad_level_limit = std::nullopt,
       std::optional<std::int64_t> initial_level = std::nullopt,
       std::optional<ForgeCooldown> forge_cooldown = std::nullopt,
-      std::optional<std::int64_t> super_spawn_cooldown_seconds = std::nullopt,
-      const std::optional<std::map<std::uint32_t, std::uint32_t>>& super_spawn_cooldowns =
-          std::nullopt,
       std::optional<std::int64_t> area_per_mob = std::nullopt,
-      const std::optional<std::map<std::string, std::uint32_t>>& area_per_mob_overrides =
-          std::nullopt,
-      std::optional<std::int64_t> daily_login_stars = std::nullopt,
-      std::optional<bool> cancel_mark_confinement = std::nullopt,
-      const std::optional<std::map<std::uint32_t, std::uint32_t>>& unique_fixed_cooldowns =
-          std::nullopt,
-      const std::optional<ShopSettings>& shop = std::nullopt);
+      const std::optional<std::map<std::string, std::uint32_t>>& area_per_mob_overrides = std::nullopt,
+      std::optional<std::int64_t> base_drop_multiplier = std::nullopt);
   [[nodiscard]] std::vector<PublicUnique> public_uniques() const;
   AdminResult admin_update_unique(const std::string& actor, std::int64_t type,
                                   std::uint64_t forge_count, std::int64_t ready_at_ms,
@@ -655,15 +462,6 @@ class Guests {
   EconomyResult change_talents(const std::string& token, const std::string& key,
                               std::optional<std::uint32_t> talent, bool unlock = true,
                               std::uint32_t minimum_slots = 0);
-  [[nodiscard]] PlayerUiPreferences ui_preferences(const std::string& token) const;
-  bool save_ui_preferences(const std::string& token, const PlayerUiPreferences& preferences);
-  [[nodiscard]] std::vector<TalentPreset> talent_presets(const std::string& token) const;
-  bool save_talent_preset(const std::string& token, std::uint32_t slot,
-                          std::optional<core::TalentSet> explicit_talents = std::nullopt,
-                          bool set_active = true);
-  bool delete_talent_preset(const std::string& token, std::uint32_t slot);
-  EconomyResult apply_talent_preset(const std::string& token, std::uint32_t slot,
-                                    std::uint32_t minimum_slots = 0);
   // The permanent nickname is empty until the original client's name dialog
   // commits once. A committed name is never replaced by a later request.
   [[nodiscard]] std::string name(const std::string& token) const;
@@ -708,16 +506,13 @@ class Guests {
   SocialResult leave_guild(const std::string& actor);
   SocialResult kick_guild(const std::string& actor, const std::string& target);
   SocialResult transfer_guild(const std::string& actor, const std::string& target);
-  SocialResult set_guild_officer(const std::string& actor, const std::string& target, bool officer);
   SocialResult set_guild_motd(const std::string& actor, const std::string& text);
   [[nodiscard]] std::vector<std::string> blocked_accounts(const std::string& actor) const;
   SocialResult set_blocked(const std::string& actor, const std::string& target, bool blocked);
   std::size_t clear_blocks(const std::string& actor);
 
  private:
-  explicit Guests(core::Progression progression);
-  const core::Progression progression_;
-  bool within_talent_budget(const core::TalentSet& talents, std::uint32_t level) const;
+  Guests() = default;
   class WalCheckpointer;
   std::unique_ptr<WalCheckpointer> checkpointer_;
   std::unique_ptr<Guests> simulation_;

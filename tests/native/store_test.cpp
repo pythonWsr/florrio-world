@@ -138,8 +138,8 @@ void identities_and_restart(const std::filesystem::path& path) {
             "A restart restores the full inventory without old pickup animations or claims");
   }
   Database inspect(path);
-  require(inspect.scalar("PRAGMA user_version") == 49 &&
-              inspect.scalar("SELECT count(*) FROM schema_migrations") == 49 &&
+  require(inspect.scalar("PRAGMA user_version") == 50 &&
+              inspect.scalar("SELECT count(*) FROM schema_migrations") == 50 &&
               inspect.scalar(operation_tables) == 0,
           "Pickup claims and notices must stay out of the save");
 }
@@ -157,15 +157,7 @@ void retire_operation_tables(const std::filesystem::path& path) {
   control.execute(legacy_pickups);
   control.execute(
       "PRAGMA foreign_keys=OFF;"
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
+      "ALTER TABLE profiles DROP COLUMN stars; "
       "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
       "ALTER TABLE pickup_outbox ADD COLUMN account TEXT;"
       "ALTER TABLE pickup_outbox ADD COLUMN profile_version INTEGER;"
@@ -184,8 +176,8 @@ void retire_operation_tables(const std::filesystem::path& path) {
       "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=31; PRAGMA user_version=30;");
   for (int attempt = 0; attempt < 2; ++attempt) {
     Guests migrated(path);
-    require(control.scalar("PRAGMA user_version") == 49 &&
-                control.scalar("SELECT count(*) FROM schema_migrations") == 49 &&
+    require(control.scalar("PRAGMA user_version") == 50 &&
+                control.scalar("SELECT count(*) FROM schema_migrations") == 50 &&
                 control.scalar(operation_tables) == 0 &&
                 control.scalar("SELECT count(*) FROM pragma_foreign_key_check") == 0,
             "Migration retires all five tables, their indexes and triggers exactly once");
@@ -211,29 +203,20 @@ void pickup_migration_and_batches(const std::filesystem::path& path) {
   }
   Database control(path);
   control.execute(legacy_pickups);
-  control.execute(
-      "INSERT INTO pickup_operations(account,profile_version) "
-      "SELECT account,version FROM profiles WHERE version=3;"
-      "INSERT INTO pickup_outbox(operation_id) SELECT id FROM pickup_operations;"
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
-      "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
-      "ALTER TABLE profiles DROP COLUMN equipment_slots;"
-      "ALTER TABLE world_progress DROP COLUMN selected_map;"
-      "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns;"
-      "ALTER TABLE world_settings DROP COLUMN area_per_mob; ALTER TABLE world_settings DROP COLUMN super_spawn_cooldown_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN initial_level;"
-      "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
-      "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=22; PRAGMA user_version=21;");
+  control.execute("INSERT INTO pickup_operations(account,profile_version) "
+                  "SELECT account,version FROM profiles WHERE version=3;"
+                  "INSERT INTO pickup_outbox(operation_id) SELECT id FROM pickup_operations;"
+                  "ALTER TABLE profiles DROP COLUMN stars; "
+                  "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
+                  "ALTER TABLE profiles DROP COLUMN equipment_slots;"
+                  "ALTER TABLE world_progress DROP COLUMN selected_map;"
+                  "DROP TABLE spawn_area_overrides; "
+                  "ALTER TABLE world_settings DROP COLUMN area_per_mob; "
+                  "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
+                  "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
+                  "ALTER TABLE world_settings DROP COLUMN initial_level;"
+                  "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
+                  "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=22; PRAGMA user_version=21;");
   Guests guests(path);
   require(guests.pending_pickups(first).empty() && guests.pending_pickups(second).empty() &&
               guests.pickup_count() == 0 && guests.profile_version(first) == 3,
@@ -543,16 +526,6 @@ void equipment_and_crafting(const std::filesystem::path& path) {
                 super_ok.committed && super_ok.success && super_ok.produced == 1 &&
                 item_count(guests, token, 5, 8) == 1,
             "Ultra->Super (1%) and Super->Eternal (0.1%) craft thresholds must match client odds");
-    // Square (petal type 4) must always craft at 100% across every rarity.
-    for (int r = 0; r <= 7; ++r) {
-      require(guests.pickup(token, "sq-seed-" + std::to_string(r), 4, r, 5).committed,
-              "Cannot seed Square craft materials");
-      const auto sq = guests.craft(token, "sq-craft-" + std::to_string(r), 4, r, 5, 5,
-                                   fixed_craft_roll(0.999999, 4));
-      require(sq.committed && sq.success && sq.produced == 1 && sq.consumed == 5,
-              "Square crafting must succeed 100% of the time at every rarity");
-    }
-
     Database control(path);
     control.execute("CREATE TRIGGER fail_economy BEFORE UPDATE OF version ON profiles "
                     "BEGIN SELECT RAISE(ABORT,'injected economy failure'); END;");
@@ -766,11 +739,11 @@ void mob_experience(const std::filesystem::path& path) {
 
   guests.record_mob_defeat(account, "defeat-3", 1, 0, std::numeric_limits<std::uint32_t>::max());
   require(guests.experience(account) == 4'294'967'305, "Total XP must retain more than 32 bits");
-  control.execute("UPDATE profiles SET experience=9223372036854775806;");
+  control.execute("UPDATE profiles SET experience=9007199254740990;");
   guests.record_mob_defeat(account, "defeat-4", 1, 0, 10);
-  require(guests.experience(account) == 9'223'372'036'854'775'807LL &&
+  require(guests.experience(account) == 9'007'199'254'740'991 &&
               guests.mob_defeats(account).front().count == 4,
-          "XP must saturate cleanly at INT64_MAX while Gallery credits continue");
+          "XP must stay exactly representable in the client while Gallery credits continue");
 }
 void permanent_nickname(const std::filesystem::path& path) {
   florr::store::Guests guests(path);
@@ -859,26 +832,17 @@ void selected_map_migration(const std::filesystem::path& path) {
   }
   {
     Database old(path);
-    old.execute(
-        "ALTER TABLE world_progress DROP COLUMN selected_map;"
-        "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-        "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-        "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-        "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
-        "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
-        "ALTER TABLE profiles DROP COLUMN equipment_slots;"
-        "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns;"
-        "ALTER TABLE world_settings DROP COLUMN area_per_mob; ALTER TABLE world_settings DROP COLUMN super_spawn_cooldown_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN initial_level;"
-        "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
-        "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=24; PRAGMA user_version=23;");
+    old.execute("ALTER TABLE world_progress DROP COLUMN selected_map;"
+                "ALTER TABLE profiles DROP COLUMN stars; "
+                "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
+                "ALTER TABLE profiles DROP COLUMN equipment_slots;"
+                "DROP TABLE spawn_area_overrides; "
+                "ALTER TABLE world_settings DROP COLUMN area_per_mob; "
+                "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
+                "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
+                "ALTER TABLE world_settings DROP COLUMN initial_level;"
+                "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
+                "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=24; PRAGMA user_version=23;");
   }
   florr::store::Guests migrated(path);
   require(migrated.world_progress(token)->selected_map == "desert" &&
@@ -1098,27 +1062,18 @@ void native_preferences_migration(const std::filesystem::path& path) {
   }
   {
     Database old(path);
-    old.execute(
-        "DROP TABLE player_setting_fields;"
-        "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-        "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-        "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-        "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
-        "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
-        "ALTER TABLE profiles DROP COLUMN equipment_slots;"
-        "ALTER TABLE world_progress DROP COLUMN selected_map;"
-        "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns;"
-        "ALTER TABLE world_settings DROP COLUMN area_per_mob; ALTER TABLE world_settings DROP COLUMN super_spawn_cooldown_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN initial_level;"
-        "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
-        "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=23; PRAGMA user_version=22;");
+    old.execute("DROP TABLE player_setting_fields;"
+                "ALTER TABLE profiles DROP COLUMN stars; "
+                "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
+                "ALTER TABLE profiles DROP COLUMN equipment_slots;"
+                "ALTER TABLE world_progress DROP COLUMN selected_map;"
+                "DROP TABLE spawn_area_overrides; "
+                "ALTER TABLE world_settings DROP COLUMN area_per_mob; "
+                "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
+                "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
+                "ALTER TABLE world_settings DROP COLUMN initial_level;"
+                "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
+                "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=23; PRAGMA user_version=22;");
   }
   florr::store::Guests migrated(path);
   const auto settings = migrated.settings(token);
@@ -1132,7 +1087,7 @@ void native_preferences_migration(const std::filesystem::path& path) {
               migrated.settings(token).hide_other_petals,
           "Schema 22 upgrades preserve old preferences and enable raw native settings");
   Database inspect(path);
-  require(inspect.scalar("PRAGMA user_version") == 49 &&
+  require(inspect.scalar("PRAGMA user_version") == 50 &&
               inspect.scalar("SELECT count(*) FROM schema_migrations WHERE version=23") == 1,
           "Native settings migration commits its version and checksum once");
 }
@@ -1148,24 +1103,16 @@ void visited_maps_migration(const std::filesystem::path& path) {
     Database old(path);
     old.execute(legacy_pickups);
     old.execute(
-        "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-        "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-        "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
+        "ALTER TABLE profiles DROP COLUMN stars; "
         "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
         "ALTER TABLE profiles DROP COLUMN equipment_slots;"
         "ALTER TABLE world_progress DROP COLUMN selected_map;"
-        "DROP TABLE bug_replies; DROP TABLE bug_rewards; DROP TABLE bug_reward_pool; DROP TABLE bug_reports;"
-        "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns; DROP TABLE world_settings; DROP TABLE starter_grant; DROP TABLE starter_grant_config;"
+        "DROP TABLE spawn_area_overrides;  DROP TABLE world_settings; DROP TABLE starter_grant; DROP TABLE starter_grant_config;"
         "ALTER TABLE guests DROP COLUMN is_admin;"
         "DROP TABLE account_passwords; DROP TABLE account_bonus;"
         "DROP TABLE guild_invites; DROP TABLE blocked_accounts; DROP TABLE social_settings;"
         "PRAGMA defer_foreign_keys=ON; BEGIN;"
-        "DROP TABLE IF EXISTS guild_officers; DROP TABLE guild_members; DROP TABLE guilds; COMMIT;"
+        "DROP TABLE guild_members; DROP TABLE guilds; COMMIT;"
         "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=12;"
         "DROP TABLE passkeys; DELETE FROM schema_migrations WHERE version=11;"
         "DROP TABLE saved_loadout_equipment; DROP TABLE saved_loadouts;"
@@ -1178,7 +1125,7 @@ void visited_maps_migration(const std::filesystem::path& path) {
               migrated.settings(token).loadouts.empty(),
           "Schema 9 migration restores Garden and the current/checkpoint maps without inventing presets");
   Database inspect(path);
-  require(inspect.scalar("PRAGMA user_version") == 49 &&
+  require(inspect.scalar("PRAGMA user_version") == 50 &&
               inspect.scalar("SELECT count(*) FROM schema_migrations WHERE version=10") == 1,
           "Map and saved-loadout migration commits its schema version and checksum once");
 }
@@ -1306,107 +1253,22 @@ void equipment_slots_migration(const std::filesystem::path& path) {
                 guests.change_equipment(token, "reserve",
                                         equipment_operation::assign_secondary, {{6, 5, 0}}).committed,
             "Cannot prepare pre-layout migration");
-    control.execute(
-        "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-        "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-        "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-        "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-        "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
-        "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
-        "ALTER TABLE profiles DROP COLUMN equipment_slots;"
-        "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns;"
-        "ALTER TABLE world_settings DROP COLUMN area_per_mob; ALTER TABLE world_settings DROP COLUMN super_spawn_cooldown_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
-        "ALTER TABLE world_settings DROP COLUMN initial_level;"
-        "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
-        "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=25; PRAGMA user_version=24;");
+    control.execute("ALTER TABLE profiles DROP COLUMN stars; "
+                    "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
+                    "ALTER TABLE profiles DROP COLUMN equipment_slots;"
+                    "DROP TABLE spawn_area_overrides; "
+                    "ALTER TABLE world_settings DROP COLUMN area_per_mob; "
+                    "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
+                    "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
+                    "ALTER TABLE world_settings DROP COLUMN initial_level;"
+                    "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
+                    "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=25; PRAGMA user_version=24;");
   }
   Guests migrated(path);
   require(migrated.equipment_slots(token) == 6 &&
               migrated.equipment(token).back() == EquipmentEntry{6, 5, 0} &&
               !migrated.settle_equipment_slots(token),
           "Migration must infer existing layout widths without changing saved equipment");
-}
-
-void talent_presets_and_ui_preferences(const std::filesystem::path& path) {
-  using florr::store::Guests;
-  using florr::store::PlayerUiPreferences;
-  std::string token;
-  {
-    Guests guests(path);
-    token = guests.identify("").token;
-    // Give enough XP for ~60 TP (level 60+ -> 1e7 XP).
-    guests.record_mob_defeat(token, "xp-seed", 1, 0, 50000000);
-    // Default UI preferences are false / -1.
-    require(guests.ui_preferences(token) == PlayerUiPreferences{} &&
-                guests.talent_presets(token).empty(),
-            "New accounts must default to disabled toggles and empty talent presets");
-    require(guests.save_ui_preferences(token, {true, true, -1}) &&
-                guests.ui_preferences(token) == PlayerUiPreferences{true, true, -1},
-            "UI preferences must save and read back cleanly");
-    // Build preset 0: Health 1 + 2 (ids 12, 13) + Inventory 6 (id 7).
-    require(guests.change_talents(token, "buy-7", 7, true).committed &&
-                guests.change_talents(token, "buy-12", 12, true).committed &&
-                guests.change_talents(token, "buy-13", 13, true).committed,
-            "Cannot buy initial talents");
-    require(guests.save_talent_preset(token, 0), "Save current talents into preset 0");
-    // Build preset 1: Reload 1 + 2 (ids 32, 33), reset first.
-    require(guests.change_talents(token, "reset-1", std::nullopt, true).committed &&
-                guests.change_talents(token, "buy-32", 32, true).committed &&
-                guests.change_talents(token, "buy-33", 33, true).committed,
-            "Cannot buy second talent build");
-    require(guests.save_talent_preset(token, 1), "Save current talents into preset 1");
-    // Preset 2: intentionally saved empty build.
-    require(guests.save_talent_preset(token, 2, florr::core::TalentSet{}, false),
-            "Save empty talent preset into slot 2");
-    // Invalid dependencies must be rejected.
-    require(!guests.save_talent_preset(token, 3, florr::core::TalentSet{13}, false),
-            "Saving a preset with missing prerequisite must fail");
-    // Apply preset 0 -> unlocks 6 equipment slots and bumps profile version.
-    const auto v0 = guests.profile_version(token);
-    const auto applied0 = guests.apply_talent_preset(token, 0);
-    require(applied0.committed && applied0.version == v0 + 1 &&
-                guests.talents(token) == florr::core::TalentSet{7, 12, 13} &&
-                guests.equipment_slots(token) == 6 &&
-                guests.ui_preferences(token).active_talent_preset == 0,
-            "Applying preset 0 must restore talents, expand slots to 6, and advance profile version");
-    // Apply preset 1 with minimum_slots=6 (Bandage lock) keeps 6 slots while changing talents.
-    const auto applied1 = guests.apply_talent_preset(token, 1, 6);
-    require(applied1.committed && guests.talents(token) == florr::core::TalentSet{32, 33} &&
-                guests.equipment_slots(token) == 6 &&
-                guests.ui_preferences(token).active_talent_preset == 1,
-            "Applying preset 1 must respect Bandage minimum_slots lock");
-    // Apply preset 2 (empty) with no Bandage lock shrinks back to 5 slots.
-    const auto applied2 = guests.apply_talent_preset(token, 2, 0);
-    require(applied2.committed && guests.talents(token).empty() &&
-                guests.equipment_slots(token) == 5 &&
-                guests.ui_preferences(token).active_talent_preset == 2,
-            "Applying saved empty preset 2 must clear talents and restore 5 slots");
-    // Missing preset 4 returns preset-not-found.
-    require(guests.apply_talent_preset(token, 4).error == "preset-not-found",
-            "Applying unsaved preset must return preset-not-found");
-    // Delete preset 2 clears active slot.
-    require(guests.delete_talent_preset(token, 2) &&
-                guests.ui_preferences(token).active_talent_preset == -1 &&
-                guests.talent_presets(token).size() == 2,
-            "Deleting active preset must remove row and reset active slot");
-  }
-  {
-    Guests reopened(path);
-    require(reopened.ui_preferences(token) == PlayerUiPreferences{true, true, -1} &&
-                reopened.talent_presets(token).size() == 2 &&
-                reopened.apply_talent_preset(token, 0).committed &&
-                reopened.talents(token) == florr::core::TalentSet{7, 12, 13},
-            "Talent presets and UI preferences must persist across database reopen");
-  }
-  Database inspect(path);
-  require(inspect.scalar("SELECT count(*) FROM pragma_foreign_key_check") == 0,
-          "Talent presets and UI preferences must maintain foreign key integrity");
 }
 
 int main() {
@@ -1434,7 +1296,6 @@ int main() {
     talent_transactions(temporary.path / "talents.sqlite");
     deferred_equipment_slots(temporary.path / "deferred-slots.sqlite");
     equipment_slots_migration(temporary.path / "slot-migration.sqlite");
-    talent_presets_and_ui_preferences(temporary.path / "talent-presets.sqlite");
     std::cout
         << "Guest identity, pickup transactions, concurrency, rollback, restart and migrations passed\n";
   } catch (const std::exception& error) {

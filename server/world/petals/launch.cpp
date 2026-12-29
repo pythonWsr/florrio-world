@@ -345,9 +345,6 @@ void WorldInstance::summon_from_petal(PetalAction& action) {
         continuous ? 1 : std::max(1, static_cast<int>(behavior_value.param("count", 1)));
     for (int index = 0; index < count; ++index) {
       auto radius_scale = summoned_mob_radius_scale(behavior_value.summon_kind, summon_rarity);
-      if (slot.kind == Petal::pharaoh_crown && summon_kind == Mob::beetle_mummy) {
-        radius_scale *= 1.5;
-      }
       core::EntityId summoned;
       core::Vec2 spawn_position{};
       if (continuous) {

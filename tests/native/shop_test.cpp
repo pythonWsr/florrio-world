@@ -3,7 +3,6 @@
 
 #include <sqlite3.h>
 
-#include <algorithm>
 #include <barrier>
 #include <array>
 #include <chrono>
@@ -79,9 +78,8 @@ void rotation_and_lock(const std::filesystem::path& path, const world::WorldCata
               "Rotation offers must be eligible, priced and distinct within each rarity");
       ++rarities[offer.rarity - 4];
     }
-    require(
-        rarities == std::array<int, 4>{2, 3, 3, 2},
-        "The default mix must remain two Legendary, three Mythic, three Ultra and two Super offers");
+    require(rarities == std::array<int, 4>{2, 3, 3, 2},
+            "Each rotation must contain two Legendary, three Mythic, three Ultra and two Super offers");
     require(guests.shop(account, rules, started + store::ShopState::rotation_seconds - .001).rotation == 10,
             "The rotation must remain valid until immediately before its deadline");
     require(guests.lock_shop(account, "lock", true, rules, started).success,
@@ -127,101 +125,7 @@ void rotation_and_lock(const std::filesystem::path& path, const world::WorldCata
   }
 }
 
-void migrate_rotation(const std::filesystem::path& path, const world::WorldCatalog& catalog) {
-  std::string account;
-  store::ShopState original;
-  {
-    store::Guests guests(path);
-    account = guests.identify("").token;
-    original = guests.shop(account, catalog.shop_rules(), 720000);
-    require(guests.lock_shop(account, "migration-lock", true, catalog.shop_rules(), 720000).success,
-            "Cannot prepare a locked shop for migration");
-  }
-  Database fixture(path);
-  fixture.execute("ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-                  "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-                  "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-                  "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-                  "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-                  "ALTER TABLE shop_rotation DROP COLUMN refreshed_at;"
-                  "DELETE FROM schema_migrations WHERE version>=45; PRAGMA user_version=44;");
-  store::Guests migrated(path);
-  const auto current = migrated.shop({}, catalog.shop_rules(), 720001);
-  require(current.rotation == original.rotation && current.offers == original.offers &&
-              current.next_refresh_at == 792000 &&
-              migrated.shop(account, catalog.shop_rules(), 792000).offers == original.offers,
-          "Migrating the old schedule must preserve current offers, deadline and locked quotes");
-}
 
-void configurable_rotation(const std::filesystem::path& path, const world::WorldCatalog& catalog) {
-  store::Guests guests(path);
-  const auto account = guests.identify("").token;
-  const auto& rules = catalog.shop_rules();
-  Database fixture(path);
-  fixture.execute("UPDATE guests SET is_admin=1;"
-                  "UPDATE world_settings SET shop_legendary_count=0,shop_mythic_count=0,"
-                  "shop_ultra_count=2,shop_super_count=8,shop_refresh_seconds=60;");
-  const auto first = guests.shop(account, rules, 600);
-  require(first.offers.size() == 10 && first.next_refresh_at == 660 &&
-              std::count_if(first.offers.begin(), first.offers.end(),
-                            [](const auto& offer) { return offer.rarity == 6; }) == 2 &&
-              std::count_if(first.offers.begin(), first.offers.end(),
-                            [](const auto& offer) { return offer.rarity == 7; }) == 8,
-          "Configured rarity counts and interval must determine the native ten-offer shop");
-  require(guests.lock_shop(account, "custom-lock", true, rules, 600).success,
-          "Cannot lock the configured shop");
-  require(guests.shop({}, rules, 659.999).rotation == first.rotation,
-          "Custom rotation must not refresh before its deadline");
-  const auto second = guests.shop({}, rules, 660);
-  require(second.rotation == first.rotation + 1 && second.next_refresh_at == 720,
-          "Custom rotation must refresh exactly at its deadline");
-  require(!guests.admin_refresh_shop("unknown", rules, 665).committed &&
-              guests.shop({}, rules, 665).rotation == second.rotation,
-          "Manual refresh must require an administrator without changing the rotation");
-  require(guests.admin_refresh_shop(account, rules, 665).committed,
-          "Administrator must be able to refresh the shop immediately");
-  const auto manual = guests.shop({}, rules, 665);
-  require(manual.rotation == second.rotation + 1 && manual.next_refresh_at == 725 &&
-              guests.shop(account, rules, 665).offers == first.offers &&
-              guests.shop(account, rules, 665).locked,
-          "Manual refresh must restart the custom countdown and preserve locked quotes");
-  fixture.execute("UPDATE world_settings SET shop_legendary_count=10,shop_mythic_count=0,"
-                  "shop_ultra_count=0,shop_super_count=0,shop_refresh_seconds=120;");
-  require(guests.shop({}, rules, 725).rotation == manual.rotation &&
-              guests.shop({}, rules, 725).next_refresh_at == 785,
-          "Changing the interval must recalculate the deadline from the last refresh");
-  require(guests.admin_refresh_shop(account, rules, 726).committed,
-          "Cannot refresh after changing the rarity mix");
-  const auto legendary = guests.shop({}, rules, 726);
-  require(legendary.offers.size() == 10 && legendary.next_refresh_at == 846 &&
-              std::all_of(legendary.offers.begin(), legendary.offers.end(),
-                          [](const auto& offer) { return offer.rarity == 4; }),
-          "A configured zero tier must be skipped and all ten offers may share one rarity");
-  fixture.execute("CREATE TRIGGER fail_refresh BEFORE INSERT ON admin_audit_logs "
-                  "BEGIN SELECT RAISE(ABORT,'injected audit failure'); END");
-  bool failed{};
-  try {
-    (void)guests.admin_refresh_shop(account, rules, 727);
-  } catch (const std::runtime_error&) {
-    failed = true;
-  }
-  const auto rolled_back = guests.shop({}, rules, 727);
-  require(failed && rolled_back.rotation == legendary.rotation &&
-              rolled_back.offers == legendary.offers && rolled_back.next_refresh_at == 846,
-          "A failed manual refresh must roll back the offers, deadline and rotation together");
-  fixture.execute("DROP TRIGGER fail_refresh");
-  store::Guests reopened(path);
-  require(reopened.world_settings().shop.refresh_seconds == 120 &&
-              reopened.world_settings().shop.rarity_counts ==
-                  std::array<std::int64_t, 4>{10, 0, 0, 0} &&
-              reopened.shop({}, rules, 845.999).offers == legendary.offers &&
-              reopened.shop(account, rules, 846).offers == first.offers,
-          "Settings, deadline and locked offers must survive restarting the store");
-  const auto skipped = reopened.shop({}, rules, 1086);
-  require(skipped.rotation == legendary.rotation + 3 && skipped.next_refresh_at == 1206 &&
-              reopened.shop({}, rules, 600).rotation == skipped.rotation,
-          "Missed custom periods must be skipped without rolling back on a backwards clock");
-}
 
 void prices_and_atomic_purchase(const std::filesystem::path& path, const world::WorldCatalog& catalog) {
   const auto& rules = catalog.shop_rules();
@@ -343,117 +247,16 @@ void concurrent_purchases(const std::filesystem::path& path, const world::WorldC
           "Concurrent connections must not overspend the account or duplicate a single affordable petal");
 }
 
-void daily_boundaries_and_persistence(const std::filesystem::path& path) {
-  std::string account;
-  constexpr double first_day = 100 * 86400;
-  constexpr double midnight = first_day + 16 * 3600;
-  {
-    store::Guests guests(path);
-    account = guests.identify("").token;
-    require(guests.stars(account) == 0 && guests.world_settings().daily_login_stars == 0,
-            "Stars and the configurable daily gift must start at zero");
-    require(guests.claim_daily_stars(account, first_day), "First login date must be recorded");
-    Database fixture(path);
-    fixture.execute("UPDATE world_settings SET daily_login_stars=75 WHERE id=1");
-    const auto before = guests.profile_version(account);
-    require(!guests.claim_daily_stars(account, first_day + 1) &&
-                !guests.claim_daily_stars(account, midnight - .001) &&
-                guests.stars(account) == 0 && guests.profile_version(account) == before,
-            "A zero gift must still claim the date, including the instant before UTC+8 midnight");
-    require(guests.claim_daily_stars(account, midnight) && guests.stars(account) == 75 &&
-                guests.profile_version(account) == before + 1,
-            "The gift becomes available exactly at UTC+8 midnight and updates the profile");
-    require(!guests.claim_daily_stars(account, midnight + 3600) &&
-                !guests.claim_daily_stars(account, first_day) && guests.stars(account) == 75,
-            "Same-date logins and a backwards clock cannot produce another gift");
-  }
-  {
-    store::Guests restored(path);
-    require(restored.identify(account).restored && restored.stars(account) == 75 &&
-                !restored.claim_daily_stars(account, midnight + 7200),
-            "Stars and the claimed UTC+8 date must survive database reopen");
-    require(restored.claim_daily_stars(account, midnight + 4 * 86400) &&
-                restored.stars(account) == 150,
-            "A later login awards one gift without backfilling missed dates");
-  }
-}
 
-void daily_limits_and_rollback(const std::filesystem::path& path) {
-  store::Guests guests(path);
-  const auto account = guests.identify("").token;
-  Database fixture(path);
-  fixture.execute("UPDATE world_settings SET daily_login_stars=4294967295 WHERE id=1");
-  const auto before = guests.profile_version(account);
-  for (const auto now : {-1., std::numeric_limits<double>::quiet_NaN(),
-                         std::numeric_limits<double>::infinity(), 1e12}) {
-    require(!guests.claim_daily_stars(account, now), "Invalid wall clocks must not claim Stars");
-  }
-  require(!guests.claim_daily_stars("unknown-account", 1000) &&
-              guests.stars("unknown-account") == 0 && guests.profile_version(account) == before,
-          "Invalid claims cannot change an existing account");
-  fixture.execute("UPDATE profiles SET stars=4294967290");
-  require(guests.claim_daily_stars(account, 1000) &&
-              guests.stars(account) == std::numeric_limits<std::uint32_t>::max(),
-          "A daily gift must saturate the native uint32 Stars balance");
-  fixture.execute("UPDATE profiles SET stars=100");
-  fixture.execute("CREATE TRIGGER fail_daily BEFORE UPDATE OF version ON profiles "
-                  "BEGIN SELECT RAISE(ABORT,'injected daily failure'); END");
-  const auto version = guests.profile_version(account);
-  bool failed{};
-  try {
-    (void)guests.claim_daily_stars(account, 1000 + 86400);
-  } catch (const std::runtime_error&) {
-    failed = true;
-  }
-  require(failed && guests.stars(account) == 100 && guests.profile_version(account) == version,
-          "A failed profile update must roll back both the gift and claim date");
-  fixture.execute("DROP TRIGGER fail_daily");
-  require(guests.claim_daily_stars(account, 1000 + 86400) &&
-              guests.stars(account) == std::numeric_limits<std::uint32_t>::max(),
-          "A rolled-back gift must remain available for retry");
-}
 
-void daily_concurrent_connections(const std::filesystem::path& path) {
-  store::Guests first(path), second(path);
-  const auto account = first.identify("").token;
-  Database fixture(path);
-  fixture.execute("UPDATE world_settings SET daily_login_stars=123 WHERE id=1");
-  const auto version = first.profile_version(account);
-  std::barrier gate(3);
-  bool left{}, right{};
-  std::exception_ptr left_error, right_error;
-  std::thread a([&] {
-    gate.arrive_and_wait();
-    try { left = first.claim_daily_stars(account, 500000); }
-    catch (...) { left_error = std::current_exception(); }
-  });
-  std::thread b([&] {
-    gate.arrive_and_wait();
-    try { right = second.claim_daily_stars(account, 500000); }
-    catch (...) { right_error = std::current_exception(); }
-  });
-  gate.arrive_and_wait();
-  a.join();
-  b.join();
-  if (left_error) std::rethrow_exception(left_error);
-  if (right_error) std::rethrow_exception(right_error);
-  require(left != right && first.stars(account) == 123 && second.stars(account) == 123 &&
-              first.profile_version(account) == version + 1,
-          "Independent database connections must grant exactly one daily gift atomically");
-}
 }  // namespace
 
 int main() {
   try {
     TemporaryDirectory temporary;
-    daily_boundaries_and_persistence(temporary.path / "boundaries.sqlite");
-    daily_limits_and_rollback(temporary.path / "limits.sqlite");
-    daily_concurrent_connections(temporary.path / "concurrent.sqlite");
     const auto catalog = world::WorldCatalog::load(std::filesystem::path(WORLD_SOURCE_ROOT) /
                                                   "data/catalog/catalog.json");
     rotation_and_lock(temporary.path / "rotation.sqlite", catalog);
-    configurable_rotation(temporary.path / "configured.sqlite", catalog);
-    migrate_rotation(temporary.path / "migration.sqlite", catalog);
     prices_and_atomic_purchase(temporary.path / "purchase.sqlite", catalog);
     concurrent_purchases(temporary.path / "purchase-concurrent.sqlite", catalog);
     std::cout << "shop tests passed\n";

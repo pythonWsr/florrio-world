@@ -42,7 +42,7 @@ void Sessions::announce_craft(const LogicalSession& player, std::uint32_t type, 
     for (const auto& [identity, weak] : by_identity_) {
       (void)identity;
       if (auto state = weak.lock();
-          state && !state->connections.empty() && state->social_settings.super_craft_chat) {
+          state && !state->connections.empty()) {
         queue_social(*state, notice, produced);
       }
     }

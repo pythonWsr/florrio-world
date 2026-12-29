@@ -220,7 +220,6 @@ void centipede_body_rewards() {
       defeats.push_back(defeat);
       return true;
     });
-    instance.set_base_drop_multiplier_handler([] { return 3u; });
     instance.set_drop_multiplier_handler([](auto) { return 2u; });
     const auto head = instance.spawn_mob_from_catalog(head_kind, w::Rarity::rare, {4096, 4096});
     std::vector<core::EntityId> chain{head};
@@ -263,8 +262,8 @@ void centipede_body_rewards() {
               "Centipede body rewards use the correct variant's private loot table");
         quantity += drop.count;
       }
-      check(quantity == kills * definition.drops.size() * 6,
-            "each Centipede segment independently rolls head loot with base and personal Bonus");
+      check(quantity == kills * definition.drops.size() * 2,
+            "each Centipede segment independently rolls head loot with personal Bonus");
     }
     step(instance, 2);
     check(defeats.size() == 3, "later ticks cannot repeat Centipede segment rewards");

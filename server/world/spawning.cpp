@@ -3,7 +3,6 @@
 #include "core/clock.hpp"
 #include "core/npc_rules.hpp"
 #include "world/combat_math.hpp"
-#include "world/natural_spawn_rarity.hpp"
 #include "world/rarity_radius.hpp"
 
 #include <algorithm>
@@ -34,48 +33,26 @@ double rarity_center(double difficulty) {
                    (difficulty - lower->first) / (upper->first - lower->first));
 }
 
-constexpr auto super = client_rarity(Rarity::super);
-using SpawnWeights = std::array<double, super + 1>;
-
-SpawnWeights rarity_weights(double difficulty) {
-  const double center = rarity_center(difficulty);
-  SpawnWeights weights{};
-  for (std::size_t index = 0; index < weights.size(); ++index) {
-    const double distance = static_cast<double>(index) - center;
-    weights[index] = std::exp(-2.5 * distance * distance);
-  }
-  return weights;
-}
-
-// Spread the Super chance across neighboring endgame zones, especially
-// when a short Pyramid layout has only one room at its maximum depth.
-double super_weight(const SpawnWeights& weights) {
-  return std::sqrt(weights[super] / std::accumulate(weights.begin(), weights.end(), 0.0));
-}
-
-void scale_super(SpawnWeights& weights, double scale) {
-  const double probability = std::min(0.015, super_weight(weights) * scale);
-  const double ordinary = std::accumulate(weights.begin(), weights.begin() + super, 0.0);
-  weights[super] = ordinary * probability / (1 - probability);
-}
-
-std::optional<Rarity> choose_spawn_rarity(const MobDefinition* mob, SpawnWeights weights,
+std::optional<Rarity> choose_spawn_rarity(const MobDefinition& mob, double difficulty,
                                           double sample, const MapSpawnArea& area) {
   if (area.force_rarity) {
-    return !mob || mob->rarities[*area.force_rarity] ? area.force_rarity : std::nullopt;
+    return mob.rarities[*area.force_rarity] ? area.force_rarity : std::nullopt;
   }
+  const double center = rarity_center(difficulty);
+  std::array<double, rarity_count> weights{};
   double total = 0;
   for (const auto& rarity : rarity_registry) {
-    if (rarity.kind > Rarity::super) continue;
-    auto& weight = weights[rarity.client_id];
-    if ((area.max_rarity && rarity.kind > *area.max_rarity) || (mob && !mob->rarities[rarity.kind])) {
-      weight = 0;
+    if (rarity.kind > Rarity::super || (area.max_rarity && rarity.kind > *area.max_rarity) ||
+        !mob.rarities[rarity.kind]) {
+      continue;
     }
+    const double distance = rarity.client_id - center;
+    const double weight = std::exp(-2.5 * distance * distance);
+    weights[rarity.client_id] = weight;
     total += weight;
   }
   double roll = sample * total;
   for (const auto& rarity : rarity_registry) {
-    if (rarity.kind > Rarity::super) continue;
     const double weight = weights[rarity.client_id];
     if (roll < weight) {
       return rarity.kind;
@@ -85,36 +62,28 @@ std::optional<Rarity> choose_spawn_rarity(const MobDefinition* mob, SpawnWeights
   return std::nullopt;
 }
 
+Rarity choose_npc_rarity(const MapSpawnArea& area, double sample) {
+  if (area.force_rarity) return *area.force_rarity;
+  const double center = rarity_center(area.difficulty);
+  std::array<double, 8> weights{};
+  double total{};
+  for (std::size_t index = 0; index < weights.size(); ++index) {
+    if (area.max_rarity && index > client_rarity(*area.max_rarity)) continue;
+    const double distance = static_cast<double>(index) - center;
+    weights[index] = std::exp(-2.5 * distance * distance);
+    total += weights[index];
+  }
+  double roll = sample * total;
+  for (std::size_t index = 0; index < weights.size(); ++index) {
+    if (roll < weights[index]) return *rarity_from_client(static_cast<std::int64_t>(index));
+    roll -= weights[index];
+  }
+  return Rarity::super;
+}
 }  // namespace
 
-std::uint32_t WorldInstance::super_cooldown_seconds(Mob kind) const {
-  const auto& settings = *super_spawn_settings_;
-  const auto custom = settings.overrides.find(client_mob(kind));
-  return custom == settings.overrides.end() ? settings.seconds : custom->second;
-}
-
-bool WorldInstance::super_spawn_blocked(Mob kind) const {
-  const auto found = natural_supers_.find(kind);
-  if (found == natural_supers_.end()) return false;
-  const auto seconds = super_cooldown_seconds(kind);
-  const auto& state = found->second;
-  return seconds && (!state.living.empty() || state.remaining(elapsed_, seconds) > 1e-9);
-}
-
-void WorldInstance::remove_rare_mob(core::EntityId id, const EntityProfile& value) {
-  if (!rare_mob_ids_.erase(id)) return;
-  const auto found = natural_supers_.find(value.mob);
-  if (found == natural_supers_.end() || !found->second.living.erase(id)) return;
-  if (value.health <= 0) found->second.last_death = elapsed_;
-}
-
-std::map<Mob, double> WorldInstance::super_cooldowns() const {
-  std::map<Mob, double> result;
-  for (const auto& [kind, state] : natural_supers_) {
-    const auto remaining = state.remaining(elapsed_, super_cooldown_seconds(kind));
-    if (state.living.empty() && remaining > 1e-9) result.emplace(kind, remaining);
-  }
-  return result;
+void WorldInstance::remove_rare_mob(core::EntityId id, const EntityProfile&) {
+  rare_mob_ids_.erase(id);
 }
 
 std::vector<RareMobPosition> WorldInstance::rare_mobs() const {
@@ -129,107 +98,10 @@ std::vector<RareMobPosition> WorldInstance::rare_mobs() const {
   return result;
 }
 
-void WorldInstance::balance_super_spawns() {
-  super_scale_ = 0;
-  double expected{}, peak{};
-  for (auto& slot : spawn_slots_) {
-    const auto& area = *slot.area;
-    const double difficulty = area.difficulty + (catalog_->rift_mode()
-        ? std::clamp(rift_elapsed_ / 60, 0.0, 60.0) : 0);
-    slot.rarity_weights = rarity_weights(difficulty);
-    if (area.force_rarity || (area.max_rarity && *area.max_rarity < Rarity::super) ||
-        std::ranges::none_of(area.mobs, [](const auto& choice) {
-          return choice.kind != Mob::none && choice.map_object == MapObjectKind::none;
-        })) {
-      continue;
-    }
-    // Pyramid density grows with depth, but crowded rooms usually fit
-    // only about six independent heads. Keep the actual spawn limit intact.
-    const auto capacity = area.spawn_rectangles.empty()
-                              ? slot.capacity
-                              : std::min(slot.capacity, 6 * area.spawn_rectangles.size());
-    peak = std::max(peak, difficulty);
-    expected += static_cast<double>(capacity) * super_weight(slot.rarity_weights);
-  }
-  // Target one Super per full map refill, before luck, placement and cooldowns.
-  // Short Pyramid layouts can end below difficulty 60.
-  if (expected == 0 || (peak < 60 && map_->map_id() != "pyramid" &&
-                        map_->map_id() != "br/pyramid")) return;
-  super_scale_ = 1 / expected;
-  for (auto& slot : spawn_slots_) scale_super(slot.rarity_weights, super_scale_);
-}
-
 void WorldInstance::set_rift_elapsed(double elapsed) {
-  if (!(elapsed >= 0) || !std::isfinite(elapsed)) {
+  if (!(elapsed >= 0) || !std::isfinite(elapsed))
     throw std::invalid_argument("Invalid Rift elapsed time");
-  }
-  if (!catalog_->rift_mode()) return;
-  const auto previous_minute = std::floor(rift_elapsed_ / 60);
-  rift_elapsed_ = elapsed;
-  if (std::floor(elapsed / 60) != previous_minute) balance_super_spawns();
-}
-
-void WorldInstance::update_hel_daily_sacrifice() {
-  if (map_->map_id() != "hel" || catalog_->rift_mode()) {
-    return;
-  }
-  const core::SystemWallClock system_clock;
-  const auto now_s = (wall_clock_ ? wall_clock_ : &system_clock)->unix_milliseconds() / 1000;
-  constexpr std::int64_t utc8_offset_seconds = 8 * 3600;
-  constexpr std::int64_t day_seconds = 86400;
-  const std::int64_t shifted = now_s + utc8_offset_seconds;
-  const std::int64_t day =
-      shifted >= 0 ? shifted / day_seconds : (shifted - day_seconds + 1) / day_seconds;
-  const std::int64_t day_start = day * day_seconds - utc8_offset_seconds;
-  if (!hel_sacrifice_day_ || *hel_sacrifice_day_ < day) {
-    const bool rollover = hel_sacrifice_day_.has_value();
-    hel_sacrifice_day_ = day;
-    hel_sacrifice_spawned_ = false;
-    const std::int64_t window_start = rollover ? day_start : std::clamp(now_s, day_start, day_start + day_seconds - 1);
-    const std::int64_t window_span = std::max<std::int64_t>(1, day_start + day_seconds - window_start);
-    hel_sacrifice_spawn_at_ =
-        window_start + static_cast<std::int64_t>(rng_.unit(core::RngStream::ecology) *
-                                                 static_cast<double>(window_span));
-  }
-  if (hel_sacrifice_spawned_ || now_s < hel_sacrifice_spawn_at_) {
-    return;
-  }
-  hel_sacrifice_spawned_ = true;
-  const auto active_daily = std::ranges::count_if(drops_, [](const DroppedItem& drop) {
-    return drop.kind == Petal::sacrifice && drop.rarity == Rarity::eternal && !drop.owner.valid();
-  });
-  if (active_daily >= 7 || drops_.size() >= maximum_drops) {
-    return;
-  }
-  std::optional<core::Vec2> chosen;
-  if (!map_->spawn_areas().empty()) {
-    for (int attempt = 0; attempt < 64 && !chosen; ++attempt) {
-      const auto index = static_cast<std::size_t>(
-          rng_.unit(core::RngStream::ecology) * static_cast<double>(map_->spawn_areas().size()));
-      const auto& area = map_->spawn_areas()[std::min(index, map_->spawn_areas().size() - 1)];
-      const auto candidate = area.sample_position(rng_.unit(core::RngStream::ecology),
-                                                  rng_.unit(core::RngStream::ecology));
-      if (!map_->blocked(candidate, 35) && map_->reachable(candidate, 35)) {
-        chosen = candidate;
-      }
-    }
-  }
-  if (!chosen) {
-    const auto region = map_->playable_region();
-    for (int attempt = 0; attempt < 64 && !chosen; ++attempt) {
-      const core::Vec2 candidate{
-          std::lerp(region.min_x, region.max_x, rng_.unit(core::RngStream::ecology)),
-          std::lerp(region.min_y, region.max_y, rng_.unit(core::RngStream::ecology))};
-      if (!map_->blocked(candidate, 35)) {
-        chosen = candidate;
-      }
-    }
-  }
-  const auto position = chosen.value_or(map_->spawn_point());
-  const auto entity = spawn_drop(Petal::sacrifice, Rarity::eternal, position, {}, 1);
-  if (auto* value = profile(entity)) {
-    value->lifetime = 0;
-  }
+  if (catalog_->rift_mode()) rift_elapsed_ = elapsed;
 }
 
 void WorldInstance::update_spawn_areas() {
@@ -242,7 +114,6 @@ void WorldInstance::update_spawn_areas() {
   if (!ecology_started_) {
     ecology_started_ = true;
   }
-  update_hel_daily_sacrifice();
 
   if (std::ranges::none_of(spawn_slots_, [this](const auto& slot) {
         return slot.population < slot.capacity && slot.next_spawn <= elapsed_;
@@ -320,8 +191,6 @@ void WorldInstance::update_spawn_areas() {
       const bool special = is_npc(choice->map_object);
       const double rarity_roll =
           definition || special ? rng_.unit(core::RngStream::ecology) : 0;
-      const bool super_blocked = definition && super_spawn_blocked(choice->kind);
-      if (super_blocked && area.force_rarity == Rarity::super) break;
       bool spawned = false;
       bool supported = true;
       for (int attempt = 0; attempt < 32 && !spawned; ++attempt) {
@@ -347,17 +216,11 @@ void WorldInstance::update_spawn_areas() {
         if (near_player) {
           continue;
         }
-        auto weights = slot.rarity_weights;
-        if (special) {
-          weights = rarity_weights(difficulty);
-        } else if (nearby_luck > 0 && !area.force_rarity) {
-          weights = rarity_weights(difficulty + std::log1p(nearby_luck) / std::log(1.3));
-          if (super_scale_ > 0) scale_super(weights, super_scale_);
-        }
-        if (super_blocked) weights[super] = 0;
-        const std::optional<Rarity> selected_rarity = definition || special
-            ? choose_spawn_rarity(definition, weights, rarity_roll, area)
-            : area.force_rarity.value_or(Rarity::common);
+        const auto adjusted_difficulty = difficulty + std::log1p(nearby_luck) / std::log(1.3);
+        const std::optional<Rarity> selected_rarity = definition
+            ? choose_spawn_rarity(*definition, adjusted_difficulty, rarity_roll, area)
+            : special ? choose_npc_rarity(area, rarity_roll)
+                      : area.force_rarity.value_or(Rarity::common);
         if (!selected_rarity) {
           ++slot.unsupported_spawns;
           record(event::SpawnUnsupported{area.id, std::string(mob_sid(choice->kind))},
@@ -365,15 +228,7 @@ void WorldInstance::update_spawn_areas() {
           supported = false;
           break;
         }
-        const bool area_allows_eternal = natural_spawn_area_allows_eternal(area);
-        const bool has_eternal_data = definition &&
-            definition->rarities[Rarity::eternal].has_value();
-        const bool roll_for_eternal = *selected_rarity == Rarity::super &&
-            has_eternal_data && area_allows_eternal;
-        const auto spawn_rarity = resolve_natural_spawn_rarity(
-            *selected_rarity, has_eternal_data, area_allows_eternal,
-            roll_for_eternal ? rng_.unit(core::RngStream::ecology) : 1.0);
-        const auto rarity = spawn_rarity.rarity;
+        const auto rarity = *selected_rarity;
         const double radius = definition
                                   ? sample_mob_radius(choice->kind, rarity)
                                   : map_object_radius_for_rarity(choice->map_object, rarity);
@@ -390,9 +245,6 @@ void WorldInstance::update_spawn_areas() {
               spawned_body && catalog_->mob_behavior(choice->kind).segment_body == Mob::none) {
             const double heading = rng_.unit(core::RngStream::ecology) * tau;
             spawned_body->facing = {std::cos(heading), std::sin(heading)};
-          }
-          if (spawn_rarity.consumes_super_slot) {
-            natural_supers_[choice->kind].living.insert(entity);
           }
           announce_spawn(choice->kind, rarity);
         } else if (special) {
@@ -678,11 +530,6 @@ core::EntityId WorldInstance::spawn_mob_from_catalog(Mob kind, Rarity rarity, co
 
 std::vector<core::Vec2> WorldInstance::spawn_mobs_at(Mob kind, Rarity rarity,
                                                    core::Vec2 position, std::size_t count) {
-  return spawn_mobs_at_tracked(kind, rarity, position, count).positions;
-}
-
-WorldInstance::AdminSpawnBatch WorldInstance::spawn_mobs_at_tracked(
-    Mob kind, Rarity rarity, core::Vec2 position, std::size_t count) {
   if (count < 1 || count > 100 || !position.finite()) {
     throw std::invalid_argument("Invalid administrative spawn");
   }
@@ -696,9 +543,8 @@ WorldInstance::AdminSpawnBatch WorldInstance::spawn_mobs_at_tracked(
     throw std::invalid_argument("Invalid administrative spawn point");
   }
   interest_index_state_ = InterestIndex::unavailable;
-  AdminSpawnBatch batch;
-  batch.positions.reserve(count);
-  batch.entities.reserve(count);
+  std::vector<core::Vec2> positions;
+  positions.reserve(count);
   for (std::size_t i = 0; i < count; ++i) {
     const auto required = static_cast<std::size_t>(
         std::max(1, catalog_->mob_behavior(kind).segment_count));
@@ -711,94 +557,9 @@ WorldInstance::AdminSpawnBatch WorldInstance::spawn_mobs_at_tracked(
       spawned_body->facing = {std::cos(heading), std::sin(heading)};
     }
     announce_spawn(kind, rarity);
-    batch.positions.push_back(store_.find(entity)->position);
-    batch.entities.push_back(entity);
+    positions.push_back(store_.find(entity)->position);
   }
-  return batch;
-}
-
-std::size_t WorldInstance::despawn_mobs(std::span<const core::EntityId> heads) {
-  std::set<core::EntityId> targets;
-  for (const auto head : heads) {
-    if (head.valid() && store_.find(head) != nullptr) {
-      targets.insert(head);
-    }
-  }
-  if (targets.empty()) return 0;
-  // Also collect all attached body segments (Centipede / Leech / Worm chains).
-  bool added = true;
-  while (added) {
-    added = false;
-    for (const auto& [id, brain] : mob_brains_) {
-      if (targets.contains(id)) continue;
-      const auto* value = profile(id);
-      const bool linked_leader = brain.leader.valid() && targets.contains(brain.leader);
-      const bool linked_health = value && value->health_owner.valid() && targets.contains(value->health_owner);
-      if ((linked_leader || linked_health) && store_.find(id) != nullptr) {
-        targets.insert(id);
-        added = true;
-      }
-    }
-  }
-  std::size_t removed_heads{};
-  for (const auto head : heads) {
-    if (targets.contains(head)) ++removed_heads;
-  }
-  interest_index_state_ = InterestIndex::unavailable;
-  for (const auto entity : targets) {
-    erase_entity(entity);
-  }
-  return removed_heads;
-}
-
-WorldInstance::AdminEntityCounts WorldInstance::admin_entity_counts() const {
-  AdminEntityCounts counts;
-  counts.players = players_.present().size();
-  counts.rare_mobs = rare_mob_ids_.size();
-  counts.drops = drops_.size();
-  counts.entities = store_.size();
-  for (const auto& [id, value] : profiles_) {
-    if (value.kind != EntityKind::mob || value.owner_life.valid() ||
-        value.map_object != MapObjectKind::none || !store_.find(id)) {
-      continue;
-    }
-    const auto* brain = mob_brains_.find(id);
-    if ((brain && brain->leader.valid()) || value.health_owner.valid()) continue;
-    ++counts.mobs;
-  }
-  return counts;
-}
-
-std::size_t WorldInstance::clear_wild_mobs(bool include_rare) {
-  std::vector<core::EntityId> heads;
-  for (const auto& [id, value] : profiles_) {
-    if (value.kind != EntityKind::mob || value.owner_life.valid() ||
-        value.map_object != MapObjectKind::none || !store_.find(id)) {
-      continue;
-    }
-    if (!include_rare && value.rarity >= Rarity::super) continue;
-    const auto* brain = mob_brains_.find(id);
-    if ((brain && brain->leader.valid()) || value.health_owner.valid()) continue;
-    heads.push_back(id);
-  }
-  if (heads.empty()) return 0;
-  return despawn_mobs(heads);
-}
-
-std::size_t WorldInstance::clear_drops(bool include_map_pickups) {
-  std::vector<core::EntityId> targets;
-  targets.reserve(drops_.size());
-  for (const auto& drop : drops_) {
-    if (!store_.find(drop.entity)) continue;
-    if (!include_map_pickups) {
-      if (const auto* value = profile(drop.entity); value && value->map_pickup) continue;
-    }
-    targets.push_back(drop.entity);
-  }
-  if (targets.empty()) return 0;
-  interest_index_state_ = InterestIndex::unavailable;
-  erase_drops(targets);
-  return targets.size();
+  return positions;
 }
 
 double WorldInstance::sample_mob_radius(Mob kind, Rarity rarity, double scale) {

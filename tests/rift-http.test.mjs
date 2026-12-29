@@ -71,22 +71,19 @@ test('production Rift uses no database and hides persistent-server pages and API
     assert.equal(policy.headers.get('cache-control'), 'no-store');
     assert.deepEqual(await policy.json(), {
       allowGuests: true,
-      levelCap: 200,
-      tpMultiplier: 1,
       rift: true,
       rewardPublicKey: key.publicKey,
       mainUrl: 'https://main.example.test/',
-      catalog: readCatalog('rift'),
     });
     assert.equal(host.riftPublicKey, key.publicKey);
     for (const route of [
       'admin', 'admin/', 'admin.html', 'admin.js', 'admin.css',
       'register', 'register/', 'register.html', 'register.js',
-      'report-bug', 'report-bug/', 'report-bug.html', 'report-bug.js', 'report-bug.css',
+
       'mobs', 'mobs.html', 'mobs.js', 'unique', 'unique.html', 'unique.js',
       'world/accounts/register', 'world/accounts/token', 'world/accounts/verify',
       'world/accounts/reset-password', 'world/admin/users', 'world/admin/settings',
-      'world/bugs', 'world/unique', 'world/mobs', 'world/mobs/basic',
+      'world/unique', 'world/mobs', 'world/mobs/basic',
     ]) {
       assert.equal((await fetch(host.url + route)).status, 404, route);
     }
@@ -152,16 +149,11 @@ test('main-server Rift redemption is trusted, durable, idempotent and has no Ult
     host = await startWithEnvironment({ database }, { WORLD_RIFT_PUBLIC_KEYS: undefined });
     assert.deepEqual(await (await request('accounts/policy')).json(), {
       allowGuests: true,
-      levelCap: 200,
-      tpMultiplier: 1,
-      cancelMarkConfinement: false,
-      catalog: readCatalog('catalog'),
     });
-    for (const route of ['register', 'admin', 'report-bug', 'mobs', 'unique', 'rift-redeem']) {
+    for (const route of ['register', 'admin', 'mobs', 'unique', 'rift-redeem']) {
       assert.equal((await fetch(host.url + route)).status, 200, route);
     }
     assert.equal((await request('admin/users')).status, 401);
-    assert.equal((await request('bugs')).status, 200);
     const player = await register('RiftUser');
     const other = await register('RiftOther');
     const crown = key.receipt(118, 9);
@@ -234,10 +226,6 @@ test('main-server Rift redemption is trusted, durable, idempotent and has no Ult
     assert.equal((await request('health')).status, 200);
     assert.deepEqual(await (await request('accounts/policy')).json(), {
       allowGuests: true,
-      levelCap: 200,
-      tpMultiplier: 1,
-      cancelMarkConfinement: false,
-      catalog: readCatalog('catalog'),
     });
   } finally {
     await host?.close();

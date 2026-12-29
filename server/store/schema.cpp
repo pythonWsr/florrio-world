@@ -204,42 +204,14 @@ constexpr const char* migrations[] = {
     "ALTER TABLE world_settings ADD COLUMN base_drop_multiplier INTEGER NOT NULL DEFAULT 1 "
     "CHECK(typeof(base_drop_multiplier)='integer' AND base_drop_multiplier BETWEEN 1 AND 4294967295);",
 
-    // Version 19
-    "CREATE TABLE bug_reports("
-    "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-    "account TEXT NOT NULL REFERENCES profiles(account),"
-    "username TEXT NOT NULL,title TEXT NOT NULL,description TEXT NOT NULL,"
-    "status TEXT NOT NULL DEFAULT 'open' CHECK(status IN ('open','in-progress','resolved','closed')),"
-    "version INTEGER NOT NULL DEFAULT 0 CHECK(typeof(version)='integer' AND version>=0),"
-    "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-    "updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);"
-    "CREATE INDEX bug_reports_status ON bug_reports(status,id);",
+    // Version 19: reserved.
+    "SELECT 1;",
 
-    // Version 20
-    "CREATE TABLE bug_replies("
-    "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-    "bug_id INTEGER NOT NULL REFERENCES bug_reports(id) ON DELETE CASCADE,"
-    "account TEXT NOT NULL REFERENCES profiles(account),"
-    "username TEXT NOT NULL,content TEXT NOT NULL,"
-    "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);"
-    "CREATE INDEX bug_replies_bug ON bug_replies(bug_id,id);",
+    // Version 20: reserved.
+    "SELECT 1;",
 
-    // Version 21
-    "CREATE TABLE bug_reward_pool("
-    "type INTEGER NOT NULL CHECK(type BETWEEN 1 AND 118),"
-    "rarity INTEGER NOT NULL CHECK(rarity BETWEEN 0 AND 9),PRIMARY KEY(type,rarity));"
-    // Keep receipts after report deletion; report IDs are never reused.
-    "CREATE TABLE bug_rewards("
-    "bug_id INTEGER PRIMARY KEY,"
-    "account TEXT NOT NULL REFERENCES profiles(account),"
-    "administrator TEXT NOT NULL REFERENCES profiles(account),"
-    "type INTEGER NOT NULL CHECK(type BETWEEN 1 AND 118),"
-    "rarity INTEGER NOT NULL CHECK(rarity BETWEEN 0 AND 9),"
-    "granted_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);"
-    "CREATE TRIGGER bug_rewards_immutable_update BEFORE UPDATE ON bug_rewards "
-    "BEGIN SELECT RAISE(ABORT,'Immutable bug reward'); END;"
-    "CREATE TRIGGER bug_rewards_immutable_delete BEFORE DELETE ON bug_rewards "
-    "BEGIN SELECT RAISE(ABORT,'Immutable bug reward'); END;",
+    // Version 21: reserved.
+    "SELECT 1;",
 
     // Historical delivered rows never re-enter the queue. Only backfill pending claims.
     // Version 22
@@ -299,12 +271,8 @@ constexpr const char* migrations[] = {
     "CHECK(typeof(forge_min_seconds)='integer' AND forge_min_seconds>=0);"
     "ALTER TABLE world_settings ADD COLUMN forge_max_seconds INTEGER NOT NULL DEFAULT 1209600 "
     "CHECK(typeof(forge_max_seconds)='integer' AND forge_max_seconds BETWEEN forge_min_seconds AND 4294967295);",
-    // Version 30
-    "ALTER TABLE world_settings ADD COLUMN super_spawn_cooldown_seconds INTEGER NOT NULL DEFAULT 900 "
-    "CHECK(typeof(super_spawn_cooldown_seconds)='integer' AND super_spawn_cooldown_seconds BETWEEN 0 AND 4294967295);"
-    "CREATE TABLE super_spawn_cooldowns("
-    "type INTEGER PRIMARY KEY CHECK(type BETWEEN 1 AND 4294967295),"
-    "seconds INTEGER NOT NULL CHECK(typeof(seconds)='integer' AND seconds BETWEEN 0 AND 4294967295));",
+    // Version 30: reserved.
+    "SELECT 1;",
 
     // Version 31: replay keys and unacknowledged notices live in the host.
     // Drop the referencing outbox first. Inventory and progress are already committed.
@@ -327,13 +295,9 @@ constexpr const char* migrations[] = {
     "area_per_mob INTEGER NOT NULL CHECK(typeof(area_per_mob)='integer' AND area_per_mob BETWEEN 1 AND 4294967295));"
     "INSERT INTO spawn_area_overrides VALUES('garden',1100000),('jungle',1050000),('pyramid',700000);",
 
-    // Version 34: Stars and once-per-UTC+8-day login gifts.
+    // Version 34: Stars and native shops.
     "ALTER TABLE profiles ADD COLUMN stars INTEGER NOT NULL DEFAULT 0 "
     "CHECK(typeof(stars)='integer' AND stars BETWEEN 0 AND 4294967295);"
-    "ALTER TABLE profiles ADD COLUMN last_stars_day INTEGER NOT NULL DEFAULT -1 "
-    "CHECK(typeof(last_stars_day)='integer' AND last_stars_day>=-1);"
-    "ALTER TABLE world_settings ADD COLUMN daily_login_stars INTEGER NOT NULL DEFAULT 0 "
-    "CHECK(typeof(daily_login_stars)='integer' AND daily_login_stars BETWEEN 0 AND 4294967295);"
     "CREATE TABLE shop_rotation(id INTEGER PRIMARY KEY CHECK(id=1),"
     "rotation INTEGER NOT NULL CHECK(rotation>=0));"
     "CREATE TABLE shop_offers(slot INTEGER PRIMARY KEY CHECK(slot BETWEEN 0 AND 9),"
@@ -354,9 +318,9 @@ constexpr const char* migrations[] = {
     // Version 36 is reserved for saves from the retired unconditional cleanup.
     // Upgrading older saves must preserve their active Mark deadlines.
     "SELECT 1;",
-    // Version 37: Administrators may opt out of Mark confinement.
-    "ALTER TABLE world_settings ADD COLUMN cancel_mark_confinement INTEGER NOT NULL DEFAULT 0 "
-    "CHECK(cancel_mark_confinement IN (0,1));",
+    // Version 37: reserved.
+    "SELECT 1;",
+
     // Version 38: Rift Crown ownership is independent of granted inventory.
     "CREATE TABLE IF NOT EXISTS rift_rewards("
     "receipt TEXT PRIMARY KEY,account TEXT NOT NULL REFERENCES guests(token),"
@@ -394,7 +358,6 @@ constexpr const char* migrations[] = {
     "account TEXT NOT NULL REFERENCES profiles(account));",
 
     // Version 42: Crown ownership uses the forge ledger; overrides use existing settings.
-    "ALTER TABLE world_settings ADD COLUMN unique_fixed_cooldowns TEXT NOT NULL DEFAULT '[]';"
     "INSERT INTO forged_uniques(type,owner,forged_at,ready_at,forge_count) "
     "SELECT o.type,o.account,0,0,1 FROM crown_unique_owners o WHERE o.type=104 AND "
     "COALESCE((SELECT i.count FROM inventory i WHERE i.account=o.account AND i.type=o.type "
@@ -409,48 +372,39 @@ constexpr const char* migrations[] = {
     "DROP TABLE crown_unique_owners;"
     "DROP TABLE protected_uniques;",
 
-    // Version 43: allow players to opt out of Super craft chat broadcasts.
-    "ALTER TABLE social_settings ADD COLUMN super_craft_chat INTEGER NOT NULL DEFAULT 1 "
-    "CHECK(super_craft_chat IN(0,1));",
+    // Version 43: reserved.
+    "SELECT 1;",
 
-    // Version 44: persist administrative audit logs and undo snapshots.
-    "CREATE TABLE IF NOT EXISTS admin_audit_logs("
-    "id INTEGER PRIMARY KEY AUTOINCREMENT,"
-    "created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,"
-    "actor TEXT NOT NULL REFERENCES profiles(account),"
-    "actor_name TEXT NOT NULL DEFAULT '',"
-    "action TEXT NOT NULL,"
-    "summary TEXT NOT NULL,"
-    "target_id TEXT NOT NULL DEFAULT '',"
-    "target_name TEXT NOT NULL DEFAULT '',"
-    "undoable INTEGER NOT NULL DEFAULT 0 CHECK(undoable IN(0,1)),"
-    "undo_payload TEXT NOT NULL DEFAULT '',"
-    "undone_at TEXT,"
-    "undone_by TEXT NOT NULL DEFAULT '',"
-    "undone_by_name TEXT NOT NULL DEFAULT '');"
-    "CREATE INDEX IF NOT EXISTS admin_audit_logs_created ON admin_audit_logs(id DESC);",
+    // Version 44: reserved.
+    "SELECT 1;",
 
-    // Version 45: configurable native shop mix and refresh schedule.
-    "ALTER TABLE world_settings ADD COLUMN shop_legendary_count INTEGER NOT NULL DEFAULT 2 "
-    "CHECK(typeof(shop_legendary_count)='integer' AND shop_legendary_count BETWEEN 0 AND 10);"
-    "ALTER TABLE world_settings ADD COLUMN shop_mythic_count INTEGER NOT NULL DEFAULT 3 "
-    "CHECK(typeof(shop_mythic_count)='integer' AND shop_mythic_count BETWEEN 0 AND 10);"
-    "ALTER TABLE world_settings ADD COLUMN shop_ultra_count INTEGER NOT NULL DEFAULT 3 "
-    "CHECK(typeof(shop_ultra_count)='integer' AND shop_ultra_count BETWEEN 0 AND 10);"
-    "ALTER TABLE world_settings ADD COLUMN shop_super_count INTEGER NOT NULL DEFAULT 2 "
-    "CHECK(typeof(shop_super_count)='integer' AND shop_super_count BETWEEN 0 AND 10 "
-    "AND shop_legendary_count+shop_mythic_count+shop_ultra_count+shop_super_count=10);"
-    "ALTER TABLE world_settings ADD COLUMN shop_refresh_seconds INTEGER NOT NULL DEFAULT 72000 "
-    "CHECK(typeof(shop_refresh_seconds)='integer' AND shop_refresh_seconds BETWEEN 1 AND 4294967295);"
-    "ALTER TABLE shop_rotation ADD COLUMN refreshed_at REAL NOT NULL DEFAULT 0 CHECK(refreshed_at>=0);"
-    "UPDATE shop_rotation SET refreshed_at=rotation*72000;",
+    // Version 45: reserved.
+    "SELECT 1;",
 
     // Version 46: rotate credentials without rewriting profile and audit identities.
     "CREATE TABLE IF NOT EXISTS account_tokens("
     "account TEXT PRIMARY KEY REFERENCES profiles(account),"
     "token TEXT NOT NULL UNIQUE CHECK(length(token)=64));",
 
-    // Version 47: remove the 200-level CHECK ceiling on world_settings.initial_level.
+    // Version 47: reserved.
+    "SELECT 1;",
+
+    // Version 48: reserved.
+    "SELECT 1;",
+
+    // Version 49: reserved.
+    "SELECT 1;",
+
+    // Version 50: remove retired extension data while preserving native account state.
+    "DROP TABLE IF EXISTS bug_replies;"
+    "DROP TABLE IF EXISTS bug_rewards;"
+    "DROP TABLE IF EXISTS bug_reward_pool;"
+    "DROP TABLE IF EXISTS bug_reports;"
+    "DROP TABLE IF EXISTS admin_audit_logs;"
+    "DROP TABLE IF EXISTS talent_presets;"
+    "DROP TABLE IF EXISTS player_ui_preferences;"
+    "DROP TABLE IF EXISTS guild_officers;"
+    "DROP TABLE IF EXISTS super_spawn_cooldowns;"
     "CREATE TABLE world_settings_new("
     "id INTEGER PRIMARY KEY CHECK(id=1),"
     "version INTEGER NOT NULL CHECK(typeof(version)='integer' AND version>=0),"
@@ -458,65 +412,20 @@ constexpr const char* migrations[] = {
     "base_drop_multiplier INTEGER NOT NULL DEFAULT 1 "
     "CHECK(typeof(base_drop_multiplier)='integer' AND base_drop_multiplier BETWEEN 1 AND 4294967295),"
     "squad_level_limit INTEGER NOT NULL DEFAULT 20 "
-    "CHECK(typeof(squad_level_limit)='integer' AND squad_level_limit BETWEEN 0 AND 4294967295),"
+    "CHECK(typeof(squad_level_limit)='integer' AND squad_level_limit BETWEEN 0 AND 199),"
     "initial_level INTEGER NOT NULL DEFAULT 0 "
-    "CHECK(typeof(initial_level)='integer' AND initial_level BETWEEN 0 AND 4294967295),"
+    "CHECK(typeof(initial_level)='integer' AND initial_level BETWEEN 0 AND 200),"
     "forge_min_seconds INTEGER NOT NULL DEFAULT 3600 "
     "CHECK(typeof(forge_min_seconds)='integer' AND forge_min_seconds>=0),"
     "forge_max_seconds INTEGER NOT NULL DEFAULT 1209600 "
     "CHECK(typeof(forge_max_seconds)='integer' AND forge_max_seconds BETWEEN forge_min_seconds AND 4294967295),"
-    "super_spawn_cooldown_seconds INTEGER NOT NULL DEFAULT 900 "
-    "CHECK(typeof(super_spawn_cooldown_seconds)='integer' AND super_spawn_cooldown_seconds BETWEEN 0 AND 4294967295),"
     "area_per_mob INTEGER NOT NULL DEFAULT 1000000 "
-    "CHECK(typeof(area_per_mob)='integer' AND area_per_mob BETWEEN 1 AND 4294967295),"
-    "daily_login_stars INTEGER NOT NULL DEFAULT 0 "
-    "CHECK(typeof(daily_login_stars)='integer' AND daily_login_stars BETWEEN 0 AND 4294967295),"
-    "cancel_mark_confinement INTEGER NOT NULL DEFAULT 0 "
-    "CHECK(cancel_mark_confinement IN (0,1)),"
-    "unique_fixed_cooldowns TEXT NOT NULL DEFAULT '[]',"
-    "shop_legendary_count INTEGER NOT NULL DEFAULT 2 "
-    "CHECK(typeof(shop_legendary_count)='integer' AND shop_legendary_count BETWEEN 0 AND 10),"
-    "shop_mythic_count INTEGER NOT NULL DEFAULT 3 "
-    "CHECK(typeof(shop_mythic_count)='integer' AND shop_mythic_count BETWEEN 0 AND 10),"
-    "shop_ultra_count INTEGER NOT NULL DEFAULT 3 "
-    "CHECK(typeof(shop_ultra_count)='integer' AND shop_ultra_count BETWEEN 0 AND 10),"
-    "shop_super_count INTEGER NOT NULL DEFAULT 2 "
-    "CHECK(typeof(shop_super_count)='integer' AND shop_super_count BETWEEN 0 AND 10 "
-    "AND shop_legendary_count+shop_mythic_count+shop_ultra_count+shop_super_count=10),"
-    "shop_refresh_seconds INTEGER NOT NULL DEFAULT 72000 "
-    "CHECK(typeof(shop_refresh_seconds)='integer' AND shop_refresh_seconds BETWEEN 1 AND 4294967295));"
-    "INSERT INTO world_settings_new("
-    "id,version,allow_guests,base_drop_multiplier,squad_level_limit,initial_level,"
-    "forge_min_seconds,forge_max_seconds,super_spawn_cooldown_seconds,area_per_mob,"
-    "daily_login_stars,cancel_mark_confinement,unique_fixed_cooldowns,"
-    "shop_legendary_count,shop_mythic_count,shop_ultra_count,shop_super_count,shop_refresh_seconds) "
-    "SELECT id,version,allow_guests,base_drop_multiplier,squad_level_limit,initial_level,"
-    "forge_min_seconds,forge_max_seconds,super_spawn_cooldown_seconds,area_per_mob,"
-    "daily_login_stars,cancel_mark_confinement,unique_fixed_cooldowns,"
-    "shop_legendary_count,shop_mythic_count,shop_ultra_count,shop_super_count,shop_refresh_seconds "
-    "FROM world_settings;"
+    "CHECK(typeof(area_per_mob)='integer' AND area_per_mob BETWEEN 1 AND 4294967295));"
+    "INSERT INTO world_settings_new "
+    "SELECT id,version,allow_guests,base_drop_multiplier,MIN(squad_level_limit,199),MIN(initial_level,200),"
+    "forge_min_seconds,forge_max_seconds,area_per_mob FROM world_settings;"
     "DROP TABLE world_settings;"
     "ALTER TABLE world_settings_new RENAME TO world_settings;",
-
-    // Version 48: per-account talent presets (slots 0..4) and extended UI preferences.
-    "CREATE TABLE IF NOT EXISTS talent_presets("
-    "account TEXT NOT NULL REFERENCES profiles(account) ON DELETE CASCADE,"
-    "slot INTEGER NOT NULL CHECK(typeof(slot)='integer' AND slot BETWEEN 0 AND 4),"
-    "talents TEXT NOT NULL,"
-    "PRIMARY KEY(account,slot));"
-    "CREATE TABLE IF NOT EXISTS player_ui_preferences("
-    "account TEXT PRIMARY KEY REFERENCES profiles(account) ON DELETE CASCADE,"
-    "auto_switch_talents INTEGER NOT NULL DEFAULT 0 CHECK(auto_switch_talents IN(0,1)),"
-    "hide_low_rarity_drops INTEGER NOT NULL DEFAULT 0 CHECK(hide_low_rarity_drops IN(0,1)),"
-    "active_talent_preset INTEGER NOT NULL DEFAULT -1 "
-    "CHECK(typeof(active_talent_preset)='integer' AND active_talent_preset BETWEEN -1 AND 4));",
-
-    // Version 49: support guild officers (up to 10 per guild) alongside expanded 200-member guilds.
-    "CREATE TABLE IF NOT EXISTS guild_officers("
-    "account TEXT PRIMARY KEY REFERENCES profiles(account),"
-    "guild_id TEXT NOT NULL REFERENCES guilds(id) ON DELETE CASCADE,"
-    "FOREIGN KEY(guild_id,account) REFERENCES guild_members(guild_id,account) ON DELETE CASCADE);"
-    "CREATE INDEX IF NOT EXISTS guild_officers_guild ON guild_officers(guild_id);",
 };
 constexpr int latest_schema = static_cast<int>(std::size(migrations));
 
@@ -580,6 +489,19 @@ void migrate(sqlite3* db) {
     record_migration(db, version, migrations[version - 1]);
     execute(db, ("PRAGMA user_version=" + std::to_string(version)).c_str());
   }
+  // Columns are conditional because fresh databases never contain these extensions.
+  const auto drop_column = [&](const char* table, const char* column) {
+    Statement columns(db, (std::string("PRAGMA table_info(") + table + ")").c_str());
+    bool found = false;
+    while (columns.step() == SQLITE_ROW)
+      found = found || column_text(columns.value, 1) == column;
+    if (found) execute(db, (std::string("ALTER TABLE ") + table + " DROP COLUMN " + column).c_str());
+  };
+  if (schema < latest_schema) {
+    drop_column("profiles", "last_stars_day");
+    drop_column("social_settings", "super_craft_chat");
+    drop_column("shop_rotation", "refreshed_at");
+  }
   migration.commit();
 }
 }  // namespace
@@ -642,15 +564,7 @@ class Guests::WalCheckpointer {
   std::jthread worker_;
 };
 
-Guests::Guests(core::Progression progression) : progression_(progression) {
-  if (!progression.level_cap || progression.level_cap > core::Progression::max_level ||
-      !progression.tp_multiplier || progression.tp_multiplier > core::Progression::max_multiplier) {
-    throw std::invalid_argument("Invalid progression limits");
-  }
-}
-
-Guests::Guests(const std::filesystem::path& path, bool transient, core::Progression progression)
-    : Guests(progression) {
+Guests::Guests(const std::filesystem::path& path, bool transient) {
   if (transient) {
     operations_ = std::make_shared<OperationCache>();
     memory_ = std::make_unique<TransientStore>();
@@ -692,7 +606,7 @@ std::unique_ptr<Guests> Guests::open_reward_writer() {
   if (!checkpointer_) return {};
   // The owner already migrated this file and enabled WAL. Keep account
   // workers' mutex and 250 ms busy handler out of the world callback path.
-  auto store = std::unique_ptr<Guests>(new Guests(progression_));
+  auto store = std::unique_ptr<Guests>(new Guests());
   store->operations_ = operations_;
   const auto rc = sqlite3_open_v2(sqlite3_db_filename(db_, "main"), &store->db_,
                                   SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX, nullptr);

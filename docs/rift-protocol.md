@@ -108,8 +108,8 @@ The wiki states that mobs strengthen over time, but neither these client
 exports nor the available Rift recordings establish the official server's
 time-to-spawn-difficulty formula. The explicit local choice is to add
 `clamp(match_elapsed_seconds / 60, 0, 60)` to each spawn area's difficulty.
-Rarity distributions are rebalanced only when the elapsed minute changes;
-already spawned mobs are not rewritten. All subareas receive the same match
+Each spawn samples rarity using the current difficulty; already spawned mobs
+are not rewritten. All subareas receive the same match
 elapsed time, including newly created instances.
 
 The ordinary petal/mob mechanisms still come from the existing shared

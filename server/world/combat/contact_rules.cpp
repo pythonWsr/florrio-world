@@ -105,7 +105,7 @@ bool InteractionRules::attacks_player_side(Source role, const EntityProfile& sou
   if (role == Source::hostile_projectile || (role == Source::ground && source.hostile)) {
     return true;
   }
-  return source.owner.valid() && (pvp_ || pvp_corrupted_account(source.owner));
+  return source.owner.valid() && (pvp_ || status_corrupted_account(source.owner));
 }
 
 bool InteractionRules::collides_with_friendly_effects(const Collider& body) const {
@@ -425,7 +425,7 @@ std::optional<InteractionRules::Response> InteractionRules::classify_collision(
   // through one another. This is physical, independent of PvP attack rights.
   if (both_mobs) {
     if (a.owner.valid() && b.owner.valid() && a.owner != b.owner &&
-        !(pvp_corrupted_account(a.owner) && pvp_corrupted_account(b.owner)) &&
+        !(status_corrupted_account(a.owner) && status_corrupted_account(b.owner)) &&
         ordered->squadmates(a.owner, b.owner)) {
       return Response::ignore;
     }

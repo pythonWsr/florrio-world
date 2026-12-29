@@ -6,7 +6,6 @@ const selector = $('map');
 const entries = new Map();
 const viewport = createWorldMap($('map-canvas'), { drawOverlay: placeMarkers });
 let background;
-let timers = [];
 let request;
 let refresh;
 let nextListing = 0;
@@ -87,37 +86,12 @@ function renderMobs(mobs) {
   placeMarkers();
 }
 
-function tick() {
-  const now = performance.now();
-  timers = timers.filter(({ row, detail, until }) => {
-    const seconds = Math.ceil((until - now) / 1000);
-    if (seconds <= 0) {
-      row.remove();
-      return false;
-    }
-    detail.textContent = [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
-      .map((part) => String(part).padStart(2, '0')).join(':');
-    return true;
-  });
-  $('cooling-count').textContent = timers.length;
-  $('no-cooldowns').hidden = timers.length > 0;
-}
 
-function renderCooldowns(cooldowns, sampledAt) {
-  timers = cooldowns.sort((a, b) => a.remainingMs - b.remainingMs).map((mob) => ({
-    ...mobRow(mob, false), until: sampledAt + mob.remainingMs,
-  }));
-  $('cooldowns').replaceChildren(...timers.map(({ row }) => row));
-  tick();
-}
 
 function clearMap() {
   background = null;
   viewport.show(null);
   renderMobs([]);
-  renderCooldowns([], 0);
-  $('no-mobs').hidden = $('no-cooldowns').hidden = true;
-  $('count').textContent = $('cooling-count').textContent = '';
   status('正在加载地图…');
 }
 
@@ -144,7 +118,6 @@ async function update() {
     }
     const path = '/' + encodeURIComponent(selector.value);
     const snapshot = await read(path, signal);
-    const sampledAt = performance.now();
     if (signal.aborted) return;
     if (!background || background.revision !== snapshot.revision) {
       const map = await read(path + '/map', signal);
@@ -155,7 +128,6 @@ async function update() {
       viewport.show(map, terrain);
     }
     renderMobs(snapshot.mobs);
-    renderCooldowns(snapshot.cooldowns, sampledAt);
     status(snapshot.instance ? '每 3 秒更新' : '地图尚未启动', snapshot.instance ? 'live' : '');
   } catch {
     if (signal.aborted) return;
@@ -173,9 +145,6 @@ selector.addEventListener('change', () => {
 try {
   await loadGameIcons();
   document.addEventListener('visibilitychange', update);
-  setInterval(() => {
-    if (timers.length && !document.hidden) tick();
-  }, 1000);
   update();
 } catch (error) {
   status(error.message, 'error');

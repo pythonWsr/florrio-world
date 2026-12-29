@@ -25,8 +25,6 @@ const sql = (query, parameters = []) => JSON.parse(execFileSync('python3', [
 ], { encoding: 'utf8' }));
 const host = await startWorldHost({
   nativeBinary: path.resolve('build/world/native/world_host_dev'), database,
-  // Full Reload costs 150, more than the 119 TP normally available at this cap.
-  levelCap: 60, tpMultiplier: 2,
 });
 const browser = await launchBrowser();
 try {
@@ -123,7 +121,7 @@ try {
   assert.equal(await page.evaluate(() => localStorage.cp6_player_id), token);
   assert.deepEqual(equipment().at(-1), [5, 5, 0]);
   await click(33, 804);
-  await until(labels, values => values.includes('Talents') && values.includes('238'), 'doubled talent points');
+  await until(labels, values => values.includes('Talents') && values.includes('322'), 'talent points');
   await page.waitForTimeout(500);
   await expectTalents([], 'initial talents');
   assert.ok((await labels()).includes(' 11.6k'));
@@ -135,11 +133,11 @@ try {
   const reload = [32, 33, 34, 35, 36, 37, 38, 72, 93];
   await hold(188, 675);
   await expectTalents(reload, 'automatic Reload prerequisites');
-  await until(labels, values => values.includes('88'), 'Reload TP cost');
+  await until(labels, values => values.includes('172'), 'Reload TP cost');
   await page.screenshot({ path: path.join(output, 'reload.png') });
   await hold(188, 843);
   await expectTalents([], 'refund removes reverse dependencies');
-  await until(labels, values => values.includes('238'), 'refunded TP');
+  await until(labels, values => values.includes('322'), 'refunded TP');
 
   const health = [12, 13, 14, 15, 16, 69, 70, 71, 99];
   await hold(607, 485);
@@ -148,7 +146,7 @@ try {
   await page.screenshot({ path: path.join(output, 'health.png') });
   await click(581, 864);
   await expectTalents([], 'free Reset');
-  await until(labels, values => values.includes(' 11.6k') && values.includes('238'), 'Reset stats and TP');
+  await until(labels, values => values.includes(' 11.6k') && values.includes('322'), 'Reset stats and TP');
   assert.equal(sql('SELECT experience FROM profiles WHERE account=?', [token])[0][0], 1000000000000);
 
   // Drag the native tree horizontally to reveal the Loadout branch.
@@ -166,7 +164,7 @@ try {
   }, runtimeLayout);
   await hold(...loadoutPoint);
   await expectTalents([7, 8, 9, 10, 11], 'all Loadout slots');
-  await until(labels, values => values.includes('193'), 'Loadout TP cost');
+  await until(labels, values => values.includes('277'), 'Loadout TP cost');
   assert.deepEqual(equipment().at(-1), [10, 5, 0], 'reserve item follows expanded main slots');
   await until(labels, value => value.includes('[0]') && value.includes('[9]'), 'ten original loadout slots');
   await page.screenshot({ path: path.join(output, 'loadout.png') });

@@ -169,15 +169,11 @@ void upgrade_thirteen(const std::filesystem::path& path) {
   execute(path, legacy_pickups);
   execute(
       path,
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
+      "ALTER TABLE profiles DROP COLUMN stars; "
       "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
       "ALTER TABLE profiles DROP COLUMN equipment_slots;"
       "ALTER TABLE world_progress DROP COLUMN selected_map;"
-      "DROP TABLE bug_replies; DROP TABLE bug_rewards; DROP TABLE bug_reward_pool; DROP TABLE bug_reports;"
-      "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns; DROP TABLE world_settings; DROP TABLE starter_grant; DROP TABLE starter_grant_config;"
+      "DROP TABLE spawn_area_overrides;  DROP TABLE world_settings; DROP TABLE starter_grant; DROP TABLE starter_grant_config;"
       "ALTER TABLE guests DROP COLUMN is_admin;"
       "DROP TABLE account_passwords; DROP TABLE account_bonus;"
       "ALTER TABLE player_settings DROP COLUMN auto_activate_bonus;"
@@ -450,14 +446,6 @@ void reward_rolls() {
             "Bonus must preserve every recipient's normal XP");
   }
 
-  for (const auto rarity : {w::Rarity::eternal, w::Rarity::unique}) {
-    RewardFixture high(content);
-    high.kill(rarity);
-    require(high.world.drops().size() == 8 &&
-                drop_quantity(high.world, [](const auto&) { return true; }) == 40,
-            "Ten independent rolls must sample both rarity outcomes for each recipient and petal");
-  }
-
   // Force Clover and both drop types to succeed so the interaction is exact.
   auto& clover = const_cast<w::PetalDefinition&>(content->petal(w::Petal::clover));
   clover.rarities[w::Rarity::legendary]->attributes["extra_drop_chance"] = 1;
@@ -475,14 +463,13 @@ void reward_rolls() {
   clover_bonus.world.step(.05);
   require(clover_bonus.world.player_stats(clover_bonus.life(1)).extra_drop_chance == 1,
           "Clover test probability did not take effect");
-  clover_bonus.world.set_base_drop_multiplier_handler([] { return 3u; });
   clover_bonus.world.set_drop_multiplier_handler([](auto) { return 2u; });
   clover_bonus.kill(w::Rarity::common);
   for (const auto account : {1u, 2u}) {
     const auto count = drop_quantity(clover_bonus.world,
         [&](const auto& drop) { return drop.owner == core::AccountId(account); });
-    require(count == (account == 1 ? 18 : 12),
-            "Clover must add one independent roll per base copy alongside the 2x Bonus");
+    require(count == (account == 1 ? 6 : 4),
+            "Clover must add one independent extra roll alongside the 2x Bonus");
   }
   require(clover_bonus.world.drops().size() == 4,
           "Clover and Bonus must combine identical results before spawning private stacks");
@@ -504,6 +491,7 @@ void reward_rolls() {
     require(high.defeats.size() == 2, "Additional rolls must not duplicate defeat credit");
   }
 }
+
 
 void base_drop_rolls() {
   auto content = reward_catalog();
@@ -616,43 +604,6 @@ void drop_layout_and_merging() {
     }
   }
 
-  RewardFixture rolled(reward_catalog());
-  rolled.world.set_base_drop_multiplier_handler([] { return 256u; });
-  rolled.world.set_drop_multiplier_handler([](auto) { return 3u; });
-  rolled.kill(w::Rarity::common);
-  using Key = std::tuple<core::AccountId, w::Petal, w::Rarity>;
-  const auto quantities = [](const auto& drops) {
-    std::map<Key, std::uint64_t> result;
-    for (const auto& drop : drops) result[{drop.owner, drop.kind, drop.rarity}] += drop.count;
-    return result;
-  };
-  const auto before = quantities(rolled.world.drops());
-  require(before.size() == 8 && rolled.world.drops().size() == 8 &&
-              drop_quantity(rolled.world, [](const auto&) { return true; }) == 3072,
-          "Independent rolls must spawn combined stacks without losing copies to entity capacity");
-  RewardFixture base_only(reward_catalog());
-  base_only.world.set_base_drop_multiplier_handler([] { return 768u; });
-  base_only.kill(w::Rarity::common);
-  require(quantities(base_only.world.drops()) == before,
-          "256 base times 3 Bonus must match 768 independent rolls, including each rarity total");
-  for (std::size_t index = 0; index < rolled.world.drops().size(); ++index) {
-    const auto& drop = rolled.world.drops()[index];
-    const double angle = 2 * std::acos(-1.0) * static_cast<double>(index % 4) / 4;
-    const auto expected = core::Vec2{4096, 4096} +
-        core::Vec2{std::cos(angle), std::sin(angle)} * 75;
-    require(drop.count > 1 && drop.position == core::Vec2{4096, 4096} &&
-                (drop.destination - expected).length() < 1e-9 &&
-                rolled.world.view(drop.entity)->drop_count == drop.count,
-            "Each owner's combined stacks must immediately use their final count and polygon");
-  }
-  for (unsigned tick = 0; tick < 20; ++tick) rolled.world.step(.05);
-  require(quantities(rolled.world.drops()) == before && rolled.world.drops().size() == 8,
-          "Combined stacks must retain rarity totals and private owners after spreading");
-  for (const auto& drop : rolled.world.drops()) {
-    require(rolled.world.view(drop.entity)->drop_count == drop.count,
-            "A merged quantity must be visible to the native projection");
-  }
-
   auto single_content = reward_catalog();
   auto& single_rock = const_cast<w::MobDefinition&>(single_content->mob(w::Mob::rock));
   single_rock.drops.resize(1);
@@ -663,15 +614,14 @@ void drop_layout_and_merging() {
   // Repeated table entries must join the same stack too.
   single_rock.drops.push_back(single_rock.drops.front());
   RewardFixture single(single_content);
-  single.world.set_base_drop_multiplier_handler([] { return 5u; });
   single.world.set_drop_multiplier_handler([](auto) { return 2u; });
   single.kill(w::Rarity::common);
   require(single.world.drops().size() == 2 &&
               std::all_of(single.world.drops().begin(), single.world.drops().end(),
                   [&](const auto& drop) {
-                    return drop.count == 20 && drop.position == core::Vec2{4096, 4096} &&
+                    return drop.count == 4 && drop.position == core::Vec2{4096, 4096} &&
                         drop.destination == drop.position &&
-                        single.world.view(drop.entity)->drop_count == 20;
+                        single.world.view(drop.entity)->drop_count == 4;
                   }),
           "A single combined stack per owner must spawn at the center with its full quantity");
 

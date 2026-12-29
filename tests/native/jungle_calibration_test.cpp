@@ -265,7 +265,7 @@ void digger_is_ally_and_keeps_death_rewards() {
     rewards.push_back(defeat);
     return true;
   });
-  world->set_base_drop_multiplier_handler([] { return 100u; });
+  world->set_drop_multiplier_handler([](auto) { return 3u; });
   world->credit_diggers({{player(*world).account, 100}});
   world->profile(friendly)->health = .01;
   world->step(.03);

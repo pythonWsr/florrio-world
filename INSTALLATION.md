@@ -241,17 +241,6 @@ IPv6 示例为 `npm start -- --host ::1`，访问 `http://[::1]:8490/`；监听�
 
 如需直接运行 C++ 主机，其监听参数同样为 `build/world/native/world_host --host 127.0.0.1 --port 8491`。日常运行仍使用 `npm start`，由 Node 入口提供原版客户端资源。
 
-### 修改等级上限与天赋点倍率
-
-```sh
-npm start -- --level-cap 320 --tp-multiplier 2
-```
-
-`--level-cap` 默认为 `200`，范围为 `1..320`；`--tp-multiplier` 默认为 `1`，接受正整数。
-可单独设置任一参数，直接运行 `world_host` 也支持这两个参数。启动日志和 `/world/health` 中的
-`levelCap`、`tpMultiplier` 是本次生效的值。切换配置后刷新客户端即可，无需修改 Wasm 原件。
-降低上限不会删减已存经验。天赋点计算与已有存档的处理见[等级与天赋点](docs/talents.md#等级与天赋点)。
-
 ### 修改模拟与发布间隔
 
 tick 和 publish 默认均为 30 ms，可在每次启动时独立指定：

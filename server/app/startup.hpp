@@ -3,7 +3,6 @@
 #include "app/performance.hpp"
 #include "app/runtime_info.hpp"
 #include "catalog/package.hpp"
-#include "core/progression.hpp"
 #include "world/garden_map.hpp"
 #include "world/world_catalog.hpp"
 
@@ -18,7 +17,6 @@ namespace florr::app {
 // identity plus the exact rules, map and client packages it loaded.
 struct StartupIdentity {
   bool rift{};
-  core::Progression progression;
   catalog::ClientSnapshot client;
   catalog::RulesPackage rules;
   std::shared_ptr<world::WorldCatalog> content;

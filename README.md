@@ -16,15 +16,7 @@ npm start
 
 打开 **<http://localhost:8490/>** 或 **<http://127.0.0.1:8490/>**。默认存档为 `data/local/guests.sqlite`，端口可通过 `WORLD_PREVIEW_PORT` 或 `--port` 修改。
 
-默认等级上限为 200，等级提供的天赋点（TP）倍率为 1。可独立设置 `--level-cap`（1 至 320）和 `--tp-multiplier`（正整数）。例如，开启 320 级上限和双倍 TP：
-
-```sh
-npm start -- --level-cap 320 --tp-multiplier 2
-```
-
-两个参数仅对本次启动生效。修改后重启并刷新游戏页面，原客户端和服务端会使用相同的规则。详见[等级与天赋](docs/talents.md#等级与天赋点)。
-
-独立 Rift 模式使用 `npm start -- --rift`，纯内存运行，不读写数据库，也不提供管理、注册或 Bug 页面。双服部署及奖励兑换见 [Rift 独立模式](docs/rift.md)。
+独立 Rift 模式使用 `npm start -- --rift`，纯内存运行，不读写数据库，也不提供管理或注册页面。双服部署及奖励兑换见 [Rift 独立模式](docs/rift.md)。
 
 允许局域网设备通过本机 IP 访问：
 
@@ -57,11 +49,9 @@ npm start -- --tick-ms 30 --publish-ms 60
 
 独立账号页位于 **`/register`**，提供注册、登录和重设密码三个页签。注册时用户名直接保存为游戏的永久昵称；注册或登录成功后，将 Token 写入 `localStorage.cp6_player_id` 并自动跳转游戏主页，不通过 URL 传递 Token。原有 `/?token=...` 登录链接继续可用，验证账号后写入本地存储并启动原版客户端。详细规则见[账号注册与登录](docs/accounts.md)。
 
-管理员页面位于 **`/admin`**，使用游戏同源登录状态。管理员由数据库 `guests.is_admin` 设置，可查看用户在线状态、地图和公会，修改库存、等级、Stars 及全局初始花瓣和每日登录赠送 Stars。设置方式见[管理页面](docs/admin.md)。
+管理员页面位于 **`/admin`**，使用游戏同源登录状态。管理员由数据库 `guests.is_admin` 设置，可查看用户在线状态、地图和公会，修改库存、等级、Stars 及全局初始花瓣。设置方式见[管理页面](docs/admin.md)。
 
-原版商店默认每 20 小时随机轮换十个花瓣，稀有度数量和刷新间隔可在管理页配置，也可立即刷新，支持 Stars 购买、锁定和解锁报价。每日登录 Stars 按 UTC+8 自然日发放，默认赠送量为 `0`，可在管理页开启。详见[商店与 Stars](docs/shop.md)。
-
-Bug 报告页面位于 **`/report-bug`**。所有人可查看报告，已登录账号和游戏游客可提交并自动记录用户名；管理员可修改状态或删除报告。详见 [Bug 报告](docs/bugs.md)。
+原版商店每 20 小时随机轮换十个花瓣，支持 Stars 购买、锁定和解锁报价。详见[商店与 Stars](docs/shop.md)。
 
 ## 主要入口
 
@@ -72,7 +62,7 @@ Bug 报告页面位于 **`/report-bug`**。所有人可查看报告，已登录�
 - [内容目录](docs/catalog.md)、[世界地图](docs/world-maps.md)、[经济与配装](docs/economy.md)：主要玩法说明。
 - [Rift 独立模式](docs/rift.md)：独立启动、单局规则、内存状态及主服奖励兑换。
 - [模拟契约](docs/simulation-contract.md)、[怪物与花瓣机理](docs/behaviors.md)：运行时规则及校准证据边界。
-- [商店与 Stars](docs/shop.md)：可配置轮换、锁定报价、购买与每日登录赠送。
+- [商店与 Stars](docs/shop.md)：原版轮换、锁定报价与购买。
 - [小队、公会与聊天](docs/social.md)：原生社交入口、聊天命令、保存与结算规则。
 - [账号注册与登录](docs/accounts.md)：注册、登录、重设密码与原有登录链接兼容。
 - [管理页面](docs/admin.md)：数据库管理员权限、用户存档及全局初始花瓣。

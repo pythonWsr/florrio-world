@@ -96,7 +96,7 @@ std::vector<core::EntityId> owned_summons(const w::WorldInstance& world) {
 }
 
 void summons_use_selected_catalog() {
-  for (const auto* file : {"catalog.json", "summon-buff.json"}) {
+  for (const auto* file : {"catalog.json"}) {
     const auto content = std::make_shared<const w::WorldCatalog>(
         w::WorldCatalog::load(std::string(WORLD_SOURCE_ROOT) + "/data/catalog/" + file));
     for (const auto kind : {w::Petal::beetle_egg, w::Petal::ant_egg, w::Petal::stick}) {
@@ -834,7 +834,7 @@ void psionic_disabling_clears_summons_without_hatching_shells() {
 
 void summoned_mob_deaths_do_not_roll_loot() {
   auto world = make_world();
-  world->set_base_drop_multiplier_handler([] { return 32u; });
+  world->set_drop_multiplier_handler([](auto) { return 3u; });
   for (const auto kind : {w::Mob::beetle, w::Mob::ant_soldier, w::Mob::sandstorm}) {
     const auto id = world->spawn_mob_from_catalog(kind, w::Rarity::common, {4500, 4500});
     auto* value = world->profile(id);

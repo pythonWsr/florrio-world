@@ -592,8 +592,8 @@ Result Session::tick_projection(const store::PublishProfiles& profiles, bool& ne
     return {std::move(frames), false, {}};
   }
   const auto& profile = profiles.at(state_->identity);
-  state_->profile_version = profile.version;
   state_->administrator = profile.administrator;
+  state_->profile_version = profile.version;
   state_->squad_accounts = sessions_.squad_map_members(*state_);
   state_->guild_accounts = sessions_.guild_map_members(*state_, profile.guild.get());
   if (state_->publisher_connection != connection_) {
@@ -704,15 +704,9 @@ void Sessions::publish(std::span<Publication> batch, const PublishOptions& optio
       if (!session.publishes() || !current(session.state_)) continue;
       session.sync_world();
       auto& state = *session.state_;
-      const auto now = unix_seconds();
-      const auto day = static_cast<std::int64_t>(std::floor((now + 8 * 3600) / 86400));
-      if (state.deferred_equipment_resize || day > state.login_stars_day) {
+      if (state.deferred_equipment_resize) {
         if (auto admission = guests_.try_write_access()) {
           session.settle_equipment_slots();
-          if (day > state.login_stars_day) {
-            guests_.claim_daily_stars(state.identity, now);
-            state.login_stars_day = day;
-          }
         }
       }
       refresh_shop_projection(*world_->catalog());

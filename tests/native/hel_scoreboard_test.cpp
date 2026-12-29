@@ -90,17 +90,16 @@ void eligibility_and_no_squad_sharing() {
   for (unsigned i = 1; i <= damage.size(); ++i) f.damage(i, mob, damage[i - 1]);
   f.instance.profile(mob)->health = 0;
   f.instance.step(.01);
-  check(f.defeats.size() == 8, "Hel XP must retain the ordinary eight-place contribution limit");
+  check(f.defeats.size() == 4, "Hel XP must retain the ordinary four-place contribution limit");
   const auto xp = f.defeats.front().experience;
   check(xp > 0, "Score fixture needs nonzero catalogue XP");
   for (unsigned i = 1; i <= 10; ++i)
-    check(f.score(i) == (i <= 8 ? xp : 0),
+    check(f.score(i) == (i <= 4 ? xp : 0),
           "Hel score must give full mob XP to the same qualifiers as loot, without squad expansion");
   std::set<core::AccountId> owners;
   for (const auto& drop : f.instance.drops()) owners.insert(drop.owner);
   check(owners == std::set{core::AccountId(1), core::AccountId(2), core::AccountId(3),
-                           core::AccountId(4), core::AccountId(5), core::AccountId(6),
-                           core::AccountId(7), core::AccountId(8)},
+                           core::AccountId(4)},
         "Score and guaranteed private loot recipients diverged");
   const auto uncredited = f.mob(100);
   f.instance.profile(uncredited)->health = 0;
@@ -109,13 +108,13 @@ void eligibility_and_no_squad_sharing() {
   f.damage(9, below, 4.99);
   f.instance.profile(below)->health = 0;
   f.instance.step(.01);
-  check(f.defeats.size() == 8 && f.score(9) == 0,
+  check(f.defeats.size() == 4 && f.score(9) == 0,
         "Wild deaths and sub-threshold damage must not award score");
   const auto threshold = f.mob(100);
   f.damage(9, threshold, 5);
   f.instance.profile(threshold)->health = 0;
   f.instance.step(.01);
-  check(f.score(9) == xp && f.score(10) == 0 && f.defeats.size() == 9,
+  check(f.score(9) == xp && f.score(10) == 0 && f.defeats.size() == 5,
         "A qualifying player keeps score after a non-player final blow");
 }
 void retries_and_lifecycle() {
@@ -167,13 +166,13 @@ void high_rarity_and_dead_contributors() {
     auto* value = f.instance.profile(mob);
     value->health = value->max_health = 3000;
     value->armor = value->damage = 0;
-    const double hit = rarity == world::Rarity::eternal ? 11 : 31;
+    const double hit = 31;
     for (unsigned i = 1; i <= 33; ++i) f.damage(i, mob, hit);
     f.instance.profile(mob)->health = 0;
     f.instance.step(.01);
-    const unsigned winners = rarity == world::Rarity::eternal ? 33 : 30;
+    const unsigned winners = 15;
     check(f.defeats.size() == winners,
-          "Super score must retain thirty qualifiers; Eternal must retain every 1/3% qualifier");
+          "Super and Eternal score must retain the top fifteen 1% qualifiers");
     const auto xp = f.defeats.front().experience;
     for (unsigned i = 1; i <= 33; ++i)
       check(f.score(i) == (i <= winners ? xp : 0), "High-rarity score diverged from XP recipients");

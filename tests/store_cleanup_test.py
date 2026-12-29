@@ -129,19 +129,19 @@ class CleanupTest(unittest.TestCase):
                 PRAGMA foreign_keys=OFF;
                 ALTER TABLE profiles ADD COLUMN account TEXT;
                 CREATE UNIQUE INDEX profile_accounts ON profiles(account);
-                CREATE TABLE bug_rewards(bug_id INTEGER PRIMARY KEY,
-                    administrator TEXT REFERENCES profiles(account));
-                INSERT INTO bug_rewards VALUES(179,'missing'),(207,'missing');
+                CREATE TABLE fixture_records(bug_id INTEGER PRIMARY KEY,
+                    account TEXT REFERENCES profiles(account));
+                INSERT INTO fixture_records VALUES(179,'missing'),(207,'missing');
                 INSERT INTO pickup_outbox VALUES(99,1);
             """)
         preview = self.cleanup()
         self.assertIn("pickup_outbox -> pickup_operations (fk 0): 1", preview.stderr)
         result = self.cleanup("--apply")
-        self.assertIn("Remaining foreign key violations: bug_rewards -> profiles (fk 0): 2",
+        self.assertIn("Remaining foreign key violations: fixture_records -> profiles (fk 0): 2",
                       result.stderr)
         with closing(sqlite3.connect(self.path)) as db:
             self.assertEqual(db.execute("SELECT * FROM pickup_outbox").fetchall(), [(2, 0)])
-            self.assertEqual(db.execute("SELECT * FROM bug_rewards ORDER BY bug_id").fetchall(),
+            self.assertEqual(db.execute("SELECT * FROM fixture_records ORDER BY bug_id").fetchall(),
                              [(179, "missing"), (207, "missing")])
             self.assertEqual(db.execute("SELECT experience FROM profiles").fetchone(), (1234,))
 

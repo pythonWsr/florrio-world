@@ -147,12 +147,12 @@ void WorldRouter::update_termite_mounds() {
       bool any_return_blocked{};
       for (const auto& candidate : return_candidates) {
         auto op = transfer_to(candidate.account, candidate.connection, candidate.life,
-                              mound.source->map().map_id(), "", "", mound.position, true, true);
+                              mound.source->map().map_id(), "", "", mound.position, true);
         if (!op.committed()) {
           // If the exterior entrance is crowded or blocked, fall back to the
           // exterior map's spawn point instead of trapping players inside.
           op = transfer_to(candidate.account, candidate.connection, candidate.life,
-                           mound.source->map().map_id(), "", "", std::nullopt, true, true);
+                           mound.source->map().map_id(), "", "", std::nullopt, true);
         }
         if (!op.committed()) {
           any_return_blocked = true;

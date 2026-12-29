@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "status": "passed",
   "buildHash": "52618caec8c835bda88ce34c17aa6214ef3f7f84",
-  "timestamp": "2026-12-21T13:09:37.589Z",
+  "timestamp": "2026-12-29T14:35:16.900Z",
   "manifestSha256": "89ab475b8993701e7c90aee5fb9f4dfb17900055cd69d28b83d5ca8dada6042a",
   "wasmSha256": "049ab99c570f9209b7b4ebfdd3f772c05751bebf1ab0fb78618e40c376262f42",
   "producer": "tools/client/codec-probe.mjs",
   "specification": "protocol/builds/52618cae.json",
-  "specSha256": "053cfa08eb20b5599061010013fb57ae89dfab2ece6e3ec32237ba07aa24bd09",
+  "specSha256": "b89d5a9b67733199e3b314287ad6ba330512616839cb3d6fa6a560f8f974a85c",
   "operations": [
     {
       "name": "encode_client",

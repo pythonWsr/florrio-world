@@ -8,6 +8,7 @@
 #include "wire/localized_chat.hpp"
 #include "wire/reader.hpp"
 #include "wire/social.hpp"
+#include "world/level_stats.hpp"
 
 #include <algorithm>
 #include <charconv>
@@ -116,7 +117,6 @@ std::string_view guild_error(GuildAction command, store::SocialError error) {
   using Error = store::SocialError;
   switch (error) {
     case Error::must_be_leader:
-    case Error::must_be_leader_or_officer:
       return command == GuildAction::invite ? "Chat/CommandError/MustBeLeaderToInvite"
                                             : "Chat/CommandError/MustBeLeaderToDoThat";
     case Error::already_in_guild:
@@ -246,7 +246,6 @@ struct GuildRoster {
     core::AccountId account;
     core::WorldInstanceId world;
     std::uint16_t map{};
-    bool officer{};
     bool operator==(const Member&) const = default;
   };
   std::string name, tag, motd, leader;
@@ -270,7 +269,6 @@ const std::shared_ptr<const GuildRoster>& Sessions::guild_roster(const store::Gu
     auto& entry = roster->members.emplace_back();
     entry.name = member.name;
     entry.public_id = player ? player->public_id : store::public_account_id(member.account);
-    entry.officer = member.officer && member.account != guild.leader;
     if (player) entry.account = player->account;
     if (world) {
       const auto view = read_world(world);
@@ -280,11 +278,9 @@ const std::shared_ptr<const GuildRoster>& Sessions::guild_roster(const store::Gu
     }
   }
   // The store supplies case-insensitive name order. Keep that order within
-  // each role/presence tier and share the sorted roster across this publication.
+  // each presence tier and share the sorted roster across this publication.
   const auto rank = [&](const GuildRoster::Member& member) {
-    if (member.public_id == roster->leader) return 0;
-    if (member.officer) return member.account.valid() ? 1 : 2;
-    return member.account.valid() ? 3 : 4;
+    return member.public_id == roster->leader ? 0 : member.account.valid() ? 1 : 2;
   };
   std::stable_sort(roster->members.begin(), roster->members.end(),
                    [&](const auto& first, const auto& second) { return rank(first) < rank(second); });
@@ -348,119 +344,6 @@ std::size_t Sessions::broadcast_chat(const Bytes& command, std::uint32_t copies)
   return recipients;
 }
 
-bool Sessions::set_super_craft_chat(const std::string& identity, bool enabled) {
-  auto settings = guests_.social_settings(identity);
-  settings.super_craft_chat = enabled;
-  if (!guests_.save_social_settings(identity, settings)) {
-    return false;
-  }
-  if (const auto found = by_identity_.find(identity); found != by_identity_.end()) {
-    if (auto state = found->second.lock()) {
-      state->social_settings.super_craft_chat = enabled;
-    }
-  }
-  return true;
-}
-
-Sessions::GuildUiState Sessions::guild_ui_state(const std::string& identity) const {
-  GuildUiState result;
-  const auto guild = guests_.guild(identity);
-  if (!guild) return result;
-  result.in_guild = true;
-  result.name = guild->name;
-  result.tag = guild->tag;
-  result.total_members = guild->members.size();
-  result.page_count = std::max<std::size_t>(
-      1, (result.total_members + wire::limits::guild_capacity - 1) / wire::limits::guild_capacity);
-  result.is_leader = guild->leader == identity;
-  result.member_names.reserve(guild->members.size());
-  for (const auto& member : guild->members) {
-    result.member_names.push_back(member.name);
-    if (member.account == guild->leader) {
-      result.leader_name = member.name;
-    } else if (member.officer) {
-      result.officer_names.push_back(member.name);
-      if (member.account == identity) result.is_officer = true;
-    }
-  }
-  result.officer_count = result.officer_names.size();
-  if (const auto found = by_identity_.find(identity); found != by_identity_.end()) {
-    if (auto state = found->second.lock()) {
-      result.page = std::min(state->guild_page, result.page_count - 1);
-    }
-  }
-  return result;
-}
-
-Sessions::GuildUiState Sessions::set_guild_page(const std::string& identity, std::size_t page) {
-  auto result = guild_ui_state(identity);
-  if (!result.in_guild) return result;
-  const auto clamped = std::min(page, result.page_count - 1);
-  if (const auto found = by_identity_.find(identity); found != by_identity_.end()) {
-    if (auto state = found->second.lock()) {
-      state->guild_page = clamped;
-    }
-  }
-  result.page = clamped;
-  return result;
-}
-
-Sessions::GuildUiMutation Sessions::set_guild_officer_by_name(const std::string& identity,
-                                                              std::string_view target_name,
-                                                              bool promote) {
-  const auto target = social_target(target_name);
-  if (!target) {
-    return {false, 404, "target-not-found", guild_ui_state(identity)};
-  }
-  const auto outcome = guests_.set_guild_officer(identity, *target, promote);
-  if (outcome.committed) {
-    const auto updated_name = guests_.name(*target);
-    const auto msg = promote ? "[Guild] " + updated_name + " has been promoted to Officer."
-                             : "[Guild] " + updated_name + " is no longer an Officer.";
-    const auto notice = wire::notice_command(msg, {126, 239, 109});
-    if (const auto guild = guests_.guild(identity)) {
-      for (const auto& member : guild->members) {
-        if (auto player = present(member.account)) queue_social(*player, notice);
-      }
-    }
-    return {true, 200, {}, guild_ui_state(identity)};
-  }
-  switch (outcome.error) {
-    case store::SocialError::not_in_guild:
-      return {false, 403, "not-in-guild", guild_ui_state(identity)};
-    case store::SocialError::must_be_leader:
-      return {false, 403, "must-be-leader", guild_ui_state(identity)};
-    case store::SocialError::target_self:
-      return {false, 400, "target-self", guild_ui_state(identity)};
-    case store::SocialError::target_not_in_guild:
-      return {false, 404, "target-not-found", guild_ui_state(identity)};
-    case store::SocialError::officer_limit_reached:
-      return {false, 409, "officer-limit-reached", guild_ui_state(identity)};
-    case store::SocialError::already_officer:
-      return {false, 409, "already-officer", guild_ui_state(identity)};
-    case store::SocialError::not_officer:
-      return {false, 409, "not-officer", guild_ui_state(identity)};
-    default:
-      return {false, 400, "invalid-request", guild_ui_state(identity)};
-  }
-}
-
-Sessions::GuildUiMutation Sessions::execute_guild_command(const std::string& identity,
-                                                          std::string_view command) {
-  const auto found = by_identity_.find(identity);
-  if (found == by_identity_.end()) {
-    return {false, 409, "session-unavailable", guild_ui_state(identity)};
-  }
-  auto state = found->second.lock();
-  if (!state) {
-    return {false, 409, "session-unavailable", guild_ui_state(identity)};
-  }
-  if (!handle_guild_chat_command(*state, command)) {
-    return {false, 400, "invalid-command", guild_ui_state(identity)};
-  }
-  return {true, 200, {}, guild_ui_state(identity)};
-}
-
 void Sessions::receive_social(LogicalSession& state, std::uint32_t command,
                                std::span<const std::uint8_t> payload) {
   auto request = decode_social(command, payload);
@@ -470,19 +353,14 @@ void Sessions::receive_social(LogicalSession& state, std::uint32_t command,
   state.chat_credit = std::min(8.0, state.chat_credit +
       std::chrono::duration<double>(now - state.chat_refilled).count());
   state.chat_refilled = now;
-  const auto* chat_post = std::get_if<ChatPost>(&*request);
-  const bool admin_command = chat_post && trim(chat_post->message).starts_with('!') &&
-                             guests_.is_admin(state.identity);
-  if (!admin_command) {
-    if (state.chat_credit < 1) {
-      // At most one feedback per refill; repeated flood requests still advance
-      // the cumulative receipt and never grow another player's output queue.
-      if (state.chat_credit >= 0) queue_social(state, localized_notice("Chat/Spam"));
-      state.chat_credit = -1;
-      return;
-    }
-    state.chat_credit -= 1;
+  if (state.chat_credit < 1) {
+    // At most one feedback per refill; repeated flood requests still advance
+    // the cumulative receipt and never grow another player's output queue.
+    if (state.chat_credit >= 0) queue_social(state, localized_notice("Chat/Spam"));
+    state.chat_credit = -1;
+    return;
   }
+  state.chat_credit -= 1;
   const auto fail_arguments = [&] {
     queue_social(state, localized_notice("Chat/CommandError/InvalidNumArguments"));
   };
@@ -526,7 +404,7 @@ void Sessions::receive_social(LogicalSession& state, std::uint32_t command,
     [&](const GuildCreate& create) {
       if (create.name.empty() || create.tag.empty()) return fail_arguments();
       if (!guests_.has_passkey(state.identity) &&
-          guests_.level(state.identity) < 25) {
+          world::level_from_experience(guests_.experience(state.identity)) < 25) {
         queue_social(state, localized_notice("Chat/CommandError/MustLevelToCreateGuild", {25}));
         return;
       }
@@ -572,17 +450,10 @@ void Sessions::receive_social(LogicalSession& state, std::uint32_t command,
     },
     [&](const GuildKick& kick) {
       const auto target = resolve_target(kick.target, true);
-      if (!target) return;
-      const auto outcome = guests_.kick_guild(state.identity, *target);
-      if (outcome.committed) {
-        queue_social(state, localized_notice("Chat/Guild/Kicked"));
+      if (target && guild_result(guests_.kick_guild(state.identity, *target), "Chat/Guild/Kicked")) {
         notify_guild(guests_.guild(state.identity),
                      localized_notice("Chat/Guild/PlayerLeft", {guests_.name(*target)}));
         if (auto player = present(*target)) queue_social(*player, localized_notice("Chat/Guild/Left"));
-      } else if (outcome.error == store::SocialError::cannot_kick_officer_or_leader) {
-        social_notice(state, "Officers cannot kick the guild leader or other officers.");
-      } else {
-        queue_social(state, localized_notice(guild_error(GuildAction::other, outcome.error)));
       }
     },
     [&](GuildAccept) {
@@ -612,205 +483,10 @@ void Sessions::receive_social(LogicalSession& state, std::uint32_t command,
   }, *request);
 }
 
-bool Sessions::handle_guild_chat_command(LogicalSession& state, std::string_view message) {
-  const auto text = trim(message);
-  if (!text.starts_with('/')) return false;
-  std::vector<std::string> tokens;
-  std::size_t pos = 0;
-  while (pos < text.size()) {
-    while (pos < text.size() && (text[pos] == ' ' || text[pos] == '\t')) ++pos;
-    if (pos >= text.size()) break;
-    const auto start = pos;
-    while (pos < text.size() && text[pos] != ' ' && text[pos] != '\t') ++pos;
-    tokens.emplace_back(text.substr(start, pos - start));
-  }
-  if (tokens.empty()) return false;
-  auto lower_ascii = [](std::string value) {
-    for (auto& ch : value) {
-      if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
-    }
-    return value;
-  };
-  const auto cmd = lower_ascii(tokens[0]);
-  const bool is_officer_cmd = cmd == "/officer" || cmd == "/promote" || cmd == "/demote";
-  const bool is_officers_cmd = cmd == "/officers";
-  const bool is_gkick_cmd = cmd == "/gkick";
-  const bool is_guild_page_cmd = cmd == "/guild-page";
-  if (!is_officer_cmd && !is_officers_cmd && !is_gkick_cmd && !is_guild_page_cmd) return false;
-
-  const auto notify_guild_all = [&](const std::optional<store::Guild>& guild, const Bytes& notice) {
-    if (!guild) return;
-    for (const auto& member : guild->members) {
-      if (auto player = present(member.account)) queue_social(*player, notice);
-    }
-  };
-
-  if (is_officers_cmd || is_guild_page_cmd) {
-    const auto guild = guests_.guild(state.identity);
-    if (!guild) {
-      queue_social(state, localized_notice("Chat/CommandError/NotInGuild"));
-      return true;
-    }
-    const auto total = guild->members.size();
-    const auto page_count = std::max<std::size_t>(
-        1, (total + wire::limits::guild_capacity - 1) / wire::limits::guild_capacity);
-    if (is_guild_page_cmd && tokens.size() >= 2) {
-      std::size_t requested{};
-      const auto& arg = tokens[1];
-      const auto [end, ec] = std::from_chars(arg.data(), arg.data() + arg.size(), requested);
-      if (ec != std::errc{} || end != arg.data() + arg.size() || requested < 1 ||
-          requested > page_count) {
-        social_notice(state, "页码无效，当前公会共有 " + std::to_string(page_count) + " 页。");
-        return true;
-      }
-      state.guild_page = requested - 1;
-      social_notice(state, "已切换公会成员列表至第 " + std::to_string(requested) + "/" +
-                               std::to_string(page_count) + " 页（共 " + std::to_string(total) +
-                               "/" + std::to_string(store::limits::maximum_guild_members) + " 人）。");
-      return true;
-    }
-    std::string leader_name;
-    std::vector<std::string> officers;
-    for (const auto& member : guild->members) {
-      if (member.account == guild->leader) leader_name = member.name;
-      else if (member.officer) officers.push_back(member.name);
-    }
-    std::string summary = "[" + guild->tag + "] " + guild->name + " | 成员 " +
-                          std::to_string(total) + "/" +
-                          std::to_string(store::limits::maximum_guild_members) + " | 官员 " +
-                          std::to_string(officers.size()) + "/" +
-                          std::to_string(store::limits::maximum_guild_officers) + " | 会长: " +
-                          leader_name;
-    if (officers.empty()) {
-      summary += " | 官员: 无";
-    } else {
-      summary += " | 官员: ";
-      for (std::size_t i = 0; i < officers.size(); ++i) {
-        if (i > 0) summary += ", ";
-        summary += officers[i];
-      }
-    }
-    social_notice(state, summary);
-    return true;
-  }
-
-  if (is_gkick_cmd) {
-    if (tokens.size() != 2) {
-      social_notice(state, "用法：/gkick <成员昵称>");
-      return true;
-    }
-    const auto target = social_target(tokens[1]);
-    if (!target) {
-      queue_social(state, localized_notice("Chat/CommandError/TargetNotFound"));
-      return true;
-    }
-    if (*target == state.identity) {
-      queue_social(state, localized_notice("Chat/CommandError/GuildCannotKickSelf"));
-      return true;
-    }
-    const auto outcome = guests_.kick_guild(state.identity, *target);
-    if (outcome.committed) {
-      queue_social(state, localized_notice("Chat/Guild/Kicked"));
-      const auto target_name = guests_.name(*target);
-      if (const auto guild = guests_.guild(state.identity)) {
-        for (const auto& member : guild->members) {
-          if (member.account != state.identity) {
-            if (auto player = present(member.account)) {
-              queue_social(*player, localized_notice("Chat/Guild/PlayerLeft", {target_name}));
-            }
-          }
-        }
-      }
-      if (auto player = present(*target)) queue_social(*player, localized_notice("Chat/Guild/Left"));
-    } else if (outcome.error == store::SocialError::cannot_kick_officer_or_leader) {
-      social_notice(state, "官员不能踢出会长或其他官员。");
-    } else {
-      queue_social(state, localized_notice(guild_error(GuildAction::other, outcome.error)));
-    }
-    return true;
-  }
-
-  // /officer add/remove <name>, /promote <name>, /demote <name>
-  bool promote = false;
-  std::string target_arg;
-  if (cmd == "/promote" || cmd == "/demote") {
-    if (tokens.size() != 2) {
-      social_notice(state, "用法：" + cmd + " <成员昵称>");
-      return true;
-    }
-    promote = cmd == "/promote";
-    target_arg = tokens[1];
-  } else {
-    if (tokens.size() != 3) {
-      social_notice(state, "用法：/officer add <昵称> | /officer remove <昵称> | /officers");
-      return true;
-    }
-    const auto sub = lower_ascii(tokens[1]);
-    if (sub == "add" || sub == "promote") {
-      promote = true;
-    } else if (sub == "remove" || sub == "rm" || sub == "demote") {
-      promote = false;
-    } else {
-      social_notice(state, "用法：/officer add <昵称> | /officer remove <昵称> | /officers");
-      return true;
-    }
-    target_arg = tokens[2];
-  }
-  const auto target = social_target(target_arg);
-  if (!target) {
-    queue_social(state, localized_notice("Chat/CommandError/TargetNotFound"));
-    return true;
-  }
-  const auto outcome = guests_.set_guild_officer(state.identity, *target, promote);
-  if (outcome.committed) {
-    const auto target_name = guests_.name(*target);
-    const auto msg = promote ? "[Guild] " + target_name + " has been promoted to Officer."
-                             : "[Guild] " + target_name + " is no longer an Officer.";
-    notify_guild_all(guests_.guild(state.identity),
-                     wire::notice_command(msg, {126, 239, 109}));
-    return true;
-  }
-  switch (outcome.error) {
-    case store::SocialError::not_in_guild:
-      queue_social(state, localized_notice("Chat/CommandError/NotInGuild"));
-      break;
-    case store::SocialError::must_be_leader:
-      queue_social(state, localized_notice("Chat/CommandError/MustBeLeaderToDoThat"));
-      break;
-    case store::SocialError::target_self:
-      queue_social(state, localized_notice("Chat/CommandError/TargetSelf"));
-      break;
-    case store::SocialError::target_not_in_guild:
-      queue_social(state, localized_notice("Chat/CommandError/TargetNotFound"));
-      break;
-    case store::SocialError::officer_limit_reached:
-      social_notice(state, "公会官员已达上限（" +
-                               std::to_string(store::limits::maximum_guild_officers) + " 人）。");
-      break;
-    case store::SocialError::already_officer:
-      social_notice(state, "该成员已经是公会官员。");
-      break;
-    case store::SocialError::not_officer:
-      social_notice(state, "该成员当前不是公会官员。");
-      break;
-    default:
-      queue_social(state, localized_notice("Chat/CommandError/InternalError"));
-      break;
-  }
-  return true;
-}
-
 void Sessions::chat_message(LogicalSession& state, std::string message, ChatChannel channel,
                             const std::string& target) {
   if (!core::valid_message(message)) {
     social_notice(state, "Message is empty, too long, or contains invalid text.");
-    return;
-  }
-  // Recognized commands are private even if the global channel is selected.
-  if (message.starts_with('!') && handle_admin_chat_command(state, message)) {
-    return;
-  }
-  if (message.starts_with('/') && handle_guild_chat_command(state, message)) {
     return;
   }
   if ((channel == ChatChannel::global || channel == ChatChannel::map) &&
@@ -871,7 +547,7 @@ void Sessions::chat_message(LogicalSession& state, std::string message, ChatChan
   chat.message = message;
   chat.sender_name = display_name(state);
   chat.sender_guild_tag = guests_.guild_tag(state.identity);
-  chat.level = guests_.level(state.identity);
+  chat.level = world::level_from_experience(guests_.experience(state.identity));
   if (channel == ChatChannel::whisper) chat.whisper_target = display_name(*recipients.front());
   const auto sender_social_id = social_id(
       state.public_id.empty() ? store::public_account_id(state.identity) : state.public_id);
@@ -906,12 +582,6 @@ void Sessions::chat_message(LogicalSession& state, std::string message, ChatChan
       chat.bubble_region = chat.bubble_position ? region_handle : 0;
       queue_social(state, wire::chat_message_command(chat));
     }
-  }
-  if (channel == ChatChannel::global) {
-    guests_.admin_record_audit(
-        state.identity, "notice",
-        "全服聊天（" + std::to_string(delivered) + " 人接收）：" + message,
-        "Global", "全服频道", false, "");
   }
   ++state.chat_messages;
 }
@@ -953,8 +623,8 @@ bool Sessions::invite_squad(LogicalSession& state, const std::string& target) {
     queue_social(state, localized_notice("Chat/CommandError/TargetNotFound"));
     return false;
   }
-  const auto level = guests_.level(state.identity);
-  const auto target_level = guests_.level(target);
+  const auto level = world::level_from_experience(guests_.experience(state.identity));
+  const auto target_level = world::level_from_experience(guests_.experience(target));
   if (std::max(level, target_level) - std::min(level, target_level) > guests_.squad_level_limit()) {
     queue_social(state, localized_notice("Chat/CommandError/SquadIncompatibleLevels"));
     return false;
@@ -1091,8 +761,8 @@ void Sessions::accept_squad(LogicalSession& state) {
     queue_social(state, localized_notice("Chat/Squad/Error/CannotJoin"));
     return;
   }
-  const auto level = guests_.level(state.identity);
-  const auto inviter_level = guests_.level(inviter->identity);
+  const auto level = world::level_from_experience(guests_.experience(state.identity));
+  const auto inviter_level = world::level_from_experience(guests_.experience(inviter->identity));
   if (std::max(level, inviter_level) - std::min(level, inviter_level) > guests_.squad_level_limit()) {
     squad_invites_.erase(invite);
     queue_social(state, localized_notice("Chat/Squad/Error/LevelDifference"));
@@ -1182,11 +852,11 @@ void Sessions::match_squad(LogicalSession& state) {
     if (membership != squad_members_.end() &&
         squads_.at(membership->second).members.size() >= wire::limits::squad_capacity) continue;
     if (!level) {
-      level = guests_.level(state.identity);
+      level = world::level_from_experience(guests_.experience(state.identity));
       blocked = guests_.blocked_accounts(state.identity);
     }
     if (std::find(blocked.begin(), blocked.end(), identity) != blocked.end()) continue;
-    const auto other_level = guests_.level(identity);
+    const auto other_level = world::level_from_experience(guests_.experience(identity));
     if (std::max(*level, other_level) - std::min(*level, other_level) > level_limit) continue;
     const auto other_blocks = guests_.blocked_accounts(identity);
     if (std::find(other_blocks.begin(), other_blocks.end(), state.identity) != other_blocks.end()) continue;
@@ -1242,6 +912,11 @@ void Sessions::leave_squad(const std::string& identity) {
 LogicalSession::PendingProjection Sessions::project_guild_tags(
     LogicalSession& state, const store::PublishProfiles& profiles) {
   LogicalSession::PendingProjection result;
+  append_admin_channels(state, result.records);
+  if (!state.administrator && state.admin_channels_handle) {
+    result.deleted.push_back(state.admin_channels_handle);
+    state.admin_channels_handle = 0;
+  }
   auto& cache = guild_tag_cache_[state.world ? published_world(state)->id() : core::WorldInstanceId{}];
   const auto tick = state.world ? published_world(state)->tick() : 0;
   const auto revision = publication_guild_revision_;
@@ -1296,11 +971,6 @@ LogicalSession::PendingProjection Sessions::project_social(
   if (!squads_allowed(read_world(social_world(state)))) leave_squad(state.identity);
   match_squad(state);
   LogicalSession::PendingProjection result;
-  append_admin_channels(state, result.records);
-  if (!state.administrator && state.admin_channels_handle) {
-    result.deleted.push_back(state.admin_channels_handle);
-    state.admin_channels_handle = 0;
-  }
   const auto changed = [&](std::uint32_t component, Bytes bytes) {
     auto& previous = state.social_projection[component];
     if (previous != bytes) {
@@ -1318,24 +988,10 @@ LogicalSession::PendingProjection Sessions::project_social(
     if (!state.guild_handle) state.guild_handle = state.allocate_handle();
     const auto& roster = guild_roster(*guild);
     const auto world = state.world ? published_world(state)->id() : core::WorldInstanceId{};
-    const auto total = roster->members.size();
-    const auto page_count = std::max<std::size_t>(
-        1, (total + wire::limits::guild_capacity - 1) / wire::limits::guild_capacity);
-    const auto page = std::min(state.guild_page, page_count - 1);
-    state.guild_page = page;
-    const auto start = page * wire::limits::guild_capacity;
-    const auto count =
-        start < total ? std::min(total - start, wire::limits::guild_capacity) : std::size_t{};
-    bool viewer_is_officer = false;
-    for (const auto& member : roster->members) {
-      if (member.public_id == state.public_id) {
-        viewer_is_officer = member.officer && member.public_id != roster->leader;
-        break;
-      }
-    }
+    const auto count = std::min(roster->members.size(), wire::limits::guild_capacity);
     std::vector<std::uint32_t> flowers(count);
     for (std::size_t index = 0; index < count; ++index) {
-      const auto account = roster->members[start + index].account;
+      const auto account = roster->members[index].account;
       if (!state.world || !std::binary_search(state.guild_accounts.begin(),
                                                state.guild_accounts.end(), account)) continue;
       if (const auto* flower = published_world(state)->players().find_account(account)) {
@@ -1345,28 +1001,19 @@ LogicalSession::PendingProjection Sessions::project_social(
     }
     if (!state.social_projection.contains(22) || !state.projected_roster ||
         state.projected_guild_world != world || state.projected_guild_flowers != flowers ||
-        state.projected_guild_page != page ||
-        state.projected_guild_officer != viewer_is_officer ||
         *state.projected_roster != *roster) {
       wire::SocialGuildProjection value;
       value.name = roster->name;
       value.tag = roster->tag;
       value.motd = roster->motd;
-      // Grant officers the native client's Kick UI while keeping leader-only
-      // rules enforced server-side.
-      value.leader = viewer_is_officer ? state.public_id : roster->leader;
+      value.leader = roster->leader;
       for (std::size_t index = 0; index < count; ++index) {
-        const auto& member = roster->members[start + index];
-        const bool is_leader = member.public_id == roster->leader;
-        const bool is_officer = member.officer && !is_leader;
+        const auto& member = roster->members[index];
         value.member_names[index] = member.name;
         value.member_accounts[index] = member.public_id;
         value.member_ids[index] = social_id(member.public_id);
-        // Bit 1 (2) draws the native badge; bit 3 (8) tags officer rows for
-        // the client badge swap and tests.
-        value.member_flags[index] = 1 | ((is_leader || is_officer) ? 2 : 0) |
-            (member.account.valid() ? 4 : 0) | (is_officer ? 8 : 0) |
-            (world.valid() && member.world == world ? 32 : 0);
+        value.member_flags[index] = 1 | (member.public_id == roster->leader ? 2 : 0) |
+            (member.account.valid() ? 4 : 0) | (world.valid() && member.world == world ? 32 : 0);
         value.member_maps[index] = member.map;
         value.member_flowers[index] = flowers[index];
       }
@@ -1374,16 +1021,11 @@ LogicalSession::PendingProjection Sessions::project_social(
       state.projected_roster = roster;
       state.projected_guild_world = world;
       state.projected_guild_flowers = std::move(flowers);
-      state.projected_guild_page = page;
-      state.projected_guild_officer = viewer_is_officer;
     }
   } else {
     remove(22, state.guild_handle);
     state.projected_roster.reset();
     state.projected_guild_flowers.clear();
-    state.guild_page = 0;
-    state.projected_guild_page = 0;
-    state.projected_guild_officer = false;
   }
   const auto membership = squad_members_.find(state.identity);
   if (membership != squad_members_.end()) {

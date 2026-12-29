@@ -1,7 +1,6 @@
 #include "app/world_router.hpp"
 #include "world/world_event_debug.hpp"
 #include "world/world_snapshot.hpp"
-#include "world/natural_spawn_rarity.hpp"
 
 #include <algorithm>
 #include <array>
@@ -36,7 +35,7 @@ std::shared_ptr<const world::WorldCatalog> catalog() {
   return value;
 }
 
-world::GardenMap map(const std::string& name, const std::string& mob = "ant_baby", int rarity = 0) {
+world::GardenMap map(const std::string& name) {
   return world::GardenMap::load_from_text(R"({"schema":"world.compiled-map/1","mapId":")" + name +
                                           R"(",
     "source":{"sha256":"fixture"},
@@ -46,103 +45,14 @@ world::GardenMap map(const std::string& name, const std::string& mob = "ant_baby
     "spawn":[512,512],"collision":[],
     "spawnAreas":[{"id":"ecology","points":[[2500,2500],[3500,2500],[3500,3500],[2500,3500]],
       "shape":{"kind":"rectangle","points":[[2500,2500],[3500,2500],[3500,3500],[2500,3500]]},
-      "mobs":")" + mob + R"(","density":2,"difficulty":0,"team":0,"extraSpawnDelay":0,"forceRarity":)"
-      + std::to_string(rarity) + R"(}],
+      "mobs":"ant_baby","density":2,"difficulty":0,"team":0,"extraSpawnDelay":0,"forceRarity":0}],
     "checkpoints":[{"id":"checkpoint","x":256,"y":256,"width":512,"height":512,
       "center":[512,512],"level":1,
       "shape":{"kind":"rectangle","points":[[256,256],[768,256],[768,768],[256,768]]}}],
     "warps":[],"respawnAreas":[]})");
 }
 
-void natural_super_eternal_conversion() {
-  constexpr std::size_t samples = 100000;
-  std::size_t promoted = 0;
-  for (std::size_t i = 0; i < samples; ++i) {
-    const auto result = world::resolve_natural_spawn_rarity(
-        world::Rarity::super, true, true, static_cast<double>(i) / samples);
-    promoted += result.rarity == world::Rarity::eternal;
-    check(result.consumes_super_slot,
-          "an Eternal promoted from Super must still consume the Super slot");
-  }
-  check(promoted == samples / 20,
-        "uniform 100000-point ecology samples must promote exactly 5 percent of Supers");
-  check(world::resolve_natural_spawn_rarity(world::Rarity::super, true, true, 0.049999).rarity ==
-            world::Rarity::eternal &&
-            world::resolve_natural_spawn_rarity(world::Rarity::super, true, true, 0.05).rarity ==
-                world::Rarity::super,
-        "the 5 percent cutoff leaves the remaining 95 percent Super");
-  check(world::resolve_natural_spawn_rarity(world::Rarity::rare, true, true, 0.0).rarity ==
-            world::Rarity::rare,
-        "non-Super natural results cannot be promoted");
-  world::MapSpawnArea capped_area;
-  capped_area.max_rarity = world::Rarity::super;
-  world::MapSpawnArea eternal_area;
-  eternal_area.max_rarity = world::Rarity::eternal;
-  world::MapSpawnArea forced_super_area;
-  forced_super_area.force_rarity = world::Rarity::super;
-  check(!world::natural_spawn_area_allows_eternal(capped_area) &&
-            world::natural_spawn_area_allows_eternal(eternal_area) &&
-            !world::natural_spawn_area_allows_eternal(forced_super_area),
-        "area max-rarity and exact forced-rarity rules gate Eternal promotion");
-  check(world::resolve_natural_spawn_rarity(world::Rarity::super, false, true, 0.0).rarity ==
-            world::Rarity::super &&
-            world::resolve_natural_spawn_rarity(world::Rarity::super, true, false, 0.0).rarity ==
-                world::Rarity::super,
-        "missing Eternal data or a disallowing area must keep a natural Super unchanged");
-  const auto promoted_super = world::resolve_natural_spawn_rarity(
-      world::Rarity::super, true, true, 0.0);
-  check(promoted_super.rarity == world::Rarity::eternal && promoted_super.consumes_super_slot,
-        "promoted Eternal remains marked for natural Super cooldown and living tracking");
-}
 
-void natural_super_cooldowns(std::size_t threads) {
-  world::WorldInstance primary(core::WorldInstanceId(1), map("a", "ant_baby", 7), 1, catalog());
-  app::WorldRouter router(primary, catalog(), threads);
-  const auto add = [&](const std::string& name, const std::string& mob) {
-    router.register_map(std::make_shared<const world::GardenMap>(map(name, mob, 7)));
-    return router.admin_world(name);
-  };
-  auto* other = add("b", "ant_baby");
-  auto* independent = add("c", "ant_worker");
-  const auto natural = [](const auto& instance) {
-    return instance.spawn_area_status().front().successful_spawns;
-  };
-  const auto manual = [&] {
-    return primary.spawn_mobs_at(world::Mob::ant_baby, world::Rarity::super, {800, 2500}, 1);
-  };
-  check(manual().size() == 1, "initial admin spawn failed");
-  const auto manual_id = primary.rare_mobs().at(0).id;
-  router.step(1);
-  check(natural(primary) == 1 && natural(*other) == 1 && natural(*independent) == 1,
-        "same-species Super cooldowns must be independent across concurrent maps");
-  primary.set_super_spawn_cooldowns(900, {{world::client_mob(world::Mob::ant_baby), 8}});
-  for (int t = 0; t < 9; ++t) router.step(1);
-  check(natural(primary) == 1 && natural(*other) == 1 && primary.rare_mobs().size() == 2 &&
-            other->super_cooldowns().empty(), "living Supers block duplicates without a timer");
-  const auto spawned = other->rare_mobs();
-  check(spawned.size() == 1, "expected one natural Super");
-  other->profile(spawned.front().id)->health = 0;
-  primary.profile(manual_id)->health = 0;
-  router.step(1);
-  check(primary.super_cooldowns().empty() && other->rare_mobs().empty() &&
-            other->super_cooldowns().at(world::Mob::ant_baby) == 8 && manual().size() == 1,
-        "only the natural Super's death starts a full cooldown");
-  for (int t = 0; t < 4; ++t) router.step(1);
-  primary.set_super_spawn_cooldowns(900, {{world::client_mob(world::Mob::ant_baby), 10}});
-  check(other->super_cooldowns().at(world::Mob::ant_baby) == 6,
-        "live overrides use time elapsed since death");
-  primary.set_super_spawn_cooldowns(900, {{world::client_mob(world::Mob::ant_baby), 8}});
-  for (int t = 0; t < 3; ++t) router.step(1);
-  check(natural(*other) == 1 && other->super_cooldowns().at(world::Mob::ant_baby) == 1,
-        "spawn time must not shorten the cooldown");
-  router.step(1);
-  check(natural(primary) == 1 && natural(*other) == 2 && natural(*independent) == 1 &&
-            other->super_cooldowns().empty(), "a new Super is eligible at exact expiry");
-  primary.set_super_spawn_cooldowns(0, {});
-  for (int t = 0; t < 4; ++t) router.step(1);
-  check(natural(*other) == 3 && natural(*independent) == 2,
-        "zero disables cooldowns for existing worlds");
-}
 
 struct Fixture {
   world::WorldInstance primary{core::WorldInstanceId(1), map("a"), 1, catalog()};
@@ -189,10 +99,6 @@ struct Fixture {
     instance.set_drop_multiplier_handler([&, name](auto) {
       called(name, "bonus");
       return 2u;
-    });
-    instance.set_base_drop_multiplier_handler([&, name] {
-      called(name, "base");
-      return 1u;
     });
     instance.set_mob_defeat_handler([&, name](const auto&) {
       called(name, "defeat");
@@ -625,7 +531,7 @@ void exceptions_join_workers_and_release_dispatchers(bool overlap = false) {
                                          target, 1, 1, account, player->life);
   primary.profile(shot)->damage = 1;
   primary.profile(shot)->lifetime = primary.elapsed() + 1;
-  primary.set_base_drop_multiplier_handler([]() -> std::uint32_t { throw 17; });
+  primary.set_drop_multiplier_handler([](auto) -> std::uint32_t { throw 17; });
   bool caught{};
   try {
     if (overlap) {
@@ -642,7 +548,7 @@ void exceptions_join_workers_and_release_dispatchers(bool overlap = false) {
     (void)name;
     check(instance->tick() == before + 1, "exception returned before the other maps finished");
   }
-  primary.set_base_drop_multiplier_handler([] { return 1u; });
+  primary.set_drop_multiplier_handler([](auto) { return 1u; });
   // A direct call would deadlock here if the failed batch retained a dispatcher.
   primary.step(0.06);
   fixture.router.step(0.06);
@@ -668,9 +574,6 @@ int main() {
     mass_rewards_and_summons();
     mixed_web_field();
     projectiles_and_overlapping_webs();
-    natural_super_eternal_conversion();
-    natural_super_cooldowns(1);
-    natural_super_cooldowns(3);
     std::cout << "parallel world simulation passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

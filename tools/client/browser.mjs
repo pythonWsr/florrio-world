@@ -16,12 +16,6 @@ export async function launchBrowser(executablePath = defaultBrowser, { allowedHo
   });
 }
 
-export function installServerGuideDismissal() {
-  // Use the guide's own close handler on every navigation, including reloads.
-  window.addEventListener('DOMContentLoaded', () => {
-    document.getElementById('server-guide-close')?.click();
-  }, { once: true });
-}
 
 // Observation only: every byte is copied before returning to the original bridge.
 export function installObserver() {
@@ -129,7 +123,6 @@ export async function observedPage(browser, origin, { storageState } = {}) {
     }
   });
   await context.addInitScript(installObserver);
-  await context.addInitScript(installServerGuideDismissal);
   const page = await context.newPage();
   await observeNativeUi(page);
   page.on('pageerror', (e) => errors.push(e.message));

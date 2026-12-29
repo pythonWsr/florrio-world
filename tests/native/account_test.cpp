@@ -161,7 +161,7 @@ void token_migration(const std::filesystem::path& path) {
     florr::store::Guests guests(path);
     require(guests.account_for_token(original) == original &&
                 guests.account_token("MigratePetal", "old-password").token == original &&
-                scalar(path, "PRAGMA user_version") == 49,
+                scalar(path, "PRAGMA user_version") == 50,
             "Schema 45 upgrade must preserve existing credentials");
     replacement = guests.reset_password(original, "new-password").token;
   }
@@ -302,20 +302,11 @@ void migration(const std::filesystem::path& path) {
   execute(path, legacy_pickups);
   execute(
       path,
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
+      "ALTER TABLE profiles DROP COLUMN stars; "
       "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
       "ALTER TABLE profiles DROP COLUMN equipment_slots;"
       "ALTER TABLE world_progress DROP COLUMN selected_map;"
-      "DROP TABLE bug_replies; DROP TABLE bug_rewards; DROP TABLE bug_reward_pool; DROP TABLE bug_reports;"
-      "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns; DROP TABLE world_settings; DROP TABLE starter_grant; DROP TABLE starter_grant_config;"
+      "DROP TABLE spawn_area_overrides;  DROP TABLE world_settings; DROP TABLE starter_grant; DROP TABLE starter_grant_config;"
       "ALTER TABLE guests DROP COLUMN is_admin;"
       "DROP TABLE account_passwords; DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=15;"
       "PRAGMA user_version=14;");
@@ -327,7 +318,7 @@ void migration(const std::filesystem::path& path) {
                 guests.register_account("NewAccount", "example-password").success &&
                 guests.world_settings().allow_guests &&
                 guests.world_settings().base_drop_multiplier == 1 &&
-                scalar(path, "PRAGMA user_version") == 49 &&
+                scalar(path, "PRAGMA user_version") == 50 &&
                 scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=15") == 1,
             "Schema 14 migration must preserve existing accounts without inventing passwords");
   }
@@ -339,21 +330,25 @@ void migration(const std::filesystem::path& path) {
 }
 void drop_settings_migration(const std::filesystem::path& path) {
   std::string account;
+  const auto update = [&](florr::store::Guests& guests, std::uint64_t version, bool allow,
+                          std::int64_t multiplier) {
+    return guests.admin_update_settings(account, version, allow, std::nullopt, std::nullopt,
+                                        std::nullopt, std::nullopt, std::nullopt, multiplier);
+  };
   {
     florr::store::Guests guests(path);
     account = guests.identify("").token;
     require(guests.world_settings().base_drop_multiplier == 1 &&
-                guests.admin_update_settings(account, 0, false, 5).error == "admin-required",
+                update(guests, 0, false, 5).error == "admin-required",
             "Drop settings must default to one and require an administrator");
     execute(path, "UPDATE guests SET is_admin=1");
-    require(guests.admin_update_settings(account, 0, false, 5).committed &&
+    require(update(guests, 0, false, 5).committed &&
                 guests.world_settings().base_drop_multiplier == 5 &&
                 !guests.world_settings().allow_guests &&
-                guests.admin_update_settings(account, 0, true, 2).error == "version-conflict",
+                update(guests, 0, true, 2).error == "version-conflict",
             "Global drop settings must share the policy's atomic version check");
     for (const std::int64_t invalid : {-1LL, 0LL, 4294967296LL}) {
-      require(guests.admin_update_settings(account, 1, true, invalid).error ==
-                  "invalid-drop-multiplier" &&
+      require(update(guests, 1, true, invalid).error == "invalid-drop-multiplier" &&
                   guests.world_settings().version == 1 &&
                   guests.world_settings().base_drop_multiplier == 5 &&
                   !guests.world_settings().allow_guests,
@@ -373,21 +368,12 @@ void drop_settings_migration(const std::filesystem::path& path) {
   execute(path, legacy_pickups);
   execute(
       path,
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
+      "ALTER TABLE profiles DROP COLUMN stars;"
       "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
       "ALTER TABLE profiles DROP COLUMN equipment_slots;"
       "ALTER TABLE world_progress DROP COLUMN selected_map;"
-      "DROP TABLE bug_replies; DROP TABLE bug_rewards; DROP TABLE bug_reward_pool; DROP TABLE bug_reports;"
-      "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns;"
-      "ALTER TABLE world_settings DROP COLUMN area_per_mob; ALTER TABLE world_settings DROP COLUMN super_spawn_cooldown_seconds;"
+      "DROP TABLE spawn_area_overrides;"
+      "ALTER TABLE world_settings DROP COLUMN area_per_mob;"
       "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
       "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
       "ALTER TABLE world_settings DROP COLUMN initial_level;"
@@ -399,12 +385,12 @@ void drop_settings_migration(const std::filesystem::path& path) {
     require(migrated.has_account(account) && migrated.is_admin(account) &&
                 migrated.world_settings().version == 1 && !migrated.world_settings().allow_guests &&
                 migrated.world_settings().base_drop_multiplier == 1 &&
-                scalar(path, "PRAGMA user_version") == 49 &&
+                scalar(path, "PRAGMA user_version") == 50 &&
                 scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=18") == 1,
             "Schema 17 upgrades must default to 1x and preserve policy, version and accounts");
-    require(migrated.admin_update_settings(account, 1, false, 4294967295LL).committed &&
+    require(update(migrated, 1, false, 4294967295LL).committed &&
                 migrated.world_settings().base_drop_multiplier == 4294967295u &&
-                migrated.admin_update_settings(account, 2, false, 7).committed,
+                update(migrated, 2, false, 7).committed,
             "Drop multipliers must retain their full unsigned range without truncation");
   }
   florr::store::Guests reopened(path);
@@ -413,6 +399,7 @@ void drop_settings_migration(const std::filesystem::path& path) {
               scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=18") == 1,
           "Drop settings must persist across an idempotent reopen");
 }
+
 void spawn_area_settings_migration(const std::filesystem::path& path) {
   using florr::store::Guests;
   std::string admin;
@@ -420,34 +407,24 @@ void spawn_area_settings_migration(const std::filesystem::path& path) {
     Guests guests(path);
     admin = guests.identify("").token;
     execute(path, ("UPDATE guests SET is_admin=1 WHERE token='" + admin + "'").c_str());
-    require(guests.admin_update_settings(admin, 0, false, 5).committed, "prepare settings migration");
+    require(guests.admin_update_settings(admin, 0, false).committed, "prepare settings migration");
   }
-  execute(
-      path,
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
-      "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
-      "DROP TABLE spawn_area_overrides; ALTER TABLE world_settings DROP COLUMN area_per_mob;"
-      "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=33; PRAGMA user_version=32;");
+  execute(path, "ALTER TABLE profiles DROP COLUMN stars; "
+                "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
+                "DROP TABLE spawn_area_overrides; ALTER TABLE world_settings DROP COLUMN area_per_mob;"
+                "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=33; PRAGMA user_version=32;");
   {
     Guests guests(path);
     const auto initial = guests.world_settings(true);
     require(initial.area_per_mob == 1'000'000 && initial.area_per_mob_overrides ==
                 std::map<std::string, std::uint32_t>{{"garden", 1'100'000}, {"jungle", 1'050'000}, {"pyramid", 700'000}} &&
-                initial.version == 1 && !initial.allow_guests && initial.base_drop_multiplier == 5,
+                initial.version == 1 && !initial.allow_guests,
             "schema 33 preserves settings and the previous map population defaults");
-    require(guests.admin_update_settings(admin, 1, false, 5, std::nullopt, std::nullopt,
-                std::nullopt, std::nullopt, std::nullopt, std::nullopt, 2'000'000,
+    require(guests.admin_update_settings(admin, 1, false, std::nullopt,
+                std::nullopt, std::nullopt, 2'000'000,
                 std::map<std::string, std::uint32_t>{{"garden", 1'500'000}}).committed,
             "default area and map overrides save atomically");
-    require(guests.admin_update_settings(admin, 2, true, 3).committed,
+    require(guests.admin_update_settings(admin, 2, true).committed,
             "partial updates preserve area settings");
   }
   Guests reopened(path);
@@ -478,8 +455,8 @@ void spawn_area_settings_migration(const std::filesystem::path& path) {
   require(primary.spawn_area_status().front().capacity == 2 &&
               jungle->spawn_area_status().front().capacity == 1,
           "session startup applies durable settings to every loaded world");
-  require(reopened.admin_update_settings(admin, 3, true, 3, std::nullopt, std::nullopt,
-              std::nullopt, std::nullopt, std::nullopt, std::nullopt, 500'000,
+  require(reopened.admin_update_settings(admin, 3, true, std::nullopt,
+              std::nullopt, std::nullopt, 500'000,
               std::map<std::string, std::uint32_t>{{"garden", 2'000'000}}).committed,
           "prepare live spawn area settings update");
   sessions.reload_spawn_area_settings();
@@ -492,47 +469,21 @@ void spawn_area_settings_migration(const std::filesystem::path& path) {
 }
 
 void initial_level_settings(const std::filesystem::path& path) {
-  florr::store::Guests guests(path, false, {.level_cap = 320});
+  florr::store::Guests guests(path);
   const auto admin = guests.identify("").token;
   execute(path, "UPDATE guests SET is_admin=1");
   require(guests.experience(admin) == 0 &&
-              guests.admin_update_settings(admin, 0, true, 1, std::nullopt, std::nullopt, 1).committed,
+              guests.admin_update_settings(admin, 0, true, std::nullopt, 1).committed,
           "New accounts default to zero XP");
   const auto guest = guests.identify("").token;
   require(guests.experience(guest) == 14 &&
-              guests.admin_update_settings(admin, 1, true, 1, std::nullopt, std::nullopt, 250).committed &&
-              guests.admin_update_settings(admin, 2, true, 2).committed &&
-              guests.world_settings().initial_level == 250,
-          "Initial XP stops before promotion and partial settings updates preserve levels past 200");
-  const auto guest250 = guests.identify("").token;
-  require(florr::core::level_from_experience(guests.experience(guest250)) == 250 &&
-              guests.experience(guest250) == florr::core::level_experience_thresholds.at(250) - 1 &&
+              guests.admin_update_settings(admin, 1, true, std::nullopt, 200).committed &&
+              guests.admin_update_settings(admin, 2, true).committed &&
+              guests.world_settings().initial_level == 200,
+          "Initial XP stops before promotion and partial settings updates preserve the level");
+  require(guests.experience(guests.identify("").token) == 43191237795805LL &&
               guests.experience(guests.identify(guest).token) == 14 && guests.experience(admin) == 0,
-          "Initial level past 200 applies only to newly created accounts");
-  require(guests.admin_update_settings(admin, 3, true, 2, std::nullopt, std::nullopt, 320).committed &&
-              guests.world_settings().initial_level == 320 &&
-              guests.experience(guests.identify("").token) ==
-                  florr::core::level_experience_thresholds.back(),
-          "Initial level supports up to the int64 ceiling (level 320)");
-
-  // Reopen the same database under a lower cap without losing XP or changing stored settings.
-  florr::store::Guests capped(path, false, {.level_cap = 3, .tp_multiplier = 2});
-  auto writer = capped.open_account_store();
-  const auto fresh = writer->identify("").token;
-  require(capped.level(guest250) == 3 && capped.experience(guest250) == guests.experience(guest250) &&
-              capped.world_settings().initial_level == 3 && capped.squad_level_limit() == 2 &&
-              capped.experience(fresh) == florr::core::level_experience_thresholds.at(2) &&
-              capped.simulation_store().level(guest250) == 3 &&
-              !capped.admin_merge_user(admin, fresh, {}, 4).committed,
-          "Progression must be shared by account, simulation and administration connections");
-  require(writer->change_talents(guest250, "first", 12).committed &&
-              capped.change_talents(guest250, "second", 32).committed &&
-              capped.change_talents(guest250, "third", 17).error == "insufficient-talent-points" &&
-              capped.change_talents(guest250, "refund", 12, false).committed &&
-              capped.change_talents(guest250, "replacement", 17).committed,
-          "Double the capped level grant, not the cost of buying and refunding nodes");
-  require(guests.world_settings().initial_level == 320 && guests.level(guest250) == 250,
-          "Opening a capped host must not rewrite saved progression");
+          "Initial XP applies only to newly created accounts");
 }
 
 void squad_settings_migration(const std::filesystem::path& path) {
@@ -541,26 +492,26 @@ void squad_settings_migration(const std::filesystem::path& path) {
     florr::store::Guests guests(path);
     account = guests.identify("").token;
     require(guests.world_settings().squad_level_limit == 20 && guests.squad_level_limit() == 20 &&
-                guests.admin_update_settings(account, 0, true, 1, std::nullopt, 7).error ==
+                guests.admin_update_settings(account, 0, true, 7).error ==
                     "admin-required",
             "Squad settings must retain the previous twenty-level default and require an administrator");
     execute(path, "UPDATE guests SET is_admin=1");
-    require(guests.admin_update_settings(account, 0, false, 5, std::nullopt, 7).committed &&
+    require(guests.admin_update_settings(account, 0, false, 7).committed &&
                 guests.world_settings().squad_level_limit == 7 && guests.squad_level_limit() == 7 &&
-                guests.admin_update_settings(account, 0, true, 1, std::nullopt, 0).error ==
+                guests.admin_update_settings(account, 0, true, 0).error ==
                     "version-conflict" &&
                 guests.squad_level_limit() == 7,
             "Squad settings and their simulation cache must change only after a versioned commit");
-    for (const std::int64_t invalid : {-1LL, 320LL, 4294967296LL}) {
-      require(guests.admin_update_settings(account, 1, true, 1, std::nullopt, invalid).error ==
+    for (const std::int64_t invalid : {-1LL, 200LL, 4294967296LL}) {
+      require(guests.admin_update_settings(account, 1, true, invalid).error ==
                   "invalid-squad-level-limit" &&
                   guests.world_settings().version == 1 && guests.squad_level_limit() == 7 &&
                   !guests.world_settings().allow_guests,
               "Invalid level differences must preserve all settings and the simulation cache");
     }
-    require(guests.admin_update_settings(account, 1, false, 5, std::nullopt, 0).committed &&
+    require(guests.admin_update_settings(account, 1, false, 0).committed &&
                 guests.squad_level_limit() == 0 &&
-                guests.admin_update_settings(account, 2, false, 5).committed &&
+                guests.admin_update_settings(account, 2, false).committed &&
                 guests.world_settings().squad_level_limit == 0,
             "Zero must allow same-level squads and omitted updates must preserve the chosen limit");
     for (const auto* invalid : {"-1", "1.5", "NULL", "4294967296"}) {
@@ -581,37 +532,28 @@ void squad_settings_migration(const std::filesystem::path& path) {
   }
   execute(
       path,
-      "ALTER TABLE profiles DROP COLUMN stars; ALTER TABLE profiles DROP COLUMN last_stars_day;"
-      "ALTER TABLE world_settings DROP COLUMN daily_login_stars;"
-      "ALTER TABLE world_settings DROP COLUMN shop_super_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_legendary_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_mythic_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_ultra_count;"
-      "ALTER TABLE world_settings DROP COLUMN shop_refresh_seconds;"
-      "ALTER TABLE world_settings DROP COLUMN unique_fixed_cooldowns;ALTER TABLE world_settings DROP COLUMN cancel_mark_confinement;"
-      "ALTER TABLE social_settings DROP COLUMN super_craft_chat;"
+      "ALTER TABLE profiles DROP COLUMN stars; "
       "DROP TABLE locked_shop_offers; DROP TABLE locked_shops; DROP TABLE shop_offers; DROP TABLE shop_rotation;"
-      "DROP TABLE spawn_area_overrides; DROP TABLE super_spawn_cooldowns;"
-      "ALTER TABLE world_settings DROP COLUMN area_per_mob; ALTER TABLE world_settings DROP COLUMN super_spawn_cooldown_seconds;"
+      "DROP TABLE spawn_area_overrides; "
+      "ALTER TABLE world_settings DROP COLUMN area_per_mob; "
       "ALTER TABLE world_settings DROP COLUMN forge_max_seconds;"
       "ALTER TABLE world_settings DROP COLUMN forge_min_seconds;"
       "ALTER TABLE world_settings DROP COLUMN initial_level;"
       "ALTER TABLE world_settings DROP COLUMN squad_level_limit;"
       "DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=26; PRAGMA user_version=25;");
   {
-    florr::store::Guests migrated(path, false, {.level_cap = 320});
+    florr::store::Guests migrated(path);
     require(
         migrated.has_account(account) && migrated.squad_level_limit() == 20 &&
             migrated.world_settings().squad_level_limit == 20 &&
             migrated.world_settings().version == 3 && !migrated.world_settings().allow_guests &&
-            migrated.world_settings().base_drop_multiplier == 5 &&
-            scalar(path, "PRAGMA user_version") == 49 &&
+            scalar(path, "PRAGMA user_version") == 50 &&
             scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=26") == 1 &&
-            migrated.admin_update_settings(account, 3, false, 5, std::nullopt, 319).committed,
+            migrated.admin_update_settings(account, 3, false, 199).committed,
         "Schema 25 migration must seed the old limit and preserve policy, version and accounts");
   }
-  florr::store::Guests reopened(path, false, {.level_cap = 320});
-  require(reopened.squad_level_limit() == 319 &&
+  florr::store::Guests reopened(path);
+  require(reopened.squad_level_limit() == 199 &&
               scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=26") == 1,
           "The maximum usable level difference must persist across an idempotent reopen");
 }
@@ -658,37 +600,8 @@ void routes(const std::filesystem::path& path) {
                   R"({"username":"httpuser","password":"another-password"})")
                   .status == 400,
       "HTTP registration, credential recovery and token validation must identify one account");
-  auto world = florr::test::empty_world();
-  florr::app::Sessions sessions(guests, &world);
-  const auto prefs = [&](std::string_view method, std::string_view auth,
-                         std::string_view body = "", std::string_view type = "application/json") {
-    return florr::net::handle_chat_preferences_request(method, auth, type, body, guests, sessions);
-  };
-  const auto bearer = "Bearer " + token;
-  require(prefs("GET", "").status == 401 &&
-              prefs("GET", "Bearer " + std::string(64, 'f')).status == 401 &&
-              prefs("DELETE", bearer).status == 405 &&
-              prefs("POST", bearer, R"({"superCraft":false})", "text/plain").status == 415 &&
-              prefs("POST", bearer, R"({"superCraft":"no"})").status == 400 &&
-              prefs("POST", bearer, R"({})").status == 400 &&
-              prefs("POST", bearer, R"({"superCraft":true,"extra":1})").status == 400,
-          "Chat preferences route must enforce auth, method, media type and strict JSON schema");
-  const auto initial = prefs("GET", bearer);
-  require(initial.status == 200 &&
-              florr::core::parse_json(initial.body).at("superCraft").as_bool(),
-          "Super Craft broadcast preference defaults to enabled");
-  const auto disabled = prefs("POST", bearer, R"({"superCraft":false})");
-  require(disabled.status == 200 &&
-              !florr::core::parse_json(disabled.body).at("superCraft").as_bool() &&
-              !guests.social_settings(token).super_craft_chat &&
-              !florr::core::parse_json(prefs("GET", bearer).body).at("superCraft").as_bool(),
-          "Disabling Super Craft broadcast preference must persist and be readable");
-  const auto reenabled = prefs("POST", bearer, R"({"superCraft":true})");
-  require(reenabled.status == 200 &&
-              florr::core::parse_json(reenabled.body).at("superCraft").as_bool() &&
-              guests.social_settings(token).super_craft_chat,
-          "Re-enabling Super Craft broadcast preference must persist");
 }
+
 void registration_guard() {
   using Guard = florr::net::RegistrationGuard;
   auto now = Guard::Clock::time_point{} + std::chrono::hours(1);
@@ -762,7 +675,7 @@ void guest_policy_handshakes(const std::filesystem::path& path) {
   const auto rotated = guests.reset_password(registered, "replacement-password").token;
   execute(path, "UPDATE guests SET is_admin=1 WHERE token=(SELECT account FROM profiles "
                 "WHERE name='PolicyAdmin')");
-  require(!rotated.empty() && guests.admin_update_settings(admin, 0, false, 1).committed,
+  require(!rotated.empty() && guests.admin_update_settings(admin, 0, false).committed,
           "Cannot disable guest creation");
   auto world = florr::test::empty_world();
   florr::app::Sessions sessions(guests, &world);
@@ -801,7 +714,7 @@ void guest_policy_handshakes(const std::filesystem::path& path) {
   require(registration.success,
           "Disabling guests must not disable registered account creation");
   handshake(registration.token, true);
-  require(guests.admin_update_settings(admin, 1, true, 1).committed,
+  require(guests.admin_update_settings(admin, 1, true).committed,
           "Cannot reopen guest creation");
   handshake("", true);
   require(scalar(path, "SELECT count(*) FROM guests") == accounts + 2,

@@ -724,40 +724,12 @@ void WorldRouter::set_mark_handler(std::function<bool(core::AccountId, double)> 
     instance->set_wall_clock(wall_clock_);
   }
 }
-void WorldRouter::set_cancel_mark_confinement(bool cancel) {
-  cancel_mark_confinement_ = cancel;
-  if (cancel) hel_deadlines_.clear();
-}
 void WorldRouter::restore_hel_until(core::AccountId account, double until) {
   if (!account.valid() || !std::isfinite(until) || until < 0) {
     throw std::invalid_argument("Invalid Hel confinement deadline");
   }
-  if (until > 0 && !cancel_mark_confinement_) hel_deadlines_[account] = until;
+  if (until > 0) hel_deadlines_[account] = until;
   else hel_deadlines_.erase(account);
-}
-bool WorldRouter::release_from_hel(core::AccountId account, bool move_to_garden,
-                                   core::ConnectionId connection, core::LifeId expected_life,
-                                   bool playing) {
-  if (!account.valid()) return false;
-  restore_hel_until(account, 0);
-  pending_marks_.erase(account);
-  if (!move_to_garden) return false;
-  if (const auto selected = selected_maps_.find(account);
-      selected != selected_maps_.end() && selected->second == "hel") {
-    selected->second = "garden";
-  }
-  auto* current = world_for(account);
-  if (!current || current->map().map_id() != "hel") return false;
-  if (playing && connection.valid() && expected_life.valid()) {
-    const auto op = admin_teleport(account, connection, expected_life, "garden", std::nullopt);
-    if (op.committed()) return true;
-    const auto* player = current->players().find_account(account);
-    if (player && player->phase == sim::PlayerPhase::dead) {
-      return select_start_map(account, "garden");
-    }
-    return false;
-  }
-  return select_start_map(account, "garden");
 }
 double WorldRouter::hel_until(core::AccountId account) const {
   const auto found = hel_deadlines_.find(account);
@@ -800,23 +772,14 @@ TransferOperation WorldRouter::transfer(core::AccountId account, core::Connectio
                                         core::LifeId expected_life, std::string destination,
                                         std::string destination_point, std::string key) {
   return transfer_to(account, connection, expected_life, std::move(destination),
-                     std::move(destination_point), std::move(key), {}, false, false);
-}
-TransferOperation WorldRouter::admin_teleport(core::AccountId account,
-                                              core::ConnectionId connection,
-                                              core::LifeId expected_life,
-                                              std::string destination,
-                                              std::optional<core::Vec2> position) {
-  return transfer_to(account, connection, expected_life, std::move(destination), "", "", position,
-                     true, true);
+                     std::move(destination_point), std::move(key), {}, false);
 }
 TransferOperation WorldRouter::transfer_to(core::AccountId account,
                                            core::ConnectionId connection,
                                            core::LifeId expected_life,
                                            std::string destination,
                                            std::string destination_point, std::string key,
-                                           std::optional<core::Vec2> position, bool immediate,
-                                           bool bypass_hel_lock) {
+                                           std::optional<core::Vec2> position, bool immediate) {
   if (stepping_) throw std::logic_error("Transfer requires a simulation boundary");
   if (key.empty()) {
     key = "transfer-" + std::to_string(next_operation_++);
@@ -862,9 +825,7 @@ TransferOperation WorldRouter::transfer_to(core::AccountId account,
   if (active_transfers_.size() >= 16384) {
     return reject(TransferReason::transfer_capacity);
   }
-  if (!bypass_hel_lock && destination != "hel" && hel_locked(account)) {
-    return reject(TransferReason::hel_locked);
-  }
+  if (destination != "hel" && hel_locked(account)) return reject(TransferReason::hel_locked);
   const auto snapshot = source->transfer_snapshot(account);
   if (!snapshot || snapshot->life != expected_life || snapshot->connection != connection) {
     return reject(TransferReason::stale_life_or_controller);
@@ -1048,7 +1009,7 @@ void WorldRouter::update_marks() {
       }
       if (!pending.committed) {
         double until{};
-        if (!cancel_mark_confinement_ && pending.request.confinement_seconds > 0) {
+        if (pending.request.confinement_seconds > 0) {
           const core::SystemWallClock system;
           const auto now = static_cast<double>(
               (wall_clock_ ? wall_clock_ : &system)->unix_milliseconds()) / 1000;
@@ -1077,7 +1038,7 @@ void WorldRouter::update_marks() {
       operation.source_position = snapshot->position;
       operation.immediate = true;
       // Both methods were preflighted above on this simulation boundary. A
-      // durable progress already points to Hel if an invariant ever fails.
+      // durable deadline already points to Hel if an invariant ever fails.
       if (!source->detach_mark_transfer(account, life) ||
           !target->accept_transfer(*snapshot, *spawn)) {
         throw std::runtime_error("Reserved Mark transfer failed after persistence");
@@ -1201,7 +1162,7 @@ void WorldRouter::finish_step(std::exception_ptr error) {
   }
 }
 void WorldRouter::enqueue_level(core::AccountId account, std::uint32_t level) {
-  if (!account.valid() || level < 1 || level > core::level_experience_thresholds.size()) {
+  if (!account.valid() || level < 1 || level > 200) {
     throw std::invalid_argument("Invalid player level");
   }
   if (stepping_) {

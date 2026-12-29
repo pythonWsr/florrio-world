@@ -422,7 +422,7 @@ void eye_stick_and_bubble() {
 }
 
 void magic_stick_uses_selected_catalog() {
-  for (const auto* file : {"catalog.json", "summon-buff.json"}) {
+  for (const auto* file : {"catalog.json"}) {
     const auto selected = w::WorldCatalog::load(
         std::string(WORLD_SOURCE_ROOT) + "/data/catalog/" + file);
     for (const auto& tier : w::rarity_registry) {

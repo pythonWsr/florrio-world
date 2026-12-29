@@ -29,8 +29,6 @@ export async function startWorldHost({
   discovery = 'normal',
   transport,
   worldThreads = 0,
-  levelCap = 200,
-  tpMultiplier = 1,
   tickMs,
   publishMs,
   tickPublishPipeline,
@@ -53,13 +51,6 @@ export async function startWorldHost({
   if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('Invalid World port');
   if (!Number.isInteger(worldThreads) || worldThreads < 0 || worldThreads > 64)
     throw new Error('World threads must be in 0..64');
-  for (const [option, value, maximum] of [
-    ['level-cap', levelCap, 320],
-    ['tp-multiplier', tpMultiplier, Math.floor(0xffff_ffff / 639)],
-  ]) {
-    if (!Number.isInteger(value) || value < 1 || value > maximum)
-      throw new Error(`--${option} must be an integer in 1..${maximum}`);
-  }
   if (tickPublishPipeline !== undefined && !['on', 'off'].includes(tickPublishPipeline))
     throw new Error('Tick/publish pipeline must be on or off');
   for (const [option, value] of [
@@ -105,7 +96,7 @@ export async function startWorldHost({
         '/world/test/saturate',
       ].includes(route);
     if (rift && route !== '/register.css' &&
-        /^\/(?:admin|register|report-bug|mobs|unique)(?:[\/.-]|$)/.test(route)) {
+        /^\/(?:admin|register|mobs|unique)(?:[\/.-]|$)/.test(route)) {
       response.writeHead(404).end();
       return;
     }
@@ -120,9 +111,6 @@ export async function startWorldHost({
         '/world/accounts/verify',
         '/world/accounts/reset-password',
         '/world/accounts/chat-preferences',
-        '/world/accounts/guild-ui',
-        '/world/accounts/preferences',
-        '/world/accounts/talent-presets',
       ].includes(route);
     const adminWrite =
       !staticOnly &&
@@ -338,104 +326,85 @@ export async function startWorldHost({
   }
   try {
     if (!staticOnly) {
-      const spawnArgs = [
-        '--port',
-        '0',
-        ...(rift ? ['--rift'] : ['--database', database]),
-        ...(catalog === undefined ? [] : ['--catalog', catalog]),
-        '--origin',
-        backendOrigin,
-        '--world-threads',
-        String(worldThreads),
-        '--level-cap',
-        String(levelCap),
-        '--tp-multiplier',
-        String(tpMultiplier),
-        ...(tickMs === undefined ? [] : ['--tick-ms', String(tickMs)]),
-        ...(publishMs === undefined ? [] : ['--publish-ms', String(publishMs)]),
-        ...(tickPublishPipeline === undefined ? [] : ['--tick-publish-pipeline', tickPublishPipeline]),
-      ];
-      const spawnOptions = {
-        stdio: ['ignore', 'pipe', 'pipe'],
-        env: { ...process.env, ...(riftMainUrl === undefined ? {} : { WORLD_RIFT_MAIN_URL: riftMainUrl }) },
-      };
-      const launchNativeHost = () => {
-        const proc = spawn(nativeBinary, spawnArgs, spawnOptions);
-        child = proc;
-        let shutdownRequested = false;
-        childExit = new Promise((resolve) => {
-          proc.once('exit', resolve);
-          proc.once('error', resolve);
+      child = spawn(
+        nativeBinary,
+        [
+          '--port',
+          '0',
+          ...(rift ? ['--rift'] : ['--database', database]),
+          ...(catalog === undefined ? [] : ['--catalog', catalog]),
+          '--origin',
+          backendOrigin,
+          '--world-threads',
+          String(worldThreads),
+          ...(tickMs === undefined ? [] : ['--tick-ms', String(tickMs)]),
+          ...(publishMs === undefined ? [] : ['--publish-ms', String(publishMs)]),
+          ...(tickPublishPipeline === undefined ? [] : ['--tick-publish-pipeline', tickPublishPipeline]),
+        ],
+        {
+          stdio: ['ignore', 'pipe', 'pipe'],
+          env: { ...process.env, ...(riftMainUrl === undefined ? {} : { WORLD_RIFT_MAIN_URL: riftMainUrl }) },
+        },
+      );
+      childExit = new Promise((resolve) => {
+        child.once('exit', resolve);
+        child.once('error', resolve);
+      });
+      await new Promise((resolve, reject) => {
+        const timeout = setTimeout(() => reject(new Error('Native host startup timeout')), 10000);
+        const fail = (error) => {
+          clearTimeout(timeout);
+          reject(error);
+        };
+        child.once('error', fail);
+        let started = false;
+        child.once('exit', (code) => {
+          backendPort = undefined;
+          if (!started) fail(new Error(`Native host exited ${code}: ${nativeLog}`));
+          else if (rift) void close();
         });
-        return new Promise((resolve, reject) => {
-          const timeout = setTimeout(() => reject(new Error('Native host startup timeout')), 10000);
-          const fail = (error) => {
-            clearTimeout(timeout);
-            reject(error);
-          };
-          proc.once('error', fail);
-          let started = false;
-          proc.once('exit', (code) => {
-            if (child === proc) backendPort = undefined;
-            if (!started) {
-              fail(new Error(`Native host exited ${code}: ${nativeLog}`));
-              return;
-            }
-            if (closePromise) return;
-            if (code === 42 && !rift) {
-              for (const socket of upstreamSockets) socket.destroy();
-              void launchNativeHost().catch((error) => {
-                nativeLog = `${nativeLog}Native host restart failed: ${error.message}\n`.slice(-1024 * 1024);
-              });
-              return;
-            }
-            if (rift || (shutdownRequested && code === 0)) void close();
+        let pending = '';
+        const log = (chunk) => {
+          nativeLog = (nativeLog + chunk).slice(-1024 * 1024);
+        };
+        for (const stream of [child.stdout, child.stderr]) {
+          stream.on('error', (error) => {
+            log(`Native host pipe error ${error.code}\n`);
+            if (!started) fail(error);
           });
-          let pending = '';
-          const log = (chunk) => {
-            nativeLog = (nativeLog + chunk).slice(-1024 * 1024);
-          };
-          for (const stream of [proc.stdout, proc.stderr]) {
-            stream.on('error', (error) => {
-              log(`Native host pipe error ${error.code}\n`);
-              if (!started) fail(error);
-            });
+        }
+        child.stdout.on('data', (chunk) => {
+          log(chunk);
+          pending += chunk;
+          const lines = pending.split('\n');
+          pending = lines.pop();
+          if (pending.length > 1024 * 1024) {
+            fail(new Error('Native host log line too long'));
+            return;
           }
-          proc.stdout.on('data', (chunk) => {
-            log(chunk);
-            pending += chunk;
-            const lines = pending.split('\n');
-            pending = lines.pop();
-            if (pending.length > 1024 * 1024) {
-              fail(new Error('Native host log line too long'));
-              return;
-            }
-            for (const line of lines) {
-              try {
-                const item = JSON.parse(line);
-                if (item.event === 'rift-rewards') riftPublicKey = item.publicKey;
-                if (item.event === 'server-shutdown') shutdownRequested = true;
-                if (
-                  !started &&
-                  item.event === 'listening' &&
-                  Number.isInteger(item.port) &&
-                  item.port > 0 &&
-                  item.port <= 65535
-                ) {
-                  backendPort = item.port;
-                  started = true;
-                  clearTimeout(timeout);
-                  resolve();
-                }
-              } catch {
-                /* incomplete line */
+          for (const line of lines) {
+            try {
+              const item = JSON.parse(line);
+              if (item.event === 'rift-rewards') riftPublicKey = item.publicKey;
+              if (
+                !started &&
+                item.event === 'listening' &&
+                Number.isInteger(item.port) &&
+                item.port > 0 &&
+                item.port <= 65535
+              ) {
+                backendPort = item.port;
+                started = true;
+                clearTimeout(timeout);
+                resolve();
               }
+            } catch {
+              /* incomplete line */
             }
-          });
-          proc.stderr.on('data', log);
+          }
         });
-      };
-      await launchNativeHost();
+        child.stderr.on('data', log);
+      });
     }
   } catch (error) {
     await close();
@@ -468,18 +437,11 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
       'rift-main-url': { type: 'string' },
       cdn: { type: 'string' },
       'world-threads': { type: 'string', default: '0' },
-      'level-cap': { type: 'string' },
-      'tp-multiplier': { type: 'string' },
       'tick-ms': { type: 'string' },
       'publish-ms': { type: 'string' },
       'tick-publish-pipeline': { type: 'string' },
     },
   });
-  const integerOption = (key) => {
-    if (values[key] === undefined) return undefined;
-    if (!/^\d+$/.test(values[key])) throw new Error(`--${key} must be a positive integer`);
-    return Number(values[key]);
-  };
   const host = await startWorldHost({
     host: values.host,
     port: Number(values.port),
@@ -489,8 +451,6 @@ if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.me
     riftMainUrl: values['rift-main-url'],
     cdn: values.cdn,
     worldThreads: Number(values['world-threads']),
-    levelCap: integerOption('level-cap'),
-    tpMultiplier: integerOption('tp-multiplier'),
     tickMs: values['tick-ms'] === undefined ? undefined : Number(values['tick-ms']),
     publishMs: values['publish-ms'] === undefined ? undefined : Number(values['publish-ms']),
     tickPublishPipeline: values['tick-publish-pipeline'],

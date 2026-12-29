@@ -2,7 +2,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 
 namespace florr::store::limits {
 
@@ -23,14 +22,12 @@ inline constexpr std::size_t maximum_inventory_slots = 20;
 inline constexpr std::size_t maximum_active_loadout_slots = 10;
 inline constexpr std::size_t maximum_loadout_fields = 64;
 inline constexpr std::size_t maximum_area_overrides = 128;
-inline constexpr std::size_t maximum_reward_pool_entries = 1180;
 inline constexpr std::size_t maximum_field_bytes = 4096;
 inline constexpr std::size_t maximum_field_batch_bytes = 8192;
 inline constexpr std::size_t maximum_progress_page = 1024;
 inline constexpr std::size_t maximum_progress_notice_batch = 128;
 inline constexpr std::size_t maximum_social_storage = 1024;
-inline constexpr std::size_t maximum_guild_members = 200;
-inline constexpr std::size_t maximum_guild_officers = 10;
+inline constexpr std::size_t maximum_guild_members = 100;
 inline constexpr std::size_t maximum_absorb_items = 944;
 inline constexpr std::size_t maximum_field_tag = 255;
 inline constexpr std::size_t maximum_plinko_path = 65535;
@@ -42,7 +39,7 @@ inline constexpr std::uint32_t maximum_petal_type = 118;
 inline constexpr std::uint8_t maximum_rarity = 9;
 inline constexpr std::uint8_t maximum_droppable_rarity = 7;
 inline constexpr std::uint8_t maximum_shop_discount = 3;
-inline constexpr std::int64_t maximum_experience = std::numeric_limits<std::int64_t>::max();
+inline constexpr std::int64_t maximum_experience = (std::int64_t{1} << 53) - 1;
 inline constexpr std::int64_t maximum_version = 0x7fff'ffff'ffff'ffffLL;
 
 }  // namespace florr::store::limits

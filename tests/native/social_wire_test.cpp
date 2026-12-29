@@ -106,7 +106,7 @@ void fixtures() {
     chat.whisper_target = channel == 3 ? "Target中文" : "";
     emit("chat" + std::to_string(channel), wire::chat_message_command(chat));
   }
-  for (const std::uint32_t level : {1u, 25u, 200u, 250u, 320u}) {
+  for (const std::uint32_t level : {1u, 25u, 200u}) {
     emit("level" + std::to_string(level), wire::player_level_delta(32769, level));
   }
   for (const std::uint32_t rarity : {0u, 4u, 9u}) {

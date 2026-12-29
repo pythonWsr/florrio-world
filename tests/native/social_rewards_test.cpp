@@ -36,11 +36,13 @@ w::GardenMap map() {
     "checkpoints":[],"warps":[],"respawnAreas":[]})");
 }
 struct Fixture {
-  w::WorldInstance world{core::WorldInstanceId(1), map(), 42, catalog()};
+  w::WorldInstance world;
   std::vector<w::MobDefeat> defeats;
   std::map<core::AccountId, std::vector<core::AccountId>> squads;
 
-  explicit Fixture(std::initializer_list<std::uint64_t> accounts) {
+  explicit Fixture(std::initializer_list<std::uint64_t> accounts,
+                   std::shared_ptr<const w::WorldCatalog> content = catalog())
+      : world(core::WorldInstanceId(1), map(), 42, std::move(content)) {
     for (const auto value : accounts) {
       const core::AccountId account(value);
       world.enqueue_loadout(account, w::Loadout{});
@@ -143,14 +145,12 @@ void qualifying_damage_and_nonattacking_member() {
           "Duplicate or overlapping squad qualification repeated a recipient");
 }
 void rarity_thresholds_and_rank_limits() {
-  for (const auto rarity : {w::Rarity::ultra, w::Rarity::super, w::Rarity::eternal,
-                            w::Rarity::unique}) {
+  for (const auto rarity : {w::Rarity::ultra, w::Rarity::super, w::Rarity::unique}) {
     Fixture threshold{1, 2, 3};
     threshold.squad({2, 3});
     const auto target = threshold.mob();
     threshold.world.profile(target)->rarity = rarity;
-    const double minimum = rarity == w::Rarity::eternal ? (1.0 / 3.0)
-                                                        : (rarity < w::Rarity::super ? 5.0 : 1.0);
+    const double minimum = rarity < w::Rarity::super ? 5.0 : 1.0;
     threshold.damage(1, target, minimum - .001);
     threshold.damage(2, target, minimum);
     threshold.world.profile(target)->health = 0;
@@ -165,8 +165,8 @@ void rarity_thresholds_and_rank_limits() {
     low.damage(account, target, 14.5 - static_cast<double>(account));
   low.world.profile(target)->health = 0;
   low.world.step(.05);
-  require(low.rewarded() == std::set<std::uint64_t>({1, 2, 3, 4, 5, 6, 7, 8, 10}),
-          "Below Super the top eight individuals qualify before squad expansion");
+  require(low.rewarded() == std::set<std::uint64_t>({1, 2, 3, 4, 10}),
+          "Below Super the top four individuals qualify before squad expansion");
 
   Fixture high{};
   for (std::uint64_t account = 1; account <= 32; ++account) {
@@ -174,16 +174,16 @@ void rarity_thresholds_and_rank_limits() {
     high.world.enqueue_join(core::AccountId(account), core::ConnectionId(account));
   }
   high.world.step(.05);
-  high.squad({30, 32});
+  high.squad({15, 32});
   const auto boss = high.mob();
   high.world.profile(boss)->rarity = w::Rarity::super;
   for (std::uint64_t account = 1; account <= 31; ++account) high.damage(account, boss, 1);
   high.world.profile(boss)->health = 0;
   high.world.step(.05);
   std::set<std::uint64_t> expected{32};
-  for (std::uint64_t account = 1; account <= 30; ++account) expected.insert(account);
+  for (std::uint64_t account = 1; account <= 15; ++account) expected.insert(account);
   require(high.rewarded() == expected && high.defeats.size() == expected.size(),
-          "Super must take thirty individual places, break ties consistently and share once");
+          "Super must take fifteen individual places, break ties consistently and share once");
 
   Fixture eternal{};
   for (std::uint64_t account = 1; account <= 33; ++account) {
@@ -194,17 +194,23 @@ void rarity_thresholds_and_rank_limits() {
   const auto eternal_boss = eternal.mob();
   eternal.world.profile(eternal_boss)->rarity = w::Rarity::eternal;
   for (std::uint64_t account = 1; account <= 33; ++account)
-    eternal.damage(account, eternal_boss, 0.35);
+    eternal.damage(account, eternal_boss, 1);
   eternal.world.profile(eternal_boss)->health = 0;
   eternal.world.step(.05);
   std::set<std::uint64_t> all_contributors;
-  for (std::uint64_t account = 1; account <= 33; ++account) all_contributors.insert(account);
+  for (std::uint64_t account = 1; account <= 15; ++account) all_contributors.insert(account);
   require(eternal.rewarded() == all_contributors &&
               eternal.defeats.size() == all_contributors.size(),
-          "Eternal must reward every contributor meeting its lowered threshold without a top-30 cap");
+          "Eternal must reward the top fifteen contributors meeting the damage threshold");
 }
 void current_active_world_members() {
-  Fixture fixture{1, 2, 3, 4, 5};
+  auto content = std::make_shared<w::WorldCatalog>(*catalog());
+  auto& rock = const_cast<w::MobDefinition&>(content->mob(w::Mob::rock));
+  for (auto& loot : rock.drops) for (auto& row : loot.chances) {
+    row.fill(0);
+    row[0] = 1;
+  }
+  Fixture fixture({1, 2, 3, 4, 5}, content);
   Fixture other_world{99};
   fixture.squad({1, 2, 3, 4, 99});
   fixture.world.enqueue_leave(core::ConnectionId(3), sim::LeaveKind::disconnected);
@@ -214,7 +220,6 @@ void current_active_world_members() {
               fixture.player(4).phase == sim::PlayerPhase::dead &&
               other_world.player(99).phase == sim::PlayerPhase::alive,
           "Reward eligibility fixture did not establish offline, dead and other-world members");
-  fixture.world.set_base_drop_multiplier_handler([] { return 64u; });
   const auto target = fixture.mob();
   fixture.damage(1, target, 80);
   fixture.damage(5, target, 20);
@@ -251,8 +256,7 @@ void current_active_world_members() {
               disconnected.defeats.front().experience > 0,
           "An offline contributor must retain loot, gallery credit and XP");
 
-  Fixture dead_contributor{1};
-  dead_contributor.world.set_base_drop_multiplier_handler([] { return 64u; });
+  Fixture dead_contributor({1}, content);
   const auto abandoned = dead_contributor.mob();
   dead_contributor.damage(1, abandoned, 60);
   dead_contributor.world.enqueue_kill(dead_contributor.player(1).life);
@@ -369,7 +373,7 @@ void offline_contributor_can_return_for_loot() {
   world.enqueue_leave(core::ConnectionId(42), sim::LeaveKind::expired);
   world.step(.05);
   require(!fixture.player(42).life.valid(), "Expired contributor retained a life");
-  world.set_base_drop_multiplier_handler([] { return 64u; });
+  world.set_drop_multiplier_handler([](auto) { return 3u; });
   world.profile(target)->health = 0;
   world.step(.05);
   require(!world.drops().empty(), "Offline damage failed to qualify for loot");
@@ -446,7 +450,7 @@ void simultaneous_death_pickup() {
   const auto target = fixture.mob();
   fixture.damage(1, target, 60);
   world.bodies().find(owner.body)->position = {3500, 4096};
-  world.set_base_drop_multiplier_handler([] { return 64u; });
+  world.set_drop_multiplier_handler([](auto) { return 3u; });
   std::vector<core::AccountId> received;
   world.set_pickup_handler([&](auto account, const auto&) {
     received.push_back(account);
@@ -500,7 +504,7 @@ void distant_private_drops_survive_death() {
 void reward_capacities() {
   Fixture drops{1, 2, 3, 4};
   drops.squad({1, 2, 3, 4});
-  drops.world.set_base_drop_multiplier_handler([] { return 5u; });
+  drops.world.set_drop_multiplier_handler([](auto) { return 5u; });
   for (std::size_t index = 0; index + 1 < w::maximum_drops; ++index)
     drops.world.spawn_drop(w::Petal::basic, w::Rarity::common,
         {100 + static_cast<double>(index % 32) * 200,
@@ -514,7 +518,7 @@ void reward_capacities() {
 
   Fixture entities{1, 2, 3, 4};
   entities.squad({1, 2, 3, 4});
-  entities.world.set_base_drop_multiplier_handler([] { return 5u; });
+  entities.world.set_drop_multiplier_handler([](auto) { return 5u; });
   const auto target = entities.mob();
   entities.damage(1, target, 5);
   while (entities.world.bodies().size() < w::maximum_entities)
