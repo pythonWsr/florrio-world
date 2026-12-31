@@ -120,6 +120,7 @@ const errors = {
       localStorage.setItem(key, dark ? 'dark' : 'light');
     } catch {}
     drawPerformanceChart();
+    drawNetworkChart();
   });
 })();
 
@@ -2414,9 +2415,320 @@ function updateRefresh() {
 
 /* ==================== PERFORMANCE & TREND CHART ==================== */
 const perfHistory = [];
+const netHistory = [];
 
 function metric(value, suffix = '', digits = 1) {
   return Number.isFinite(value) ? value.toFixed(digits) + suffix : '—';
+}
+
+function drawNetworkChart() {
+  const canvas = $('network-chart');
+  if (!canvas || canvas.offsetParent === null) return;
+  const rect = canvas.getBoundingClientRect();
+  if (!rect.width || !rect.height) return;
+  const ratio = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = Math.round(rect.width * ratio);
+  canvas.height = Math.round(rect.height * ratio);
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
+  const w = rect.width;
+  const h = rect.height;
+  ctx.clearRect(0, 0, w, h);
+
+  const style = getComputedStyle(document.documentElement);
+  const border = style.getPropertyValue('--border').trim() || '#dce4df';
+  const muted = style.getPropertyValue('--muted').trim() || '#6e7d75';
+  const padL = 52;
+  const padR = 44;
+  const padT = 10;
+  const padB = 20;
+  const plotW = Math.max(10, w - padL - padR);
+  const plotH = Math.max(10, h - padT - padB);
+
+  ctx.strokeStyle = border;
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= 4; ++i) {
+    const y = padT + (plotH * i) / 4;
+    ctx.beginPath();
+    ctx.moveTo(padL, y);
+    ctx.lineTo(w - padR, y);
+    ctx.stroke();
+  }
+
+  if (!netHistory.length) {
+    ctx.fillStyle = muted;
+    ctx.font = '12px system-ui, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('正在采集网络与带宽样本…', w / 2, h / 2);
+    return;
+  }
+
+  const peakMbps = Math.max(
+    1,
+    ...netHistory.map((p) => Math.max(p.publicTx || 0, p.wsTotal || 0, p.worldDelta || 0)),
+  );
+  const maxMbps = peakMbps <= 10 ? Math.ceil(peakMbps * 1.25) : Math.ceil((peakMbps * 1.15) / 10) * 10;
+  const peakRetrans = Math.max(0, ...netHistory.map((p) => p.retransPct || 0));
+  const maxRetrans = Math.max(2, Math.ceil(peakRetrans * 1.25));
+
+  const yMbps = (v) => padT + plotH - (Math.min(maxMbps, Math.max(0, v)) / maxMbps) * plotH;
+  const yRetrans = (pct) => padT + plotH - (Math.min(maxRetrans, Math.max(0, pct)) / maxRetrans) * plotH;
+  const xAt = (i) =>
+    netHistory.length <= 1 ? padL + plotW : padL + (plotW * i) / (netHistory.length - 1);
+
+  ctx.fillStyle = muted;
+  ctx.font = '10px ui-monospace, monospace';
+  ctx.textAlign = 'right';
+  ctx.fillText(`${maxMbps}M`, padL - 5, padT + 8);
+  ctx.fillText(`${Math.round(maxMbps / 2)}M`, padL - 5, padT + plotH / 2 + 3);
+  ctx.fillText('0M', padL - 5, padT + plotH + 3);
+  ctx.textAlign = 'left';
+  ctx.fillText(`${maxRetrans}%`, w - padR + 5, padT + 8);
+  ctx.fillText('0%', w - padR + 5, padT + plotH + 3);
+
+  const plotLine = (selector, yFn, color, dashed = false) => {
+    ctx.save();
+    if (dashed) ctx.setLineDash([4, 3]);
+    ctx.beginPath();
+    let started = false;
+    for (let i = 0; i < netHistory.length; ++i) {
+      const value = selector(netHistory[i]);
+      if (!Number.isFinite(value)) continue;
+      const x = xAt(i);
+      const y = yFn(value);
+      if (!started) {
+        ctx.moveTo(x, y);
+        started = true;
+      } else {
+        ctx.lineTo(x, y);
+      }
+    }
+    if (started) {
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+    ctx.restore();
+  };
+
+  plotLine((p) => p.retransPct, yRetrans, '#c0353a', true);
+  plotLine((p) => p.worldDelta, yMbps, '#805ad5');
+  plotLine((p) => p.wsTotal, yMbps, '#3182ce');
+  plotLine((p) => p.publicTx, yMbps, '#2f855a');
+}
+
+function renderNetworkSection(data) {
+  const hn = data.hostNetwork ?? {};
+  const bw = data.bandwidth ?? {};
+  const hostAvailable = Boolean(hn.available);
+  const playing = bw.playingSessions ?? 0;
+  const conns = bw.connections ?? 0;
+
+  netHistory.push({
+    publicTx: hostAvailable ? hn.publicTxMbps : null,
+    wsTotal: bw.totalMbps,
+    worldDelta: bw.worldDeltaMbps,
+    retransPct: hostAvailable ? hn.tcpRetransPercent : null,
+  });
+  if (netHistory.length > 60) netHistory.shift();
+  drawNetworkChart();
+
+  const metaEl = $('performance-network-meta');
+  if (metaEl) {
+    const parts = [];
+    if (hostAvailable) {
+      parts.push(`网卡 ${hn.interface || 'eth'}`);
+      if (Number.isFinite(hn.sampleWindowMs) && hn.sampleWindowMs > 0) {
+        parts.push(`采样 ${(hn.sampleWindowMs / 1000).toFixed(1)}s`);
+      }
+    } else {
+      parts.push('宿主机网卡仅 Linux 可用');
+    }
+    parts.push(`${conns.toLocaleString('zh-CN')} 连接 / ${playing.toLocaleString('zh-CN')} 在图`);
+    metaEl.textContent = parts.join(' · ');
+  }
+
+  const txEl = $('net-public-tx');
+  const txSub = $('net-public-tx-sub');
+  const rxEl = $('net-public-rx');
+  const loSub = $('net-loopback-sub');
+  const retEl = $('net-tcp-retrans');
+  const retSub = $('net-tcp-segs-sub');
+  if (txEl) txEl.textContent = hostAvailable ? metric(hn.publicTxMbps, ' Mbps', 2) : '—';
+  if (txSub) {
+    txSub.textContent = hostAvailable
+      ? `主网卡 ${hn.interface || '公网'}`
+      : '仅 Linux /proc/net/dev 支持';
+  }
+  if (rxEl) rxEl.textContent = hostAvailable ? metric(hn.publicRxMbps, ' Mbps', 2) : '—';
+  if (loSub) {
+    loSub.textContent = hostAvailable
+      ? `本机回环 lo：${metric(hn.loopbackMbps, ' Mbps', 2)}`
+      : '本机回环 lo：—';
+  }
+  if (retEl) {
+    retEl.classList.remove('net-status-ok', 'net-status-warn', 'net-status-danger');
+    if (hostAvailable && Number.isFinite(hn.tcpRetransPercent)) {
+      retEl.textContent = metric(hn.tcpRetransPercent, '%', 2);
+      retEl.classList.add(
+        hn.tcpRetransPercent > 1.5
+          ? 'net-status-danger'
+          : hn.tcpRetransPercent > 0.5
+            ? 'net-status-warn'
+            : 'net-status-ok',
+      );
+    } else {
+      retEl.textContent = '—';
+    }
+  }
+  if (retSub) {
+    retSub.textContent = hostAvailable
+      ? `${metric(hn.tcpRetransPerSec, ' 重传/s', 1)} · ${Math.round(hn.tcpOutSegsPerSec || 0).toLocaleString('zh-CN')} 包/s`
+      : '仅 Linux /proc/net/snmp 支持';
+  }
+
+  const wsTotal = Number.isFinite(bw.totalMbps) ? bw.totalMbps : 0;
+  const perPlayerKbps = playing > 0 ? (wsTotal * 1000) / playing : null;
+  const wsEl = $('net-ws-total');
+  const wsSub = $('net-ws-sub');
+  if (wsEl) wsEl.textContent = metric(bw.totalMbps, ' Mbps', 2);
+  if (wsSub) {
+    const kbpsText = Number.isFinite(perPlayerKbps) ? `${perPlayerKbps.toFixed(1)} Kbps/人` : '0 在图';
+    const fpsText = Number.isFinite(bw.framesPerSec)
+      ? `${Math.round(bw.framesPerSec).toLocaleString('zh-CN')} 帧/s`
+      : '0 帧/s';
+    const avgBText = Number.isFinite(bw.avgFrameBytes) ? `均帧 ${Math.round(bw.avgFrameBytes)} B` : '';
+    wsSub.textContent = [kbpsText, fpsText, avgBText].filter(Boolean).join(' · ');
+  }
+
+  const winEl = $('net-ws-window');
+  if (winEl) {
+    winEl.textContent =
+      Number.isFinite(bw.windowSec) && bw.windowSec > 0
+        ? `统计窗口 ${bw.windowSec.toFixed(1)}s`
+        : '暂无流量样本';
+  }
+
+  const categories = [
+    {
+      key: 'worldDelta',
+      label: '世界增量 (World Delta)',
+      desc: '视野内实体移动、血量、状态及嵌入战斗反馈',
+      mbps: bw.worldDeltaMbps ?? 0,
+      color: '#805ad5',
+      sub: {
+        label: '└ 其中：战斗/特效指令',
+        desc: '伤害飘字、闪电弧等（已计入世界增量，不重复累加）',
+        mbps: bw.combatCmdMbps ?? 0,
+      },
+    },
+    {
+      key: 'profile',
+      label: '档案同步 (Profile)',
+      desc: '背包、掉落拾取、天赋、货币与经验增量',
+      mbps: bw.profileMbps ?? 0,
+      color: '#3182ce',
+    },
+    {
+      key: 'other',
+      label: '其他 / 协议帧头 (Other)',
+      desc: '心跳时钟、请求回执、编码与帧封包开销',
+      mbps: bw.otherMbps ?? 0,
+      color: '#718096',
+    },
+    {
+      key: 'socialOther',
+      label: '社交与聊天 (Social)',
+      desc: '聊天消息、小队面板与系统公告',
+      mbps: bw.socialOtherMbps ?? 0,
+      color: '#38a169',
+    },
+    {
+      key: 'worldBaseline',
+      label: '地图基线 (Baseline)',
+      desc: '进图、切图或复活时的全量视野初始化',
+      mbps: bw.worldBaselineMbps ?? 0,
+      color: '#d69e2e',
+    },
+    {
+      key: 'resume',
+      label: '断线重连 (Resume)',
+      desc: '断线恢复握手与会话状态重放',
+      mbps: bw.resumeMbps ?? 0,
+      color: '#dd6b20',
+    },
+    {
+      key: 'guild',
+      label: '公会列表 (Guild)',
+      desc: '公会成员在线状态与稀疏增量同步',
+      mbps: bw.guildMbps ?? 0,
+      color: '#319795',
+    },
+  ].sort((a, b) => b.mbps - a.mbps);
+
+  const barEl = $('net-ws-bar');
+  if (barEl) {
+    const barFrag = document.createDocumentFragment();
+    const denom = wsTotal > 0 ? wsTotal : categories.reduce((acc, c) => acc + Math.max(0, c.mbps), 0);
+    for (const c of categories) {
+      if (c.mbps <= 0 || denom <= 0) continue;
+      const pct = (c.mbps / denom) * 100;
+      const seg = document.createElement('div');
+      seg.className = 'net-stacked-seg';
+      seg.style.width = `${pct.toFixed(2)}%`;
+      seg.style.background = c.color;
+      seg.title = `${c.label}：${c.mbps.toFixed(2)} Mbps (${pct.toFixed(1)}%)`;
+      barFrag.appendChild(seg);
+    }
+    barEl.replaceChildren(barFrag);
+  }
+
+  const tbody = $('net-ws-breakdown');
+  if (tbody) {
+    const denom = wsTotal > 0 ? wsTotal : 0;
+    const frag = document.createDocumentFragment();
+    const appendRow = (label, desc, mbps, color, rowClass = '') => {
+      const tr = document.createElement('tr');
+      if (rowClass) tr.className = rowClass;
+      const th = document.createElement('th');
+      th.scope = 'row';
+      if (color) {
+        const dot = document.createElement('i');
+        dot.className = 'net-cat-dot';
+        dot.style.background = color;
+        th.appendChild(dot);
+      }
+      th.append(label);
+      const tdDesc = document.createElement('td');
+      tdDesc.className = 'muted';
+      tdDesc.textContent = desc;
+      const tdMbps = document.createElement('td');
+      tdMbps.className = 'number';
+      tdMbps.textContent = metric(mbps, ' Mbps', 3);
+      const tdPct = document.createElement('td');
+      tdPct.className = 'number';
+      tdPct.textContent = denom > 0 ? `${((mbps / denom) * 100).toFixed(1)}%` : '—';
+      const tdKbps = document.createElement('td');
+      tdKbps.className = 'number';
+      tdKbps.textContent = playing > 0 ? `${((mbps * 1000) / playing).toFixed(1)} Kbps` : '—';
+      tr.append(th, tdDesc, tdMbps, tdPct, tdKbps);
+      frag.appendChild(tr);
+    };
+    for (const c of categories) {
+      appendRow(c.label, c.desc, c.mbps, c.color);
+      if (c.sub) {
+        appendRow(c.sub.label, c.sub.desc, c.sub.mbps, null, 'net-sub-row');
+      }
+    }
+    appendRow(
+      'WS 应用出网合计',
+      `${conns.toLocaleString('zh-CN')} 活跃连接 · ${playing.toLocaleString('zh-CN')} 在图玩家`,
+      wsTotal,
+      null,
+      'net-total-row',
+    );
+    tbody.replaceChildren(frag);
+  }
 }
 
 function drawPerformanceChart() {
@@ -2535,6 +2847,7 @@ function renderPerformance(data) {
   });
   if (perfHistory.length > 60) perfHistory.shift();
   drawPerformanceChart();
+  renderNetworkSection(data);
 
   const renderTiming = (row, summary = {}) => {
     for (const node of row.querySelectorAll('[data-metric]')) {
@@ -5140,7 +5453,10 @@ function switchTab(view) {
   if (view === 'audit') loadAudit();
   if (view === 'performance') {
     refreshPerformance();
-    requestAnimationFrame(drawPerformanceChart);
+    requestAnimationFrame(() => {
+      drawPerformanceChart();
+      drawNetworkChart();
+    });
   }
   if (view === 'spawn') spawnEditor.load();
   updateRefresh();
@@ -5265,7 +5581,10 @@ window.addEventListener('beforeunload', (event) => {
   }
 });
 window.addEventListener('resize', () => {
-  if (state.view === 'performance') drawPerformanceChart();
+  if (state.view === 'performance') {
+    drawPerformanceChart();
+    drawNetworkChart();
+  }
 });
 setInterval(() => {
   if (!state.authorized || document.hidden || state.view !== 'users') return;
