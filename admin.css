@@ -2668,9 +2668,118 @@ dialog::backdrop {
   gap: 2px;
 }
 
+.ops-update-card,
 .ops-lifecycle-card,
 .ops-maps-card {
   margin-top: 16px;
+}
+
+.ops-update-hint {
+  margin: 6px 0 12px;
+  font-size: 13px;
+}
+
+.ops-update-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.ops-update-kv {
+  display: grid;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  min-width: 0;
+}
+
+.ops-update-kv span {
+  font-size: 12px;
+}
+
+.ops-update-kv strong {
+  font-size: 13px;
+  word-break: break-word;
+}
+
+.ops-update-changes {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ops-update-commits {
+  display: grid;
+  gap: 4px;
+  padding: 8px 12px;
+  margin-bottom: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-size: 12px;
+}
+
+.ops-update-commit-row {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+}
+
+.ops-update-commit-sha {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  color: var(--accent-text);
+  flex: 0 0 auto;
+}
+
+.ops-update-options {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 10px 0 12px;
+}
+
+.ops-update-options input[type='number'] {
+  width: 84px;
+}
+
+.ops-check-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.ops-update-log {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  max-height: 240px;
+  overflow: auto;
+  border-radius: var(--radius);
+  border: 1px solid var(--border);
+  background: var(--surface-alt);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 12px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.ops-status-pill.warn {
+  color: #b45309;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+}
+
+.ops-status-pill.error {
+  color: var(--danger);
+  background: var(--danger-bg);
+  border: 1px solid var(--danger);
 }
 
 .ops-lifecycle-controls {

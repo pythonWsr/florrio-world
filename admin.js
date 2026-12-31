@@ -85,6 +85,11 @@ const errors = {
   'invalid-delay': '倒计时须为 0 至 300 之间的整数秒。',
   'lifecycle-unavailable': '当前运行模式不支持进程启停控制。',
   'no-scheduled-action': '当前没有计划中的重启或关服任务。',
+  'update-in-progress': '已有更新任务正在进行中，请等待当前任务完成。',
+  'update-check-failed': '检查远程更新失败，请查看网络或稍后重试。',
+  'gitee-not-synced': 'Gitee 尚未与 GitHub 同步，已暂停更新。',
+  'git-diverged-or-dirty': '本地存在未提交修改或分支分叉，如需强行覆盖请勾选「分叉时强制对齐远程」。',
+  'cdn-sync-timeout': 'Cloudflare Pages CDN 同步超时，请稍后重试。',
   'cannot-demote-self': '不能撤销自己的管理员权限。',
   'cannot-kick-self': '不能踢出当前正在操作的自己。',
   'player-offline': '目标玩家当前不在线。',
@@ -4871,7 +4876,7 @@ async function triggerServerLifecycle(mode) {
       method: 'POST',
       body: JSON.stringify({ delaySeconds: delay, reason }),
     });
-    const text = delay === 0
+  const text = delay === 0
       ? `已发起立即${label}（#${result.auditId}）。`
       : `已计划在 ${delay} 秒后${label}服务器（#${result.auditId}），可随时取消。`;
     message('ops-status', text);
@@ -4882,6 +4887,215 @@ async function triggerServerLifecycle(mode) {
     toast(error.message, true);
   }
 }
+
+const UPDATE_PHASE_LABELS = {
+  idle: ['空闲', 'dormant'],
+  checking: ['检查同步中', 'warn'],
+  backup: ['备份数据库中', 'warn'],
+  pulling: ['拉取代码中', 'warn'],
+  building: ['编译服务端中', 'warn'],
+  waiting_cdn: ['等待 CDN 同步', 'warn'],
+  reloading: ['热重载前端中', 'warn'],
+  restarting: ['发起重启倒计时', 'warn'],
+  done: ['已完成', 'loaded'],
+  error: ['更新失败', 'error'],
+};
+
+function renderOpsUpdate() {
+  const st = state.opsUpdate;
+  const pill = $('ops-update-phase-pill');
+  const summaryEl = $('ops-update-summary');
+  const logEl = $('ops-update-log');
+  const checkBtn = $('ops-update-check-btn');
+  const startBtn = $('ops-update-start-btn');
+  if (!pill || !summaryEl || !checkBtn || !startBtn) return;
+
+  if (!st) {
+    pill.className = 'ops-status-pill dormant';
+    pill.textContent = '空闲';
+    checkBtn.disabled = Boolean(state.opsUpdateChecking);
+    startBtn.disabled = Boolean(state.opsUpdateChecking);
+    return;
+  }
+
+  const [phaseLabel, phaseCls] = UPDATE_PHASE_LABELS[st.phase] || ['空闲', 'dormant'];
+  pill.className = `ops-status-pill ${phaseCls}`;
+  pill.textContent = phaseLabel;
+
+  const chk = st.check;
+  if (chk) {
+    $('ops-update-local').textContent = `${chk.branch}@${chk.local?.shortSha || '—'} ${chk.local?.subject || ''}`.trim();
+    const countNote = chk.upToDate
+      ? '（已是最新）'
+      : `（落后 ${chk.behindCount}${chk.aheadCount ? ` / 本地领先 ${chk.aheadCount}` : ''}）`;
+    $('ops-update-remote').textContent =
+      `${chk.remoteCommit?.shortSha || '—'} ${countNote} ${chk.remoteCommit?.subject || ''}`.trim();
+
+    const mirrorEl = $('ops-update-mirror');
+    const m = chk.mirror || {};
+    if (m.state === 'synced' || m.state === 'same-origin') {
+      mirrorEl.textContent = `✓ ${m.message}`;
+      mirrorEl.style.color = 'var(--accent-text)';
+    } else if (m.state === 'lagging') {
+      mirrorEl.textContent = `⚠ ${m.message}`;
+      mirrorEl.style.color = 'var(--danger)';
+    } else {
+      mirrorEl.textContent = m.message || '—';
+      mirrorEl.style.color = '';
+    }
+
+    const cdnEl = $('ops-update-cdn');
+    if (chk.cdn?.configured) {
+      cdnEl.textContent = chk.cdn.reachable
+        ? `✓ 在线（${chk.cdn.fileCount} 文件，local.js=${chk.cdn.localJsHash || '—'}）`
+        : `⚠ CDN 探测失败（${chk.cdn.error || '不可达'}）`;
+    } else {
+      cdnEl.textContent = '未启用外部 CDN（源站直出）';
+    }
+
+    const changesWrap = $('ops-update-changes');
+    changesWrap.replaceChildren();
+    const tags = [];
+    if (chk.dirtyTrackedFiles?.length) tags.push([`工作区有 ${chk.dirtyTrackedFiles.length} 个未提交改动`, 'error']);
+    if (chk.diverged) tags.push([`分支已分叉（需勾选强制对齐）`, 'warn']);
+    if (chk.changes?.needsBuild) tags.push(['需低优先级编译 C++ (world_host)', 'warn']);
+    if (chk.changes?.touchesCdn) tags.push(['含前端/CDN 静态资源（自动校验 CDN）', 'loaded']);
+    if (!chk.upToDate && !chk.changes?.needsBuild && !chk.changes?.touchesNodeHost && chk.changes?.touchesClientAssets) {
+      tags.push(['纯前端改动 · 零停机热更新', 'loaded']);
+    }
+    if (chk.changes?.touchesNodeHost) tags.push(['含 Node 外层脚本（更新后建议执行 systemctl restart）', 'warn']);
+    for (const [label, cls] of tags) {
+      const span = document.createElement('span');
+      span.className = `ops-status-pill ${cls}`;
+      span.textContent = label;
+      changesWrap.append(span);
+    }
+    changesWrap.hidden = tags.length === 0;
+
+    const commitsWrap = $('ops-update-commits');
+    commitsWrap.replaceChildren();
+    if (Array.isArray(chk.incomingCommits) && chk.incomingCommits.length > 0) {
+      for (const item of chk.incomingCommits.slice(0, 8)) {
+        const row = document.createElement('div');
+        row.className = 'ops-update-commit-row';
+        const sha = document.createElement('span');
+        sha.className = 'ops-update-commit-sha';
+        sha.textContent = item.shortSha;
+        const subj = document.createElement('span');
+        subj.textContent = item.subject;
+        row.append(sha, subj);
+        commitsWrap.append(row);
+      }
+      commitsWrap.hidden = false;
+    } else {
+      commitsWrap.hidden = true;
+    }
+  }
+
+  if (st.summary) {
+    summaryEl.textContent = st.summary;
+    summaryEl.style.color = st.phase === 'error' ? 'var(--danger)' : st.needsServiceRestart ? '#b45309' : '';
+  } else if (chk) {
+    summaryEl.textContent = chk.upToDate
+      ? '当前已是最新版本。'
+      : `检测到 ${chk.behindCount} 个可拉取更新。`;
+    summaryEl.style.color = '';
+  }
+
+  if (Array.isArray(st.logs) && st.logs.length > 0) {
+    const atBottom = logEl.hidden || (logEl.scrollTop + logEl.clientHeight >= logEl.scrollHeight - 24);
+    logEl.hidden = false;
+    logEl.textContent = st.logs.join('\n');
+    if (atBottom) logEl.scrollTop = logEl.scrollHeight;
+  } else {
+    logEl.hidden = true;
+  }
+
+  const busy = Boolean(st.running || state.opsUpdateChecking);
+  checkBtn.disabled = busy;
+  const ignoreMirror = Boolean($('ops-update-ignore-mirror')?.checked);
+  const blockedByMirror = chk?.mirror?.state === 'lagging' && !ignoreMirror;
+  startBtn.disabled = busy || blockedByMirror;
+  startBtn.textContent = st.running ? '更新进行中…' : '一键更新';
+}
+
+async function loadOpsUpdateStatus() {
+  if (!state.authorized) return;
+  try {
+    state.opsUpdate = await api('server/update/status');
+    renderOpsUpdate();
+  } catch {
+    /* ignore transient restart or standalone world_host without serve.mjs */
+  }
+}
+
+async function checkOpsUpdate() {
+  if (!state.authorized || state.opsUpdateChecking || state.opsUpdate?.running) return;
+  state.opsUpdateChecking = true;
+  renderOpsUpdate();
+  message('ops-status', '');
+  try {
+    const res = await api('server/update/check', { method: 'POST', body: '{}' });
+    state.opsUpdate = res.state;
+    renderOpsUpdate();
+    const m = res.check?.mirror;
+    if (m?.state === 'lagging') {
+      toast(m.message, true);
+    } else if (res.check?.upToDate) {
+      toast('当前已是最新版本，Gitee 与上游一致。');
+    } else {
+      toast(`检测到 ${res.check?.behindCount ?? 0} 个新提交，可一键更新。`);
+    }
+  } catch (error) {
+    message('ops-status', error.message, true);
+    toast(error.message, true);
+  } finally {
+    state.opsUpdateChecking = false;
+    renderOpsUpdate();
+  }
+}
+
+async function startOpsUpdate() {
+  if (!state.authorized || state.opsUpdate?.running) return;
+  const delaySeconds = Number($('ops-update-delay')?.value);
+  if (!Number.isInteger(delaySeconds) || delaySeconds < 0 || delaySeconds > 300) {
+    message('ops-status', errors['invalid-delay'], true);
+    return;
+  }
+  const backupDatabase = Boolean($('ops-update-backup')?.checked);
+  const resetHard = Boolean($('ops-update-reset')?.checked);
+  const ignoreMirrorLag = Boolean($('ops-update-ignore-mirror')?.checked);
+  const forceRebuild = Boolean($('ops-update-force-build')?.checked);
+  const promptText =
+    `确定开始一键更新吗？\n` +
+    `• 将核对 Gitee 同步${backupDatabase ? '、在线备份数据库' : ''}、拉取代码并按需编译\n` +
+    `• 若含服务端改动，完成后将发起 ${delaySeconds} 秒优雅重启（自动保留玩家位置与小队）` +
+    (resetHard ? '\n• 注意：已勾选强制对齐远程 (git reset --hard)' : '');
+  if (!window.confirm(promptText)) return;
+  message('ops-status', '');
+  try {
+    const res = await api('server/update/start', {
+      method: 'POST',
+      body: JSON.stringify({
+        delaySeconds,
+        backupDatabase,
+        resetHard,
+        ignoreMirrorLag,
+        forceRebuild,
+      }),
+    });
+    state.opsUpdate = res.state;
+    renderOpsUpdate();
+    toast('已启动一键更新任务，正在后台执行…');
+  } catch (error) {
+    message('ops-status', error.message, true);
+    toast(error.message, true);
+  }
+}
+
+$('ops-update-check-btn')?.addEventListener('click', checkOpsUpdate);
+$('ops-update-start-btn')?.addEventListener('click', startOpsUpdate);
+$('ops-update-ignore-mirror')?.addEventListener('change', renderOpsUpdate);
 
 for (const btn of document.querySelectorAll('[data-ops-delay]')) {
   btn.addEventListener('click', () => {
@@ -4919,7 +5133,10 @@ function switchTab(view) {
   }
   if (view === 'settings' && !state.starter) loadStarter();
   if (view === 'settings' && !state.settings) loadSettings();
-  if (view === 'ops') loadOpsStatus();
+  if (view === 'ops') {
+    loadOpsStatus();
+    loadOpsUpdateStatus();
+  }
   if (view === 'audit') loadAudit();
   if (view === 'performance') {
     refreshPerformance();
@@ -4968,7 +5185,10 @@ $('users-next-page').addEventListener('click', () => {
 $('refresh').addEventListener('click', () => {
   if (state.view === 'performance') refreshPerformance();
   else if (state.view === 'spawn') spawnEditor.load(true);
-  else if (state.view === 'ops') loadOpsStatus();
+  else if (state.view === 'ops') {
+    loadOpsStatus();
+    loadOpsUpdateStatus();
+  }
   else if (state.view === 'audit') loadAudit();
   else if (state.view === 'settings') {
     loadSettings();
@@ -5057,11 +5277,17 @@ setInterval(() => {
 }, 3000);
 setInterval(() => {
   if (state.view === 'performance') refreshPerformance();
-  if (state.view === 'ops' && !document.hidden) loadOpsStatus();
+  if (state.view === 'ops' && !document.hidden) {
+    loadOpsStatus();
+    if (state.opsUpdate?.running) loadOpsUpdateStatus();
+  }
 }, 2000);
 document.addEventListener('visibilitychange', () => {
   if (state.view === 'performance' && !document.hidden) refreshPerformance();
-  if (state.view === 'ops' && !document.hidden) loadOpsStatus();
+  if (state.view === 'ops' && !document.hidden) {
+    loadOpsStatus();
+    loadOpsUpdateStatus();
+  }
   if (state.view === 'spawn' && !document.hidden) spawnEditor.refreshPlayers();
 });
 start();
