@@ -2923,21 +2923,33 @@ function renderPerformance(data) {
     for (const d of diags) {
       const tr = document.createElement('tr');
       const phases = [
-        d.inputsMs, d.petalsMs, d.mobsMs, d.projectilesMs, d.contactsMs, d.dropsMs, d.spawningMs,
+        d.inputsMs, d.petalsMs, d.mobsMs, d.projectilesMs, d.groundPetalsMs ?? 0, d.contactsMs, d.dropsMs, d.spawningMs,
       ];
       const hot = Math.max(...phases.filter(Number.isFinite), 0);
       const cells = [
         { text: d.map, num: false },
+        { text: Number.isFinite(d.tick) ? `#${d.tick.toLocaleString('zh-CN')}` : '—', num: true },
         { text: (d.players ?? 0).toLocaleString('zh-CN'), num: true },
         { text: (d.wildMobs ?? 0).toLocaleString('zh-CN'), num: true },
         { text: (d.drops ?? 0).toLocaleString('zh-CN'), num: true },
         { text: (d.entities ?? 0).toLocaleString('zh-CN'), num: true },
-        ...phases.map((v) => ({ text: metric(v, '', 2), num: true, hot: hot >= 2 && v === hot })),
+        ...phases.map((v, idx) => ({
+          text: metric(v, '', 2),
+          num: true,
+          hot: hot >= 2 && v === hot,
+          title:
+            idx === 3 && Number.isFinite(d.projectiles)
+              ? `活跃弹幕：${d.projectiles.toLocaleString('zh-CN')}`
+              : idx === 4 && Number.isFinite(d.groundPetals)
+                ? `活跃地面花瓣：${d.groundPetals.toLocaleString('zh-CN')}`
+                : '',
+        })),
         { text: metric(d.totalMs, ' ms', 2), num: true, hot: (d.totalMs ?? 0) > (data.tick?.budgetMs ?? 55) },
       ];
       for (const c of cells) {
         const td = document.createElement(c.num ? 'td' : 'th');
         if (c.num) td.className = 'number' + (c.hot ? ' over-budget' : '');
+        if (c.title) td.title = c.title;
         td.textContent = c.text;
         tr.appendChild(td);
       }
@@ -2966,6 +2978,7 @@ function renderPerformance(data) {
       petals: '花瓣',
       mobs: '怪物AI',
       projectiles: '弹幕',
+      ground_petals: '地面花瓣',
       contacts: '碰撞/伤害',
       drops: '掉落结算',
       spawning: '刷怪',
@@ -3001,9 +3014,73 @@ function renderPerformance(data) {
     if (spikesEmpty) spikesEmpty.hidden = spikes.length > 0;
   }
   const interval = data.tickInterval?.meanMs;
-  $('performance-tick-rate').textContent = metric(interval > 0 ? 1000 / interval : null, ' Hz', 2);
+  const budgetMs = data.tick?.budgetMs;
+  const actualHz = interval > 0 ? 1000 / interval : null;
+  const targetHz = budgetMs > 0 ? 1000 / budgetMs : null;
+  const ratePct =
+    Number.isFinite(actualHz) && Number.isFinite(targetHz) && targetHz > 0
+      ? Math.min(100, (actualHz / targetHz) * 100)
+      : null;
+  const tickRateEl = $('performance-tick-rate');
+  if (tickRateEl) {
+    tickRateEl.classList.remove('net-status-ok', 'net-status-warn', 'net-status-danger');
+    tickRateEl.textContent = Number.isFinite(actualHz)
+      ? (Number.isFinite(targetHz) ? `${actualHz.toFixed(2)} / ${targetHz.toFixed(2)} Hz` : `${actualHz.toFixed(2)} Hz`)
+      : '—';
+    if (Number.isFinite(ratePct)) {
+      tickRateEl.classList.add(
+        ratePct >= 95 ? 'net-status-ok' : ratePct >= 80 ? 'net-status-warn' : 'net-status-danger',
+      );
+    }
+  }
+  const tickRateSub = $('performance-tick-rate-sub');
+  if (tickRateSub) {
+    const parts = [];
+    if (Number.isFinite(ratePct)) parts.push(`达成率 ${ratePct.toFixed(1)}%`);
+    if (Number.isFinite(budgetMs)) parts.push(`目标周期 ${budgetMs.toFixed(0)} ms`);
+    tickRateSub.textContent = parts.length ? parts.join(' · ') : '—';
+  }
+  const worldTickEl = $('performance-world-tick');
+  const worldTickSub = $('performance-world-tick-sub');
+  if (worldTickEl) {
+    worldTickEl.textContent = Number.isFinite(data.worldTick)
+      ? `#${data.worldTick.toLocaleString('zh-CN')}`
+      : '—';
+  }
+  if (worldTickSub) {
+    const meanTickMs = data.tick?.meanMs;
+    const p95TickMs = data.tick?.p95Ms;
+    worldTickSub.textContent =
+      Number.isFinite(meanTickMs) && Number.isFinite(p95TickMs)
+        ? `模拟均值 ${meanTickMs.toFixed(1)} ms · p95 ${p95TickMs.toFixed(1)} ms`
+        : '—';
+  }
+  const liveTickEl = $('performance-live-tick');
+  if (liveTickEl) {
+    const bits = [];
+    if (Number.isFinite(data.worldTick)) bits.push(`Tick #${data.worldTick.toLocaleString('zh-CN')}`);
+    if (Number.isFinite(actualHz)) {
+      bits.push(
+        Number.isFinite(targetHz)
+          ? `${actualHz.toFixed(2)} / ${targetHz.toFixed(2)} Hz`
+          : `${actualHz.toFixed(2)} Hz`,
+      );
+    }
+    if (Number.isFinite(data.tick?.meanMs)) bits.push(`模拟 ${data.tick.meanMs.toFixed(1)} ms`);
+    liveTickEl.textContent = bits.join(' · ');
+  }
   $('performance-tick-interval').textContent = metric(data.tickInterval?.p99Ms, ' ms', 3);
+  const tickIntervalSub = $('performance-tick-interval-sub');
+  if (tickIntervalSub) {
+    tickIntervalSub.textContent = Number.isFinite(interval) ? `实际均间隔 ${interval.toFixed(2)} ms` : '—';
+  }
   $('performance-schedule-delay').textContent = metric(data.scheduleDelay?.p99Ms, ' ms', 3);
+  const delaySub = $('performance-schedule-delay-sub');
+  if (delaySub) {
+    delaySub.textContent = Number.isFinite(data.scheduleDelay?.meanMs)
+      ? `平均迟到 ${data.scheduleDelay.meanMs.toFixed(2)} ms`
+      : '—';
+  }
   const cpu = data.cpu;
   $('performance-core-count').textContent = `${cpu.physicalCores ?? '—'} / ${cpu.logicalCores ?? '—'}`;
   $('performance-cpu-model').textContent = cpu.model === 'unknown' ? 'CPU 型号不可用' : cpu.model;

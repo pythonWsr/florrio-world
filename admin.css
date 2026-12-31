@@ -1820,8 +1820,15 @@ tr.selected:hover {
 }
 
 .performance-sub-metrics {
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 18px 0 8px;
+}
+
+.performance-sub-metrics .kpi-card > span {
+  display: block;
+  margin-top: 2px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
 }
 
 .kpi-card {
