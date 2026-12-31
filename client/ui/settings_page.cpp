@@ -48,10 +48,6 @@ bool inside_point(const CheckboxClip& clip, input::Point point) noexcept {
            point.y > clip.top + clip.height);
 }
 
-bool inside_clip_callback(void* context, input::Point point) noexcept {
-  return inside_point(*static_cast<const CheckboxClip*>(context), point);
-}
-
 bool visible(CheckboxClip clip, input::Point origin,
              CheckboxExtent extent) noexcept {
   return !(clip.left > origin.x + extent.width ||
@@ -154,10 +150,17 @@ SettingsPage::SettingsPage(render::TextMeasurer& measurer,
   credits_links_.set_label(SettingsCreditsLink::terms_of_service,
                            "Terms of Service");
   scroll_target_.id = scroll_target_id;
-  for (std::size_t index = 0; index < dropdown_targets_.size(); ++index)
+  for (std::size_t index = 0; index < dropdown_targets_.size(); ++index) {
     dropdown_targets_[index].id =
         dropdown_target_id(static_cast<SettingsDropdown>(index));
+    const auto base = 0x53535000u + static_cast<std::uint32_t>(index) * 3u;
+    popup_runtime_[index].target.id = {base};
+    popup_runtime_[index].horizontal_target.id = {base + 1u};
+    popup_runtime_[index].vertical_target.id = {base + 2u};
+  }
   dropdown_focus_.fill(SettingsDropdownFocus::none);
+  scroll_target_.gesture_target = true;
+  scroll_target_.accepts_wheel = true;
   const auto checkboxes = settings_checkboxes();
   for (std::size_t index = 0;
        index < checkboxes.size() && index < model_bindings_.size(); ++index)
@@ -337,6 +340,7 @@ input::ScreenClip SettingsPage::screen_clip(
 void SettingsPage::advance_scroll(
     ScrollState& scroll, const Layout& layout, const SettingsModel&,
     const UiViewport& viewport, const SettingsInputFacts&,
+    input::InputRegistry& registry,
     const input::PointerFrame& pointer, input::Point wheel, double delta_ms,
     UiDevice device, bool interactive, bool dropdown_open) noexcept {
   const float page_x = layout.panel_origin.x + outer_padding;
@@ -348,30 +352,48 @@ void SettingsPage::advance_scroll(
       viewport.scale > 0.0f ? pointer.position.x / viewport.scale : 0.0f;
   const float logical_y =
       viewport.scale > 0.0f ? pointer.position.y / viewport.scale : 0.0f;
-  const bool inside_viewport =
-      logical_x >= viewport_origin.x &&
-      logical_x <= viewport_origin.x + viewport_size.width &&
-      logical_y >= viewport_origin.y &&
-      logical_y <= viewport_origin.y + viewport_size.height;
-  const auto pointer_id = SettingsScrollPointerId{
-      layout.touch_layout ? SettingsScrollPointerId::Kind::touch
-                          : SettingsScrollPointerId::Kind::mouse,
-      0};
-  const SettingsScrollPointer pointer_entry{
-      pointer_id, {logical_x, logical_y}};
-  std::array<SettingsScrollPointer, 1> live{pointer_entry};
-  std::span<const SettingsScrollPointer> live_span;
+  scroll_pointers_.clear();
+
+  const auto valid = [](input::Point point) noexcept {
+    return std::isfinite(point.x) && std::isfinite(point.y) &&
+           point.x >= 0.0f && point.y >= 0.0f;
+  };
+  const auto mouse_id =
+      SettingsScrollPointerId{SettingsScrollPointerId::Kind::mouse, -1};
+  if (valid(pointer.position)) {
+    scroll_pointers_.push_back({mouse_id, {logical_x, logical_y}});
+  }
+
   std::optional<SettingsScrollPointer> sole;
-  if (interactive && !dropdown_open && pointer.primary_down &&
-      (inside_viewport || scroll.capture.pointer)) {
-    live_span = live;
-    sole = pointer_entry;
+  std::size_t owned_touch_count = 0;
+  std::optional<SettingsScrollPointer> owned_touch;
+  for (const auto& contact : registry.touch_contacts()) {
+    if (!contact.gesture_target || contact.gesture_target != &scroll_target_)
+      continue;
+    const auto id = SettingsScrollPointerId{
+        SettingsScrollPointerId::Kind::touch,
+        contact.point.identifier.value};
+    const SettingsScrollPointer logical{
+        id,
+        {contact.point.position.x / viewport.scale,
+         contact.point.position.y / viewport.scale}};
+    scroll_pointers_.push_back(logical);
+    ++owned_touch_count;
+    owned_touch = logical;
+  }
+
+  const std::span<const SettingsScrollPointer> live_span = scroll_pointers_;
+  if (interactive && !dropdown_open) {
+    if (owned_touch_count == 1 && owned_touch) {
+      sole = owned_touch;
+    }
   }
   const auto movement = advance_settings_scroll_capture(
       scroll.capture, scroll.motion, {sole, live_span});
-  const bool current_input = pointer.primary_down ||
-                             pointer.primary_pressed ||
-                             wheel.x != 0.0f || wheel.y != 0.0f;
+  const auto& direct = scroll_target_.pointer;
+  const bool direct_interaction =
+      settings_scroll_direct_interaction(direct, registry.generation());
+  const bool current_input = direct.generation == registry.generation();
   advance_settings_scroll(
       scroll.motion,
       {.viewport = viewport_size,
@@ -379,8 +401,9 @@ void SettingsPage::advance_scroll(
        .elapsed_ms = delta_ms,
        .touch_physics = layout.touch_layout,
        .current_input = current_input,
-       .direct_pointer_interaction = sole.has_value(),
-       .wheel_target = interactive && !dropdown_open,
+       .direct_pointer_interaction = direct_interaction,
+       .wheel_target = interactive && !dropdown_open &&
+                       registry.wheel_target() == &scroll_target_,
        .wheel_delta = wheel.y,
        .pointer_movement = movement,
        .horizontal_scrollbar_dragged =
@@ -395,18 +418,37 @@ void SettingsPage::advance_scroll(
       .surface_pixels = viewport.pixels,
       .render_scale = viewport.scale,
       .device = device,
-      .desktop_pointer_available = true,
+      .desktop_pointer_available = !layout.touch_layout,
       .elapsed_ms = delta_ms,
       .clock = clock_,
-      .pointers = live_span,
+       .pointers = live_span,
   };
   if (interactive && pointer.primary_pressed) {
     if (inside_point(scroll.last_scrollbars.horizontal.bounds,
-                     {logical_x, logical_y}))
-      bars.activated_horizontal = pointer_id;
+                     {logical_x, logical_y}) &&
+        !layout.touch_layout)
+      bars.activated_horizontal = mouse_id;
     if (inside_point(scroll.last_scrollbars.vertical.bounds,
-                     {logical_x, logical_y}))
-      bars.activated_vertical = pointer_id;
+                     {logical_x, logical_y}) &&
+        !layout.touch_layout)
+      bars.activated_vertical = mouse_id;
+  }
+  if (interactive && !layout.touch_layout) {
+    for (const auto& contact : registry.touch_contacts()) {
+      if (!contact.point.newly_started ||
+          !contact.gesture_target || contact.gesture_target != &scroll_target_)
+        continue;
+      const input::Point logical{
+          contact.point.position.x / viewport.scale,
+          contact.point.position.y / viewport.scale};
+      const SettingsScrollPointerId id{
+          SettingsScrollPointerId::Kind::touch,
+          contact.point.identifier.value};
+      if (inside_point(scroll.last_scrollbars.horizontal.bounds, logical))
+        bars.activated_horizontal = id;
+      if (inside_point(scroll.last_scrollbars.vertical.bounds, logical))
+        bars.activated_vertical = id;
+    }
   }
   scroll.last_scrollbars =
       advance_settings_scrollbars(scroll.scrollbars, scroll.motion, bars);
@@ -458,23 +500,26 @@ void SettingsPage::frame(
   const Layout layout = layout_for(settings, facts, viewport, delta_ms);
   const bool interactive = settings_panel_interactive(panel_motion_, open);
   if (open) registry.clear_registrations();
-  if (!interactive) open_dropdown_.reset();
-  bool opened_this_frame = false;
-  if (interactive && !open_dropdown_) {
-    for (std::size_t index = 0; index < dropdown_targets_.size(); ++index) {
-      const auto& target = dropdown_targets_[index];
-      if (target.pointer.generation == registry.generation() &&
-          target.pointer.primary_released && target.pointer.hovered) {
-        open_dropdown_ = static_cast<SettingsDropdown>(index);
-        opened_this_frame = true;
-        break;
-      }
-    }
-  }
+  const SettingsStandardDropdowns dropdowns{&language_, &realm_, &quality_};
+  const auto changed = [&](SettingsDropdown kind) noexcept {
+    if (kind == SettingsDropdown::language) pending_language_ = true;
+    else if (kind == SettingsDropdown::realm) pending_realm_ = true;
+    else pending_quality_ = true;
+  };
+  open_dropdown_.reset();
   dropdown_focus_.fill(SettingsDropdownFocus::none);
-  if (open_dropdown_)
-    dropdown_focus_[dropdown_index(*open_dropdown_)] =
-        SettingsDropdownFocus::control;
+  for (std::size_t index = 0; index < dropdown_targets_.size(); ++index) {
+    const auto kind = static_cast<SettingsDropdown>(index);
+    auto& owner = dropdowns.owner(kind);
+    auto& runtime = popup_runtime_[index];
+    if (!interactive) runtime.release_focus(registry, dropdown_targets_[index]);
+    const auto old_selected = owner.state().selected;
+    dropdown_focus_[index] =
+        owner.advance_control(registry, dropdown_targets_[index], runtime);
+    if (old_selected != owner.state().selected) changed(kind);
+    if (interactive && SettingsDropdownOwner::owns_focus(dropdown_focus_[index]))
+      open_dropdown_ = kind;
+  }
 
   const auto checkboxes = settings_checkboxes();
   for (std::size_t index = 0;
@@ -489,8 +534,8 @@ void SettingsPage::frame(
   }
 
   auto& scroll = scroll_[tab_index(selected_tab_)];
-  advance_scroll(scroll, layout, settings, viewport, facts, pointer, wheel,
-                 delta_ms, device, interactive, open_dropdown_.has_value());
+  advance_scroll(scroll, layout, settings, viewport, facts, registry, pointer,
+                 wheel, delta_ms, device, interactive, open_dropdown_.has_value());
 
   const auto root = root_transform(viewport);
   const auto panel_transform =
@@ -531,11 +576,9 @@ void SettingsPage::frame(
   }
 
   std::optional<SettingsStandardDropdownAnchor> active_anchor;
-  std::optional<SettingsDropdown> changed_dropdown;
   if (selected_tab_ != SettingsTab::credits) {
     const auto& metrics = layout.standard;
-    const SettingsStandardDropdowns dropdowns{&language_, &realm_, &quality_};
-    if (interactive && !open_dropdown_) {
+    if (interactive) {
       float top = 0.0f;
       for (const auto& cell : metrics.stack.content()) {
         if (cell.kind == SettingsContentCellKind::dropdown && cell.dropdown) {
@@ -549,6 +592,8 @@ void SettingsPage::frame(
             if (visible(geometry.local_clip, {left, top}, {width, height})) {
               auto& target = dropdown_targets_[index];
               target.clip = clip;
+              target.cursor = input::CursorStyle::pointer;
+              target.accepts_focus = true;
               registry.register_target(
                   target,
                   input::rectangle(content_matrix, left, top, width, height));
@@ -582,11 +627,12 @@ void SettingsPage::frame(
     if (interactive && !open_dropdown_) {
       for (const auto& checkbox : result.checkbox_regions()) {
         auto& control = standard_.control(checkbox.field);
-        if (control.pointer.pointer.generation == registry.generation() &&
-            control.pointer.pointer.primary_released)
-          (void)standard_.activate(
-              checkbox.field, {registry.generation(), true, 0},
-              registry.generation());
+        const auto& activation = control.pointer.pointer;
+        (void)standard_.activate(
+            checkbox.field,
+            {activation.generation, activation.primary_released,
+             activation.released_touches},
+            registry.generation());
       }
     }
     for (const auto& anchor : result.dropdown_anchors())
@@ -598,29 +644,6 @@ void SettingsPage::frame(
       const auto index = dropdown_index(*open_dropdown_);
       auto& owner = dropdowns.owner(*open_dropdown_);
       const auto old_selected = owner.state().selected;
-      if (keyboard.state(input::keys::enter).pressed &&
-          owner.state().hover_initialized) {
-        auto state = owner.state();
-        if (state.hover < owner.options().size()) {
-          state.selected = state.hover;
-          owner.restore_state(state);
-        }
-      }
-      const auto pointer_id = SettingsScrollPointerId{
-          layout.touch_layout ? SettingsScrollPointerId::Kind::touch
-                              : SettingsScrollPointerId::Kind::mouse,
-          0};
-      std::array<SettingsScrollPointer, 1> live{
-          SettingsScrollPointer{pointer_id, pointer.position}};
-      std::span<const SettingsScrollPointer> live_span;
-      if (pointer.primary_down) live_span = live;
-      std::array<SettingsScrollPointerId, 1> activated{pointer_id};
-      std::span<const SettingsScrollPointerId> activated_span;
-      if ((pointer.primary_pressed || pointer.primary_released) &&
-          !opened_this_frame)
-        activated_span = activated;
-      CheckboxClip carried{clip.left, clip.top, clip.right - clip.left,
-                           clip.bottom - clip.top};
       SettingsDropdownPaintContext context{
           .canvas = surface,
           .transform = content_matrix,
@@ -635,21 +658,10 @@ void SettingsPage::frame(
            .style = {.palette = {}},
            .input =
                {.mouse = pointer.position,
-                .mouse_held = !opened_this_frame &&
-                              (pointer.primary_down ||
-                               pointer.primary_pressed ||
-                               pointer.primary_released),
-                .activated = activated_span,
-                .pointers = live_span,
-                .clip_context = &carried,
-                .inside_carried_clip = inside_clip_callback},
+                .mouse_held = pointer.primary_down},
            .scroll =
                {.elapsed_ms = delta_ms,
                 .touch_physics = layout.touch_layout,
-                .current_input = pointer.primary_down ||
-                                 pointer.primary_pressed ||
-                                 wheel.x != 0.0f || wheel.y != 0.0f,
-                .wheel_target = true,
                 .wheel_delta = wheel.y,
                 .clock = clock_},
            .scrollbars =
@@ -657,37 +669,13 @@ void SettingsPage::frame(
                 .render_scale = viewport.scale,
                 .device = device,
                 .elapsed_ms = delta_ms,
-                .clock = clock_,
-                .pointers = live_span}});
-      if (popup.geometry && pointer.primary_pressed && !opened_this_frame) {
-        const auto& geometry_framebuffer = *popup.geometry;
-        const bool inside_popup =
-            pointer.position.x >= geometry_framebuffer.origin.x &&
-            pointer.position.y >= geometry_framebuffer.origin.y &&
-            pointer.position.x <=
-                geometry_framebuffer.origin.x +
-                    geometry_framebuffer.viewport.width &&
-            pointer.position.y <=
-                geometry_framebuffer.origin.y +
-                    geometry_framebuffer.viewport.height;
-        if (!inside_popup) {
-          const auto none = owner.release_focus(popup.focus);
-          open_dropdown_.reset();
-          dropdown_focus_.fill(SettingsDropdownFocus::none);
-          (void)none;
-        }
-      }
-      if (owner.state().selected != old_selected) {
-        changed_dropdown = *open_dropdown_;
-        if (*open_dropdown_ == SettingsDropdown::language)
-          pending_language_ = true;
-        else if (*open_dropdown_ == SettingsDropdown::realm)
-          pending_realm_ = true;
-        else
-          pending_quality_ = true;
-      }
-      if (!SettingsDropdownOwner::owns_focus(popup.focus))
+                .clock = clock_},
+           .registry = &registry});
+      if (owner.state().selected != old_selected) changed(*open_dropdown_);
+      if (!SettingsDropdownOwner::owns_focus(popup.focus)) {
+        popup_runtime_[index].release_focus(registry, dropdown_targets_[index]);
         open_dropdown_.reset();
+      }
       if (!open_dropdown_)
         dropdown_focus_.fill(SettingsDropdownFocus::none);
     }
@@ -747,7 +735,8 @@ void SettingsPage::frame(
     settings.tab = *tab;
     open_dropdown_.reset();
     dropdown_focus_.fill(SettingsDropdownFocus::none);
-    (void)changed_dropdown;
+    for (std::size_t index = 0; index < dropdown_targets_.size(); ++index)
+      popup_runtime_[index].release_focus(registry, dropdown_targets_[index]);
   }
   if (chrome_.take_close_request())
     (void)close_settings_page(selection.current, settings_page, true);
@@ -764,6 +753,7 @@ void SettingsPage::release(render::CanvasCommands& commands,
   credits_links_.release(registry);
   registry.forget_target(scroll_target_);
   for (auto& target : dropdown_targets_) registry.forget_target(target);
+  for (auto& runtime : popup_runtime_) runtime.release(registry);
 }
 
 }  // namespace florr::client::ui

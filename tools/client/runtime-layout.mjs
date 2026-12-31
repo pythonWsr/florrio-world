@@ -118,7 +118,7 @@ export const runtimeLayout = Object.freeze({
     animationMask: 2,
   }),
   transform: Object.freeze({
-    parent: 20,
+    map: 20,
     x: 12,
     y: 16,
     angle: 32,

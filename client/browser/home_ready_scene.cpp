@@ -23,7 +23,7 @@ bool released(const ui::ButtonControl& control,
               const input::InputRegistry& registry) noexcept {
   return control.target.pointer.generation == registry.generation() &&
          (control.target.pointer.primary_released ||
-          control.released_touches != 0);
+          control.released_touch_count() != 0);
 }
 
 ui::CheckboxSizeRange checkbox_size(

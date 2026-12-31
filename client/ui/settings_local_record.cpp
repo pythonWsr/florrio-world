@@ -1,5 +1,7 @@
 #include "settings_local_record.hpp"
 
+#include "core/base64_record.hpp"
+
 #include <array>
 #include <bit>
 #include <cstdint>
@@ -13,60 +15,6 @@
 #include "../third_party/parallel_hashmap/phmap.h"
 
 namespace florr::client::ui {
-namespace {
-
-constexpr std::string_view base64_alphabet =
-    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
-int base64_digit(unsigned char character) noexcept {
-  if (character >= 'A' && character <= 'Z') return character - 'A';
-  if (character >= 'a' && character <= 'z') return character - 'a' + 26;
-  if (character >= '0' && character <= '9') return character - '0' + 52;
-  if (character == '+' || character == '-') return 62;
-  if (character == '/' || character == '_') return 63;
-  return -1;
-}
-
-std::vector<std::byte> decode_record_base64(std::string_view encoded) {
-  std::vector<std::byte> decoded;
-  decoded.reserve(encoded.size() / 4 * 3 + 2);
-  std::uint32_t pending{};
-  unsigned bits{};
-  for (const unsigned char character : encoded) {
-    const int digit = base64_digit(character);
-    if (digit < 0) break;
-    pending = (pending << 6) | static_cast<unsigned>(digit);
-    bits += 6;
-    if (bits < 8) continue;
-    bits -= 8;
-    decoded.push_back(static_cast<std::byte>((pending >> bits) & 255u));
-  }
-  return decoded;
-}
-
-std::string encode_record_base64(std::span<const std::byte> bytes) {
-  std::string encoded;
-  const auto groups = bytes.size() / 3 + (bytes.size() % 3 != 0);
-  if (groups > encoded.max_size() / 4) std::terminate();
-  encoded.reserve(groups * 4);
-  for (std::size_t index = 0; index < bytes.size(); index += 3) {
-    const auto remaining = bytes.size() - index;
-    const auto first = std::to_integer<unsigned>(bytes[index]);
-    const auto second =
-        remaining > 1 ? std::to_integer<unsigned>(bytes[index + 1]) : 0u;
-    const auto third =
-        remaining > 2 ? std::to_integer<unsigned>(bytes[index + 2]) : 0u;
-    encoded.push_back(base64_alphabet[first >> 2]);
-    encoded.push_back(base64_alphabet[((first & 3) << 4) | (second >> 4)]);
-    encoded.push_back(remaining > 1
-                          ? base64_alphabet[((second & 15) << 2) | (third >> 6)]
-                          : '=');
-    encoded.push_back(remaining > 2 ? base64_alphabet[third & 63] : '=');
-  }
-  return encoded;
-}
-
-}  // namespace
 
 struct SettingsLocalRecordOwner::Favorites {
   phmap::flat_hash_set<std::string> values;
@@ -88,7 +36,7 @@ void SettingsLocalRecordOwner::reset_defaults() {
 
 SettingsLocalPreferences SettingsLocalRecordOwner::decode(
     std::string_view encoded) {
-  const auto decoded = decode_record_base64(encoded);
+  const auto decoded = core::decode_base64_record(encoded);
   net::PacketReader reader(decoded);
   SettingsLocalPreferences preferences;
   preferences.quality = static_cast<std::uint8_t>(reader.read_varuint32());
@@ -123,7 +71,7 @@ std::string SettingsLocalRecordOwner::encode(
       static_cast<std::uint32_t>(favorites_->values.size()));
   for (const auto& favorite : favorites_->values) writer.write_cstring(favorite);
   if (writer.failed()) std::terminate();
-  return encode_record_base64(writer.bytes());
+  return core::encode_base64_record(writer.bytes());
 }
 
 SettingsLocalRecordCodec SettingsLocalRecordOwner::codec() noexcept {

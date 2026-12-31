@@ -535,10 +535,10 @@ void completed_touch_activation_contract() {
   const input::Keyboard keyboard;
   ui::ButtonControl control;
   control.target.pointer.generation = {7};
-  control.active_touches = 1;
+  control.target.pointer.active_touches = 1;
   assert(!ui::home_ready_activation(keyboard, false, control, {7}));
-  control.active_touches = 0;
-  control.released_touches = 1;
+  control.target.pointer.active_touches = 0;
+  control.target.pointer.released_touches = 1;
   assert(ui::home_ready_activation(keyboard, false, control, {7}));
   assert(!ui::home_ready_activation(keyboard, false, control, {8}));
 }

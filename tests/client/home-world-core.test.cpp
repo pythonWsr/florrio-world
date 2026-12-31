@@ -1,9 +1,8 @@
 #include "net/home_world.hpp"
-
-#include "server/wire/projection.hpp"
-#include "server/wire/shop.hpp"
+#include "net/packet_writer.hpp"
 
 #include <array>
+#include <bit>
 #include <cassert>
 #include <cstddef>
 #include <cstdint>
@@ -17,44 +16,126 @@
 namespace {
 
 using namespace florr::client::net;
-namespace wire = florr::wire;
 using Bytes = std::vector<std::uint8_t>;
 
 std::span<const std::byte> bytes(const Bytes& packet) {
   return std::as_bytes(std::span(packet));
 }
 
+// Controlled wire fixtures are checked by unchanged original Wasm, independently
+// of the server's writers and the candidate parser's expected state.
+class FixtureWriter {
+ public:
+  FixtureWriter() = default;
+  FixtureWriter(const FixtureWriter&) = delete;
+  FixtureWriter& operator=(const FixtureWriter&) = delete;
+
+  FixtureWriter& byte(std::uint8_t value) {
+    assert(writer_.write_byte(value));
+    return *this;
+  }
+  FixtureWriter& varuint(std::uint32_t value) {
+    assert(writer_.write_varuint32(value));
+    return *this;
+  }
+  FixtureWriter& append(const Bytes& value) {
+    assert(writer_.write_bytes(bytes(value)));
+    return *this;
+  }
+  FixtureWriter& fixed_u32(std::uint32_t value) {
+    for (unsigned shift = 0; shift < 32; shift += 8) {
+      byte(static_cast<std::uint8_t>(value >> shift));
+    }
+    return *this;
+  }
+  FixtureWriter& handle(std::uint32_t value) {
+    return fixed_u32(std::rotr(value, 15));
+  }
+  FixtureWriter& float32(float value) {
+    return fixed_u32(std::bit_cast<std::uint32_t>(value));
+  }
+  FixtureWriter& float64(double value) {
+    const auto encoded = std::bit_cast<std::uint64_t>(value);
+    fixed_u32(static_cast<std::uint32_t>(encoded));
+    return fixed_u32(static_cast<std::uint32_t>(encoded >> 32));
+  }
+  FixtureWriter& descriptor(TypeRarity value) {
+    assert(writer_.write_type_rarity(value));
+    return *this;
+  }
+  Bytes finish() const {
+    const auto result = writer_.bytes();
+    Bytes output;
+    output.reserve(result.size());
+    for (const auto value : result) {
+      output.push_back(std::to_integer<std::uint8_t>(value));
+    }
+    return output;
+  }
+
+ private:
+  std::array<std::byte, 4096> storage_{};
+  PacketWriter writer_{storage_};
+};
+
 Bytes snapshot(std::span<const Bytes> records, std::uint32_t tick,
                std::span<const std::uint32_t> deleted = {},
-               std::uint32_t acknowledgment = 0) {
-  return wire::snapshot_frame(7, tick, acknowledgment, deleted, records);
+               std::uint32_t acknowledgment = 0,
+               std::span<const Bytes> commands = {}) {
+  FixtureWriter block;
+  block.varuint(static_cast<std::uint32_t>(deleted.size())).byte(0);
+  for (const auto identity : deleted) block.handle(identity);
+  block.byte(0);
+  for (const auto& record : records) block.append(record);
+  const auto entity_block = block.handle(0).finish();
+  FixtureWriter frame;
+  frame.byte(1).varuint(7).varuint(tick).varuint(acknowledgment)
+      .varuint(static_cast<std::uint32_t>(entity_block.size()))
+      .append(entity_block).byte(0).byte(0);
+  for (const auto& command : commands) frame.varuint(tick + 1).append(command);
+  return frame.varuint(0).byte(0).byte(0).varuint(0).finish();
 }
 
 Bytes view(std::uint32_t handle, std::uint8_t flags) {
-  return wire::view_delta(handle, 0, flags);
+  return FixtureWriter{}.handle(handle).byte(203).varuint(1)
+      .varuint(52 ^ 1).byte(flags).varuint(1).finish();
 }
 
-std::array<Bytes, 6> ordinary_home_records() {
-  wire::ShopOffers offers;
-  for (std::uint32_t index = 0; index < offers.size(); ++index) {
-    offers[index] = {index + 2, static_cast<std::uint8_t>(index % 4 + 4),
-                     static_cast<std::uint8_t>(index % 4)};
+Bytes clock_record(std::uint32_t identity, double monotonic, double unix_time) {
+  return FixtureWriter{}.handle(identity).byte(203).varuint(1)
+      .varuint(92 ^ 1).float64(unix_time).varuint((94 - 92) ^ 1)
+      .float64(monotonic).varuint(1).finish();
+}
+
+using ShopOffers = std::array<HomeWorldShopOffer, 10>;
+
+Bytes shop_record(std::uint32_t identity, const ShopOffers& offers,
+                  double next_rotation) {
+  FixtureWriter record;
+  record.handle(identity).byte(203).varuint(1).varuint(36 ^ 1);
+  for (const auto& offer : offers) {
+    record.descriptor(offer.descriptor).varuint(offer.discount);
   }
-  return {
-      wire::full_transform_entity(
-          {32769, 123.25f, -456.75f, 25.5f, 1234, "", 0}, 0, true),
-      wire::map_region_delta(32769, 1, 42),
-      wire::world_time_delta(32769, 987654.125, 1800000000),
-      wire::camera_delta(32781, 12.5f, -42.25f),
-      wire::view_delta(32781, 0, 4, 1.5f),
-      wire::world_shop_delta(32769, offers, 1800003600.25),
-  };
+  return record.varuint((37 - 36) ^ 1).float64(next_rotation)
+      .varuint(1).finish();
 }
 
-void ordinary_server_home_snapshot() {
+Bytes unhex(std::string_view text);
+
+Bytes ordinary_home_snapshot() {
+  // Retained original-consumed fixture: home-world-20261229/report.json.
+  return unhex(
+      "01070a049801000000010002004a050201000000cc410080f6420060e4c300000000"
+      "d20401000200cb0129012a0101000200cb015d0000008074d2da4103000000400c242e"
+      "410101001a00cb012e0000484102000029c20101001a00cb012d00000000060000c03f"
+      "00040101000200cb01250204000305010406020507030604000705010806020907030a"
+      "04000b0501000000100478d2da410100000000000000000000");
+}
+
+void original_verified_home_snapshot() {
   HomeWorld world;
   world.reset(7);
-  const auto packet = snapshot(ordinary_home_records(), 10, {}, 4);
+  const auto packet = ordinary_home_snapshot();
   const auto result = world.apply_snapshot(bytes(packet));
   assert(result.complete() && result.applied_entity_block);
   assert(result.cursor == packet.size() && result.bit_cursor == 0);
@@ -71,7 +152,7 @@ void ordinary_server_home_snapshot() {
   assert(region->radius->flags == 0 && region->radius->value == 25.5f);
   assert(region->transform->position.x == 123.25f);
   assert(region->transform->position.y == -456.75f);
-  assert(region->transform->parent_handle == 0);
+  assert(region->transform->map_handle == 0);
   assert(region->transform->position.angle == 1234 * 0x1.922147658a371p-14);
   assert(region->region && region->region->resource_kind == 1);
   assert(region->region->seed == 42);
@@ -142,8 +223,8 @@ void dense_lifetime_and_tick_order() {
 void shop_time_lifetimes(bool emit = false) {
   HomeWorld world;
   world.reset(7);
-  wire::ShopOffers offers;
-  offers.fill({7, 5, 2});
+  ShopOffers offers;
+  offers.fill({{7, 5}, 2});
   bool first = true;
   if (emit) std::cout << '[';
   const auto apply = [&](std::string_view name, std::vector<Bytes> records,
@@ -189,12 +270,12 @@ void shop_time_lifetimes(bool emit = false) {
     std::cout << "}}";
   };
   const auto ensured = [](std::uint32_t handle, std::uint32_t component) {
-    return wire::Writer{}.u32(handle).u8(203)
-        .varuint(component ^ 1).varuint(1).varuint(1).bytes;
+    return FixtureWriter{}.handle(handle).byte(203)
+        .varuint(component ^ 1).varuint(1).varuint(1).finish();
   };
   apply("independent-time-and-shop-owners",
-        {wire::world_time_delta(32769, 987654.125, 1800000000),
-         wire::world_shop_delta(32770, offers, 1800003600.25)}, 1);
+        {clock_record(32769, 987654.125, 1800000000),
+         shop_record(32770, offers, 1800003600.25)}, 1);
   assert(world.resolve(32769)->has_time && !world.resolve(32769)->has_shop);
   assert(world.resolve(32770)->has_shop && !world.resolve(32770)->has_time);
   assert(world.time()->unix_seconds == 1800000000);
@@ -209,7 +290,7 @@ void shop_time_lifetimes(bool emit = false) {
            offer.discount == 0);
   }
   apply("update-recreated-shop",
-        {wire::world_shop_delta(32770, offers, 1800007200.5)}, 4);
+        {shop_record(32770, offers, 1800007200.5)}, 4);
   assert(world.shop()->next_rotation == 1800007200.5);
   apply("delete-time-preserves-shop", {}, 5, {32769});
   assert(!world.time() && world.shop()->next_rotation == 1800007200.5);
@@ -223,17 +304,17 @@ void shop_time_lifetimes(bool emit = false) {
 void singleton_owner_boundaries() {
   HomeWorld world;
   world.reset(7);
-  wire::ShopOffers offers;
-  offers.fill({7, 5, 2});
+  ShopOffers offers;
+  offers.fill({{7, 5}, 2});
   const auto initial = snapshot(
-      std::array{wire::world_time_delta(32769, 987654.125, 1800000000),
-                 wire::world_shop_delta(32770, offers, 1800003600.25)}, 1);
+      std::array{clock_record(32769, 987654.125, 1800000000),
+                 shop_record(32770, offers, 1800003600.25)}, 1);
   assert(world.apply_snapshot(bytes(initial)).complete());
   for (const auto field : {37u, 92u}) {
-    wire::Writer record;
-    record.u32(32771).u8(203).varuint(1)
-        .varuint(field ^ 1).u8(0xa5);
-    const auto packet = snapshot(std::array{record.bytes}, field);
+    FixtureWriter record;
+    record.handle(32771).byte(203).varuint(1)
+        .varuint(field ^ 1).byte(0xa5);
+    const auto packet = snapshot(std::array{record.finish()}, field);
     const auto result = world.apply_snapshot(bytes(packet));
     assert(result.status ==
            HomeWorldSnapshotStatus::unsupported_component_owner);
@@ -249,21 +330,21 @@ void singleton_owner_boundaries() {
 void mask_skip_and_arriving_are_independent() {
   HomeWorld world;
   world.reset(7);
-  wire::Writer masked;
-  masked.u32(32775).u8(203 ^ 16 ^ 128).raw_u32(0xc0001000)
-      .varuint(52 ^ 1).u8(4).varuint(1);
-  const auto first = snapshot(std::array{masked.bytes}, 1);
+  FixtureWriter masked;
+  masked.handle(32775).byte(203 ^ 16 ^ 128).fixed_u32(0xc0001000)
+      .varuint(52 ^ 1).byte(4).varuint(1);
+  const auto first = snapshot(std::array{masked.finish()}, 1);
   assert(world.apply_snapshot(bytes(first)).complete());
   assert(world.first_view()->flags == 4 && world.resolve(32775)->arriving);
-  wire::Writer skipped;
-  skipped.u32(32775).u8(203 ^ 64).varuint(52 ^ 1).u8(6).varuint(1);
-  const auto second = snapshot(std::array{skipped.bytes}, 2);
+  FixtureWriter skipped;
+  skipped.handle(32775).byte(203 ^ 64).varuint(52 ^ 1).byte(6).varuint(1);
+  const auto second = snapshot(std::array{skipped.finish()}, 2);
   assert(world.apply_snapshot(bytes(second)).complete());
   assert(world.first_view()->flags == 6 && world.resolve(32775)->arriving);
 
-  wire::Writer installed_by_field;
-  installed_by_field.u32(32776).u8(203 ^ 64).varuint(52 ^ 1).u8(7).varuint(1);
-  const auto third = snapshot(std::array{installed_by_field.bytes}, 3);
+  FixtureWriter installed_by_field;
+  installed_by_field.handle(32776).byte(203 ^ 64).varuint(52 ^ 1).byte(7).varuint(1);
+  const auto third = snapshot(std::array{installed_by_field.finish()}, 3);
   assert(world.apply_snapshot(bytes(third)).complete());
   assert(world.view_handles().size() == 2);
   assert(world.resolve(32776)->view->flags == 7);
@@ -272,19 +353,19 @@ void mask_skip_and_arriving_are_independent() {
 void unsupported_boundaries_preserve_prior_mutations() {
   HomeWorld world;
   world.reset(7);
-  wire::Writer unknown;
-  unknown.u32(32775).u8(203).varuint(1)
-      .varuint(52 ^ 1).u8(4).varuint(0).u8(0xa5).varuint(1);
-  const auto packet = snapshot(std::array{unknown.bytes}, 1);
+  FixtureWriter unknown;
+  unknown.handle(32775).byte(203).varuint(1)
+      .varuint(52 ^ 1).byte(4).varuint(0).byte(0xa5).varuint(1);
+  const auto packet = snapshot(std::array{unknown.finish()}, 1);
   const auto result = world.apply_snapshot(bytes(packet));
   assert(result.status == HomeWorldSnapshotStatus::unknown_field);
   assert(result.entity == 32775 && result.field == 53);
   assert(result.applied_entity_block && packet[result.cursor] == 0xa5);
   assert(world.first_view() && world.first_view()->flags == 4);
 
-  wire::Writer full_shop;
-  full_shop.u32(32776).u8(203 ^ 1).varuint(9 ^ 1).varuint(1).u8(0xa5);
-  const auto full = snapshot(std::array{full_shop.bytes}, 2);
+  FixtureWriter full_shop;
+  full_shop.handle(32776).byte(203 ^ 1).varuint(9 ^ 1).varuint(1).byte(0xa5);
+  const auto full = snapshot(std::array{full_shop.finish()}, 2);
   const auto unsupported = world.apply_snapshot(bytes(full));
   assert(unsupported.status ==
          HomeWorldSnapshotStatus::unsupported_full_component);
@@ -292,19 +373,19 @@ void unsupported_boundaries_preserve_prior_mutations() {
   assert(world.resolve(32776)->has_shop && world.shop());
   assert(world.first_view()->flags == 4);
 
-  wire::Writer full_time;
-  full_time.u32(32778).u8(203 ^ 1).varuint(25 ^ 1).varuint(1).u8(0xa5);
-  const auto time_packet = snapshot(std::array{full_time.bytes}, 3);
+  FixtureWriter full_time;
+  full_time.handle(32778).byte(203 ^ 1).varuint(25 ^ 1).varuint(1).byte(0xa5);
+  const auto time_packet = snapshot(std::array{full_time.finish()}, 3);
   const auto time_result = world.apply_snapshot(bytes(time_packet));
   assert(time_result.status ==
          HomeWorldSnapshotStatus::unsupported_full_component);
   assert(time_result.component == 25 && time_packet[time_result.cursor] == 0xa5);
   assert(world.resolve(32778)->has_time && world.time());
 
-  wire::Writer unknown_component;
-  unknown_component.u32(32777).u8(203 ^ 1)
-      .varuint(4 ^ 1).varuint((5 - 4) ^ 1).u8(0xa5);
-  const auto component_packet = snapshot(std::array{unknown_component.bytes}, 4);
+  FixtureWriter unknown_component;
+  unknown_component.handle(32777).byte(203 ^ 1)
+      .varuint(4 ^ 1).varuint((5 - 4) ^ 1).byte(0xa5);
+  const auto component_packet = snapshot(std::array{unknown_component.finish()}, 4);
   const auto component_result = world.apply_snapshot(bytes(component_packet));
   assert(component_result.status == HomeWorldSnapshotStatus::unknown_component);
   assert(component_result.component == 5);
@@ -313,7 +394,7 @@ void unsupported_boundaries_preserve_prior_mutations() {
 
   const std::array command{Bytes{0xa5, 0x5a}};
   const auto with_command =
-      wire::snapshot_frame(7, 5, 0, {}, std::array{view(32775, 6)}, command);
+      snapshot(std::array{view(32775, 6)}, 5, {}, 0, command);
   const auto command_result = world.apply_snapshot(bytes(with_command));
   assert(command_result.status == HomeWorldSnapshotStatus::unsupported_command);
   assert(command_result.command_tick == 6);
@@ -324,11 +405,13 @@ void unsupported_boundaries_preserve_prior_mutations() {
 void full_walks_existing_components_and_bounds_failures() {
   HomeWorld world;
   world.reset(7);
-  const auto initial = snapshot(std::array{wire::radius_delta(32769, 5)}, 1);
+  const auto radius = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(20 ^ 1).float32(5).varuint(1).finish();
+  const auto initial = snapshot(std::array{radius}, 1);
   assert(world.apply_snapshot(bytes(initial)).complete());
-  wire::Writer full;
-  full.u32(32769).u8(203 ^ 1 ^ 64).u8(7).f32(25);
-  const auto full_packet = snapshot(std::array{full.bytes}, 2);
+  FixtureWriter full;
+  full.handle(32769).byte(203 ^ 1 ^ 64).byte(7).float32(25);
+  const auto full_packet = snapshot(std::array{full.finish()}, 2);
   assert(world.apply_snapshot(bytes(full_packet)).complete());
   assert(world.resolve(32769)->radius->flags == 7);
   assert(world.resolve(32769)->radius->value == 25);
@@ -349,12 +432,238 @@ void full_walks_existing_components_and_bounds_failures() {
   assert(world.apply_snapshot(bytes(other)).status ==
          HomeWorldSnapshotStatus::unexpected_message);
 
-  wire::Writer unknown_header;
-  unknown_header.u32(32770).u8(203 ^ 2).u8(0xa5);
-  const auto unsupported = snapshot(std::array{unknown_header.bytes}, 3);
+  FixtureWriter unknown_header;
+  unknown_header.handle(32770).byte(203 ^ 2).byte(0xa5);
+  const auto unsupported = snapshot(std::array{unknown_header.finish()}, 3);
   const auto result = world.apply_snapshot(bytes(unsupported));
   assert(result.status == HomeWorldSnapshotStatus::unknown_header);
   assert(unsupported[result.cursor] == 0xa5);
+}
+
+void pending_reference_lifetime() {
+  HomeWorld world;
+  world.reset(7);
+  std::uint32_t tick{};
+  const auto apply = [&](std::vector<Bytes> records,
+                         std::vector<std::uint32_t> deleted = {}) {
+    const auto packet = snapshot(records, ++tick, deleted);
+    assert(world.apply_snapshot(bytes(packet)).complete());
+  };
+  const auto empty = [](std::uint32_t identity) {
+    return FixtureWriter{}.handle(identity).byte(203).varuint(1)
+        .varuint(1).finish();
+  };
+  const auto follow = [](std::uint32_t owner, std::uint32_t target) {
+    return FixtureWriter{}.handle(owner).byte(203).varuint(1)
+        .varuint(44 ^ 1).handle(target).varuint(1).finish();
+  };
+  const auto references = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(48 ^ 1).varuint(3)
+      .varuint(1 ^ 1).handle(32770)
+      .varuint(1 ^ 1).handle(32770).varuint(1).varuint(1).finish();
+  apply({follow(32769, 32770), references});
+  assert(world.first_view()->follow_handle == 0);
+  assert((world.first_view()->referenced_entities ==
+          std::vector<std::uint32_t>{0, 0, 0}));
+  apply({empty(32770)});
+  assert(world.first_view()->follow_handle == 32770);
+  assert((world.first_view()->referenced_entities ==
+          std::vector<std::uint32_t>{32770, 32770, 0}));
+  apply({}, {65538});
+  assert(world.first_view()->follow_handle == 32770);
+  apply({}, {32770});
+  assert(world.first_view()->follow_handle == 0);
+  apply({empty(65538)});
+  assert(world.first_view()->follow_handle == 0);
+  apply({}, {65538});
+  apply({empty(32770)});
+  assert(world.first_view()->follow_handle == 32770);
+  apply({follow(32769, 32767)});
+  assert(world.first_view()->follow_handle == 0);
+  apply({}, {32770});
+  apply({empty(32770)});
+  assert(world.first_view()->follow_handle == 0);
+  assert(world.first_view()->referenced_entities[0] == 32770);
+
+  const auto shrink = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(48 ^ 1).varuint(1).varuint(1).varuint(1).finish();
+  const auto grow = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(48 ^ 1).varuint(3).varuint(1).varuint(1).finish();
+  apply({shrink, grow});
+  assert((world.first_view()->referenced_entities ==
+          std::vector<std::uint32_t>{32770, 0, 0}));
+  apply({}, {32770});
+  apply({empty(32770)});
+  assert((world.first_view()->referenced_entities ==
+          std::vector<std::uint32_t>{32770, 0, 0}));
+  apply({}, {32769, 32770});
+  apply({follow(32769, 0), empty(32770)});
+  assert(world.first_view()->referenced_entities.empty());
+  assert(world.first_view()->follow_handle == 0);
+  world.reset(7);
+  apply({empty(32770), follow(32769, 0)});
+  assert(world.first_view()->follow_handle == 0);
+}
+
+void scene_bytes_and_failure_order() {
+  HomeWorld world;
+  world.reset(7);
+  const auto ensure = FixtureWriter{}.handle(32769).byte(203)
+      .varuint(1 ^ 1).varuint(1).varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{ensure}, 1))).complete());
+  assert(world.resolve(32769)->scene_flags->first == 0);
+  assert(world.resolve(32769)->scene_flags->second == 0);
+  assert(world.resolve(32769)->scene_flags->third == 0);
+  const auto sparse = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(1 ^ 1).byte(255)
+      .varuint(1 ^ 1).byte(128)
+      .varuint(1 ^ 1).byte(37).varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{sparse}, 2))).complete());
+  const auto full = FixtureWriter{}.handle(32769).byte(203 ^ 1 ^ 64)
+      .byte(1).byte(2).byte(3).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{full}, 3))).complete());
+  const auto& flags = *world.resolve(32769)->scene_flags;
+  assert(flags.first == 1 && flags.second == 2 && flags.third == 3);
+
+  const auto unsupported = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(1 ^ 1).byte(200)
+      .varuint((44 - 1) ^ 1).handle(32770)
+      .varuint((53 - 44) ^ 1).byte(0xa5).finish();
+  const auto packet = snapshot(std::array{unsupported}, 4);
+  const auto result = world.apply_snapshot(bytes(packet));
+  assert(result.status == HomeWorldSnapshotStatus::unknown_field);
+  assert(packet[result.cursor] == 0xa5);
+  assert(world.resolve(32769)->scene_flags->first == 200);
+  assert(world.first_view()->follow_handle == 0);
+  const auto target = FixtureWriter{}.handle(32770).byte(203).varuint(1)
+      .varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{target}, 5))).complete());
+  assert(world.first_view()->follow_handle == 32770);
+}
+
+void linked_and_map_reference_lifetimes() {
+  for (const bool full : {false, true}) {
+    HomeWorld world;
+    world.reset(7);
+    std::uint32_t tick{};
+    const auto apply = [&](std::vector<Bytes> records,
+                           std::vector<std::uint32_t> deleted = {}) {
+      const auto packet = snapshot(records, ++tick, deleted);
+      assert(world.apply_snapshot(bytes(packet)).complete());
+    };
+    const auto empty = [](std::uint32_t identity) {
+      return FixtureWriter{}.handle(identity).byte(203).varuint(1)
+          .varuint(1).finish();
+    };
+    const auto references = [full](std::uint32_t target) {
+      FixtureWriter record;
+      record.handle(32769);
+      if (full) {
+        record.byte(202).varuint(7 ^ 1).varuint((13 - 7) ^ 1)
+            .varuint((27 - 13) ^ 1).varuint(1)
+            .float32(1).float32(2).handle(target).byte(0).byte(0)
+            .handle(target).byte(0).byte(0).byte(0).float32(0)
+            .varuint(1).handle(target).byte(0).float32(0).float32(1)
+            .byte(4).handle(target).handle(target);
+      } else {
+        record.byte(203).varuint(1)
+            .varuint(29 ^ 1).float32(1)
+            .varuint((30 - 29) ^ 1).float32(2)
+            .varuint((31 - 30) ^ 1).handle(target)
+            .varuint((44 - 31) ^ 1).handle(target)
+            .varuint((48 - 44) ^ 1).varuint(1)
+            .varuint(1 ^ 1).handle(target).varuint(1)
+            .varuint((100 - 48) ^ 1).handle(target)
+            .varuint((101 - 100) ^ 1).handle(target).varuint(1);
+      }
+      return record.finish();
+    };
+    const auto expect = [&](std::uint32_t target) {
+      const auto& owner = *world.resolve(32769);
+      assert(owner.transform->position.x == 1);
+      assert(owner.transform->position.y == 2);
+      assert(owner.transform->map_handle == target);
+      assert(owner.linked_references->parent_handle == target);
+      assert(owner.linked_references->second_handle == target);
+      assert(owner.view->follow_handle == target);
+      assert(owner.view->referenced_entities ==
+             std::vector<std::uint32_t>{target});
+    };
+    apply({references(32770)});
+    expect(0);
+    apply({empty(32770)});
+    expect(32770);
+    apply({}, {65538});
+    expect(32770);
+    apply({}, {32770});
+    expect(0);
+    apply({empty(65538)});
+    expect(0);
+    apply({empty(32770)});
+    expect(0);
+    apply({}, {65538});
+    apply({empty(32770)});
+    expect(32770);
+    apply({references(32767)});
+    expect(0);
+    apply({}, {32770});
+    apply({empty(32770)});
+    expect(0);
+    apply({references(32770)});
+    expect(32770);
+    apply({}, {32769, 32770});
+    apply({references(0), empty(32770)});
+    expect(0);
+  }
+}
+
+void linked_reference_installation_and_partial_updates() {
+  HomeWorld world;
+  world.reset(7);
+  const auto installed = FixtureWriter{}.handle(32769).byte(203 ^ 16)
+      .fixed_u32(1u << 26).varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{installed}, 1)))
+             .complete());
+  assert(world.resolve(32769)->linked_references);
+  assert(world.resolve(32769)->linked_references->parent_handle == 0);
+  const auto repeated = FixtureWriter{}.handle(32769).byte(203)
+      .varuint(27 ^ 1).varuint(1)
+      .varuint(100 ^ 1).handle(32770).varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{repeated}, 2)))
+             .complete());
+  const auto partial = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(31 ^ 1).handle(32770)
+      .varuint((101 - 31) ^ 1).handle(32770)
+      .varuint((103 - 101) ^ 1).byte(0xa5).finish();
+  const auto packet = snapshot(std::array{partial}, 3);
+  const auto result = world.apply_snapshot(bytes(packet));
+  assert(result.status == HomeWorldSnapshotStatus::unknown_field);
+  assert(result.field == 103 && packet[result.cursor] == 0xa5);
+  const auto target = FixtureWriter{}.handle(32770).byte(203).varuint(1)
+      .varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{target}, 4)))
+             .complete());
+  const auto& owner = *world.resolve(32769);
+  assert(owner.transform->map_handle == 32770);
+  assert(owner.linked_references->parent_handle == 32770);
+  assert(owner.linked_references->second_handle == 32770);
+  world.reset(7);
+  assert(world.apply_snapshot(bytes(snapshot(std::array{target, installed}, 1)))
+             .complete());
+  assert(world.resolve(32769)->linked_references->parent_handle == 0);
+  const auto parent = FixtureWriter{}.handle(32769).byte(203).varuint(1)
+      .varuint(100 ^ 1).handle(32770).varuint(1).finish();
+  assert(world.apply_snapshot(bytes(snapshot(std::array{parent}, 2))).complete());
+  const auto time_and_links = FixtureWriter{}.handle(32769).byte(202)
+      .varuint(25 ^ 1).varuint((27 - 25) ^ 1).varuint(1)
+      .byte(0xa5).handle(0).handle(0).finish();
+  const auto full_packet = snapshot(std::array{time_and_links}, 3);
+  const auto unsupported = world.apply_snapshot(bytes(full_packet));
+  assert(unsupported.status ==
+         HomeWorldSnapshotStatus::unsupported_full_component);
+  assert(unsupported.component == 25 &&
+         full_packet[unsupported.cursor] == 0xa5);
+  assert(world.resolve(32769)->linked_references->parent_handle == 32770);
 }
 
 Bytes unhex(std::string_view text) {
@@ -397,7 +706,7 @@ void observe() {
 }
 
 void home_fixture() {
-  const auto packet = snapshot(ordinary_home_records(), 10, {}, 4);
+  const auto packet = ordinary_home_snapshot();
   HomeWorld world;
   world.reset(7);
   assert(world.apply_snapshot(bytes(packet)).complete());
@@ -416,7 +725,7 @@ void home_fixture() {
             << ",\"x\":" << region.transform->position.x
             << ",\"y\":" << region.transform->position.y
             << ",\"angle\":" << region.transform->position.angle
-            << ",\"parent\":" << region.transform->parent_handle
+            << ",\"mapHandle\":" << region.transform->map_handle
             << ",\"arriving\":" << (region.arriving ? "true" : "false")
             << ",\"resourceKind\":" << region.region->resource_kind
             << ",\"seed\":" << region.region->seed
@@ -453,11 +762,15 @@ int main(int argc, char** argv) {
     shop_time_lifetimes(true);
     return 0;
   }
-  ordinary_server_home_snapshot();
+  original_verified_home_snapshot();
   dense_lifetime_and_tick_order();
   shop_time_lifetimes();
   singleton_owner_boundaries();
   mask_skip_and_arriving_are_independent();
   unsupported_boundaries_preserve_prior_mutations();
   full_walks_existing_components_and_bounds_failures();
+  pending_reference_lifetime();
+  scene_bytes_and_failure_order();
+  linked_and_map_reference_lifetimes();
+  linked_reference_installation_and_partial_updates();
 }

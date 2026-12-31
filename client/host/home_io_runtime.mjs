@@ -1,30 +1,21 @@
+import { discoverHomeServer } from './discovery_runtime.mjs';
+
 export function createHomeIoRuntime({ runtime, app, environment = globalThis,
-  serverId = 'world-map-0' } = {}) {
+  serverId = '', mapEndpoint = 'florrio-map-0-green' } = {}) {
   if (typeof runtime?.HomeAuthorization !== 'function' ||
       typeof environment.fetch !== 'function' || !environment.location) return null;
   const authorization = new runtime.HomeAuthorization();
   const controller = new environment.AbortController();
   let socket;
   let disposed = false;
-  let persistenceFailed = false;
   let discoveryFailed = false;
+  let discoveryRegion = '';
+  let discoveryRows = [];
   let receiveStatus = 0;
   let startPromise;
   let finalAuthorization;
   const storage = () => authorization.snapshot().sessionStorage
     ? environment.sessionStorage : environment.localStorage;
-  const persist = value => {
-    if (disposed) return;
-    try {
-      const target = storage();
-      const key = authorization.snapshot().sessionStorage
-        ? 'world_rift_player_id' : 'cp6_player_id';
-      target.setItem(key, value);
-      persistenceFailed = target.getItem(key) !== value;
-    } catch {
-      persistenceFailed = true;
-    }
-  };
   app.setNetworkHost(bytes => {
     if (disposed || !socket || socket.readyState !== 1) return false;
     try {
@@ -33,7 +24,9 @@ export function createHomeIoRuntime({ runtime, app, environment = globalThis,
     } catch {
       return false;
     }
-  }, persist);
+  });
+  app.setNetworkSocketHost(() => !disposed && !!socket,
+    () => socket.readyState === 1);
 
   const request = (path, options = {}) => environment.fetch(path, {
     cache: 'no-store', credentials: 'omit', referrerPolicy: 'no-referrer',
@@ -139,14 +132,18 @@ export function createHomeIoRuntime({ runtime, app, environment = globalThis,
         try {
           const state = await driveAuthorization();
           if (disposed || !state?.canStartSession) return false;
-          const response = await request(
-            `/world/discovery/server/${encodeURIComponent(serverId)}`);
+          const discovery = await discoverHomeServer({
+            runtime, environment, request, signal: controller.signal, serverId,
+            mapEndpoint,
+          });
           if (disposed) return false;
-          if (response.status !== 200) {
+          if (!discovery) {
             discoveryFailed = true;
             return false;
           }
-          const server = await response.json();
+          const { server } = discovery;
+          discoveryRegion = discovery.region;
+          discoveryRows = discovery.rows;
           if (disposed) return false;
           if (!app.acceptServer(server)) {
             discoveryFailed = true;
@@ -180,8 +177,8 @@ export function createHomeIoRuntime({ runtime, app, environment = globalThis,
       return true;
     },
     snapshot() {
-      return { authorization: finalAuthorization ?? authorization.snapshot(), persistenceFailed,
-        discoveryFailed, receiveStatus };
+      return { authorization: finalAuthorization ?? authorization.snapshot(),
+        discoveryFailed, discoveryRegion, discoveryRows, receiveStatus };
     },
     dispose() {
       if (disposed) return;

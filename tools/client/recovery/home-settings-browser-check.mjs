@@ -11,6 +11,7 @@ const { values } = parseArgs({ options: {
   candidate: { type: 'string' },
   native: { type: 'string' },
   out: { type: 'string', default: 'reports/client/home-settings' },
+  'native-timeout-ms': { type: 'string', default: '15000' },
 } });
 assert(values.candidate, '--candidate is required');
 const candidate = path.resolve(root, values.candidate);
@@ -19,6 +20,7 @@ await fs.mkdir(output, { recursive: true });
 const manifest = JSON.parse(await fs.readFile(
   path.join(candidate, 'manifest.json'), 'utf8'));
 const results = [];
+const touchPages = new WeakSet();
 let browser;
 let host;
 let failure;
@@ -85,6 +87,21 @@ async function toScreen(page, point) {
 
 async function clickVisual(page, point) {
   const screen = await toScreen(page, point);
+  if (touchPages.has(page)) {
+    const touch = await page.context().newCDPSession(page);
+    try {
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchStart', touchPoints: [{ id: 84, ...screen }],
+      });
+      await page.waitForTimeout(45);
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchEnd', touchPoints: [],
+      });
+    } finally {
+      await touch.detach();
+    }
+    return;
+  }
   await page.mouse.move(screen.x, screen.y);
   await page.mouse.down();
   await page.waitForTimeout(45);
@@ -102,19 +119,35 @@ async function clickLabel(page, text) {
   await clickVisual(page, await labelPoint(page, text));
 }
 
-async function dragVisual(page, start, end) {
+async function scrollVisual(page, start, end, touchInput) {
   const from = await toScreen(page, start);
   const to = await toScreen(page, end);
-  await page.mouse.move(from.x, from.y);
-  await page.mouse.down();
-  await page.waitForTimeout(40);
-  for (let step = 1; step <= 8; ++step) {
-    const amount = step / 8;
-    await page.mouse.move(from.x + (to.x - from.x) * amount,
-      from.y + (to.y - from.y) * amount);
-    await page.waitForTimeout(24);
+  if (!touchInput) {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.wheel(0, 120);
+    return;
   }
-  await page.mouse.up();
+  const touch = await page.context().newCDPSession(page);
+  try {
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchStart', touchPoints: [{id: 83, ...from}],
+    });
+    await page.waitForTimeout(40);
+    for (let step = 1; step <= 8; ++step) {
+      const amount = step / 8;
+      await touch.send('Input.dispatchTouchEvent', {
+        type: 'touchMove',
+        touchPoints: [{id: 83, x: from.x + (to.x - from.x) * amount,
+          y: from.y + (to.y - from.y) * amount}],
+      });
+      await page.waitForTimeout(24);
+    }
+    await touch.send('Input.dispatchTouchEvent', {
+      type: 'touchEnd', touchPoints: [],
+    });
+  } finally {
+    await touch.detach();
+  }
 }
 
 async function readPixels(page) {
@@ -159,6 +192,7 @@ async function checkDevice(device, nativeMode) {
     }
   });
   const page = await context.newPage();
+  if (device.hasTouch) touchPages.add(page);
   page.on('pageerror', error => errors.push(String(error)));
   page.on('console', message => {
     if (message.type() === 'error') errors.push(message.text());
@@ -222,11 +256,26 @@ async function checkDevice(device, nativeMode) {
       state?.settingsDropdownOpen === true, 'Quality popup');
     await page.waitForTimeout(100);
     await page.screenshot({ path: path.join(output, `${name}-quality-open.png`) });
-    await clickLabel(page, 'Low');
+    if (!device.hasTouch) {
+      await clickLabel(page, 'High');
+      result.dropdownToggleClosed = await until(() => readClient(page), state =>
+        state?.settingsDropdownOpen === false, 'Repeated control press dismisses popup');
+      await clickLabel(page, 'High');
+      await until(() => readClient(page), state =>
+        state?.settingsDropdownOpen === true, 'Quality popup reopened');
+      await page.keyboard.press('ArrowDown');
+      const previous = (await readClient(page)).frames;
+      await page.waitForFunction(previous =>
+        globalThis.homeClient.snapshot().frames >= previous + 2, previous);
+      await page.keyboard.press('Enter');
+    } else {
+      await clickLabel(page, 'Low');
+    }
     result.quality = await until(() => readClient(page), state =>
       state?.settingsDropdownOpen === false &&
       state.settingsPreferencesQuality === 0 &&
       state.settingsPreferencesDirty === false, 'Quality preference saved');
+    result.qualityInput = device.hasTouch ? 'trusted-touch-row-press' : 'focused-arrow-enter';
     result.localStorage = await page.evaluate(() => localStorage.florrio_settings);
     assert.equal(result.localStorage, 'AAAAgD8BAA==');
 
@@ -262,8 +311,8 @@ async function checkDevice(device, nativeMode) {
     for (let attempt = 0; attempt < 10; ++attempt) {
       if (await page.evaluate(() => Boolean(globalThis.homeLabels['Privacy Policy'])))
         break;
-      await dragVisual(page, scrollAnchor,
-        { x: scrollAnchor.x, y: scrollAnchor.y - 120 });
+      await scrollVisual(page, scrollAnchor,
+        { x: scrollAnchor.x, y: scrollAnchor.y - 120 }, device.hasTouch);
       await page.waitForTimeout(220);
     }
     await page.screenshot({ path: path.join(output, `${name}-credits.png`) });
@@ -346,7 +395,8 @@ async function checkChineseToolbarLinks(nativeMode) {
 
 try {
   host = await startHomeServer({ candidate,
-    ...(values.native ? { nativeBinary: path.resolve(root, values.native) } : {}) });
+    ...(values.native ? { nativeBinary: path.resolve(root, values.native) } : {}),
+    startupTimeoutMs: Number(values['native-timeout-ms']) });
   browser = await launchBrowser();
   const devices = [
     { name: 'desktop', viewport: { width: 1280, height: 720 },

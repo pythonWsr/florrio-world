@@ -23,9 +23,15 @@ struct ButtonPalette {
 struct ButtonControl {
   input::PointerTarget target{};
   bool keyboard_activation_down{};
-  std::uint32_t active_touches{};
-  std::uint32_t released_touches{};
   bool interaction_registered{};
+
+  [[nodiscard]] std::uint32_t active_touch_count() const noexcept {
+    return target.pointer.active_touches;
+  }
+
+  [[nodiscard]] std::uint32_t released_touch_count() const noexcept {
+    return target.pointer.released_touches;
+  }
 };
 
 struct ButtonColors {
@@ -57,7 +63,7 @@ ButtonColors button_colors(ButtonColor color, const ButtonControl* control,
 void register_button(input::InputRegistry& registry, ButtonControl& control,
                      const ButtonView& view);
 
-// f470 draws the border from the original color and the face from the feedback
+// Draw the border from the original color and the face from the feedback
 // color. The caller owns renderer opacity, focus and non-mouse event routing.
 void render_button(render::CanvasCommands& commands, const ButtonView& view,
                    const ButtonControl* control,

@@ -1,0 +1,14 @@
+{
+  "project": "utf8proc",
+  "upstream": "https://github.com/JuliaStrings/utf8proc",
+  "tag": "v2.2.0",
+  "commit": "97ef668b312b96382714dbb8eaac4affce0816e6",
+  "unicode": "11.0.0",
+  "modifications": [],
+  "files": {
+    "utf8proc.c": "77adc9e6ae468747eff038f2430bbe819b723ce6fe2033f65faf8a5da46539d4",
+    "utf8proc.h": "8e962a5b16cab68eeb40348caa7ca6d5a70ba82603ac44b10932fb3dbbf8ade8",
+    "utf8proc_data.c": "696d17d59f8fbc02c882847af609e37a50c4223c767e7bb3a2fec466ef256bb2",
+    "LICENSE.md": "3f5bc0f7207a4b0d7a34cb5dbfb55af8b1518cfcee96616ec118eac2ba65d20d"
+  }
+}

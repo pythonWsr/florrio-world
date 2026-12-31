@@ -12,7 +12,7 @@ import { openSettingsContentOriginal } from './settings-content-probe.mjs';
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 export const settingsCreditsSources = [
   'client/ui/settings_credits.cpp', 'client/ui/checkbox.cpp',
-  'client/render/canvas_commands.cpp',
+  'client/render/canvas_commands.cpp', 'client/render/text_measurement.cpp',
   'client/input/registry.cpp', 'client/input/rectangle.cpp',
 ];
 

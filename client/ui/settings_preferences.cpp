@@ -2,14 +2,18 @@
 
 #include "ui/settings_dropdown.hpp"
 
-#include <cstddef>
 #include <utility>
 
 namespace florr::client::ui {
 namespace {
 
-std::size_t cache_index(SettingsPreferenceKey key) {
-  return static_cast<std::size_t>(key);
+SettingsPreferenceKey preference_key(std::string_view name) {
+  for (auto key : {SettingsPreferenceKey::realm,
+                   SettingsPreferenceKey::local_record,
+                   SettingsPreferenceKey::language}) {
+    if (settings_preference_storage_name(key) == name) return key;
+  }
+  __builtin_trap();
 }
 
 }  // namespace
@@ -32,34 +36,42 @@ SettingsPreferenceStore::SettingsPreferenceStore(
     : host_(host) {
   if (!host_.available || !host_.read || !host_.write || !host_.remove)
     __builtin_trap();
+  owned_storage_.emplace(core::LocalStorageHost{
+      this,
+      [](void* context) {
+        auto& host = static_cast<SettingsPreferenceStore*>(context)->host_;
+        return host.available(host.context);
+      },
+      [](void* context, std::string_view name) {
+        auto& host = static_cast<SettingsPreferenceStore*>(context)->host_;
+        return host.read(host.context, preference_key(name));
+      },
+      [](void* context, std::string_view name, std::string_view value) {
+        auto& host = static_cast<SettingsPreferenceStore*>(context)->host_;
+        host.write(host.context, preference_key(name), value);
+      },
+      [](void* context, std::string_view name) {
+        auto& host = static_cast<SettingsPreferenceStore*>(context)->host_;
+        host.remove(host.context, preference_key(name));
+      }});
+  storage_ = &*owned_storage_;
 }
 
-bool SettingsPreferenceStore::available() {
-  if (!available_) available_ = host_.available(host_.context);
-  return *available_;
-}
+SettingsPreferenceStore::SettingsPreferenceStore(core::LocalStorage& storage)
+    noexcept : storage_(&storage) {}
 
 std::optional<std::string> SettingsPreferenceStore::read(
     SettingsPreferenceKey key) {
-  auto& cached = cache_.at(cache_index(key));
-  if (cached) return cached;
-  if (!available()) return std::nullopt;
-  auto value = host_.read(host_.context, key);
-  if (value) cached = *value;
-  return value;
+  return storage_->read(settings_preference_storage_name(key));
 }
 
 void SettingsPreferenceStore::write(SettingsPreferenceKey key,
                                     std::string_view value) {
-  auto& cached = cache_.at(cache_index(key));
-  if (cached && *cached == value) return;
-  cached = value;
-  if (available()) host_.write(host_.context, key, *cached);
+  storage_->write(settings_preference_storage_name(key), value);
 }
 
 void SettingsPreferenceStore::remove(SettingsPreferenceKey key) {
-  cache_.at(cache_index(key)).reset();
-  if (available()) host_.remove(host_.context, key);
+  storage_->remove(settings_preference_storage_name(key));
 }
 
 SettingsPreferencesOwner::SettingsPreferencesOwner(

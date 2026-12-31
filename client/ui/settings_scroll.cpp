@@ -54,6 +54,14 @@ void activity(SettingsScrollMotion& motion, core::ScalarClock clock) noexcept {
 
 }  // namespace
 
+bool settings_scroll_direct_interaction(
+    const input::PointerTargetState& pointer,
+    input::InputGeneration generation) noexcept {
+  return pointer.generation == generation &&
+         (pointer.primary_down || pointer.active_touches != 0 ||
+          pointer.keyboard_down);
+}
+
 void advance_settings_scroll(SettingsScrollMotion& motion,
                              const SettingsScrollFrame& frame) noexcept {
   if (!frame.current_input) {

@@ -213,6 +213,15 @@ void drawing_and_lifetime() {
   matrix(drawn[0].transform, {0.001f, 0, 0, 0.001f, -0.42100003361701965f, -0.5f});
 
   commands->clear();
+  renderer.draw_icon(*commands, 7, browser::TitleLoginAction::apple,
+                     {1.5f, 0.25f, -0.5f, 1.25f, 10.125f, 20.75f});
+  drawn = fills(decode(*commands));
+  assert((drawn[0].transform == input::Affine{
+      0.001500000013038516f, 0.0002500000118743628f,
+      -0.0005000000237487257f, 0.0012500000884756446f,
+      9.743499755859375f, 20.019750595092773f}));
+
+  commands->clear();
   renderer.draw_icon(*commands, 7, browser::TitleLoginAction::passkey, identity);
   decoded = decode(*commands);
   assert(count(decoded, 0) == 1 && count(decoded, 61) == 1);

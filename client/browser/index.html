@@ -4,16 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <title>Florr.io</title>
-    <link rel="icon" type="image/png" sizes="32x32" href="./assets/icons/favicon-32x32.png">
-    <link rel="icon" type="image/png" sizes="16x16" href="./assets/icons/favicon-16x16.png">
-    <link rel="apple-touch-icon" href="./assets/icons/apple-touch-icon.png">
     <style>
-      @font-face {
-        font-family: Game;
-        font-style: normal;
-        font-weight: 700;
-        src: url("./assets/fonts/Ubuntu-B.ttf") format("truetype");
-      }
       html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
       canvas { display: block; width: 100%; height: 100%; outline: none; touch-action: none; }
       canvas[data-fake-landscape="true"], #textInputContainer[data-fake-landscape="true"] {
@@ -40,6 +31,6 @@
   <body>
     <canvas id="canvas" tabindex="0" aria-label="Florr.io"></canvas>
     <div id="textInputContainer"></div>
-    <script type="module" src="./home_runner.mjs"></script>
+    <script type="module" src="./client.mjs"></script>
   </body>
 </html>

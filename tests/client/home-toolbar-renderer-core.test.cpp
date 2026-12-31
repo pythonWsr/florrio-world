@@ -470,10 +470,13 @@ void tooltip_style_anchor_clamp_and_order() {
   assert(select(commands, 41)[0].text == "T3");
   assert(select(commands, 42)[0].values[0] == 16);
   assert(commands.front().opcode == 3 && commands.back().opcode == 4);
-  assert(fixture.host.bounds_calls == 2);
+  // Font-center layout, outline and fill each request uncached bounds.
+  assert(fixture.host.bounds_calls == 3);
   assert(!fixture.host.measured.empty());
   assert(std::all_of(fixture.host.measured.begin(), fixture.host.measured.end(),
                      [](const auto& text) { return text == "T3"; }));
+  (void)tooltip(fixture, 3, {5, 7}, 0.6f);
+  assert(fixture.host.bounds_calls == 6);
 
   fixture.button.transform = {2, 0, 0, 2, 200, 100};
   const auto side = select(tooltip(fixture, 0), 30)[0];

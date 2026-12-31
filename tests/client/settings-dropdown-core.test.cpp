@@ -339,6 +339,72 @@ void popup_paint_and_selection() {
   assert(context.transform == initial.transform);
 }
 
+void registry_control_focus_and_popup_activation() {
+  MetricsFixture fixture;
+  render::TextMeasurer measurer({&fixture, text_width});
+  ui::SettingsDropdownOwner language(measurer, ui::SettingsDropdown::language,
+                                     labels("Language"), 0);
+  input::InputRegistry registry;
+  input::PointerTarget control{.id = {1}, .accepts_focus = true};
+  input::PointerTarget next{.id = {2}, .accepts_focus = true};
+  ui::SettingsDropdownPopupRuntime runtime;
+  runtime.target.id = {3};
+  runtime.horizontal_target.id = {4};
+  runtime.vertical_target.id = {5};
+  const auto identity = input::Affine{1, 0, 0, 1, 0, 0};
+  const auto register_controls = [&] {
+    registry.register_target(control, input::rectangle(identity, 0, 0, 150, 20));
+    registry.register_target(next, input::rectangle(identity, 200, 0, 150, 20));
+  };
+  register_controls();
+  registry.dispatch_frame(
+      {.position = {10, 10}, .primary_down = true, .primary_pressed = true});
+  assert(language.advance_control(registry, control, runtime) ==
+         ui::SettingsDropdownFocus::control);
+  assert(runtime.expanded);
+  language.restore_state({0, 2, true});
+  register_controls();
+  registry.dispatch_frame({}, {},
+                          {.activation_pressed = true, .activation_held = true});
+  assert(language.advance_control(registry, control, runtime) ==
+         ui::SettingsDropdownFocus::none);
+  assert(language.state().selected == 2);
+  assert(registry.focused_target() == &next);
+
+  static render::CanvasCommands commands;
+  ui::SettingsDropdownPaintContext context{.canvas = 77};
+  double now{1000};
+  ui::SettingsDropdownPopupView view{
+      .anchor = {{0, 0}, {1, 1}, 150},
+      .focus = ui::SettingsDropdownFocus::control,
+      .scroll = {.elapsed_ms = 16, .clock = {&now, popup_now}},
+      .scrollbars = {.surface_pixels = {1280, 720},
+                    .elapsed_ms = 16,
+                    .clock = {&now, popup_now}},
+      .registry = &registry,
+      .input_clip = input::ScreenClip{0, 0, 150, 200}};
+  language.restore_state({0, 0, false});
+  registry.focus_target(&control);
+  language.render_popup(commands, context, runtime, view);
+  assert(runtime.target.accepts_wheel && runtime.target.accepts_focus);
+  assert(runtime.vertical_target.accepts_focus);
+  registry.dispatch_frame(
+      {.position = {10, 45}, .primary_down = true, .primary_pressed = true});
+  assert(registry.focused_target() == &runtime.target);
+  view.focus = runtime.focus(registry, control);
+  view.input.mouse = {10, 45};
+  view.input.mouse_held = true;
+  const auto result = language.render_popup(commands, context, runtime, view);
+  assert(result.focus == ui::SettingsDropdownFocus::none);
+  assert(language.state().selected == 1);
+  runtime.release_focus(registry, control);
+  assert(!registry.focused_target());
+  runtime.release(registry);
+  registry.forget_target(control);
+  registry.forget_target(next);
+  assert(registry.registration_count() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -347,4 +413,5 @@ int main() {
   keyboard_and_focus();
   closed_and_row_paint();
   popup_paint_and_selection();
+  registry_control_focus_and_popup_activation();
 }

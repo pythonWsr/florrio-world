@@ -9,7 +9,8 @@ import { openSettingsStorageOriginal } from './settings-storage-probe.mjs';
 
 const root = fileURLToPath(new URL('../../../', import.meta.url));
 const driver = 'tests/client/settings-preferences-probe-driver.cpp';
-export const settingsPreferencesSources = ['client/ui/settings_preferences.cpp'];
+export const settingsPreferencesSources = [
+  'client/ui/settings_preferences.cpp', 'client/core/local_storage.cpp'];
 const realmValues = ['', 'vultr-miami', 'vultr-frankfurt', 'vultr-tokyo'];
 const languageValues = ['', 'en_US', 'zh_CN', 'zh_TW', 'vi_VN', 'pt_BR', 'ja_JP', 'ru_RU'];
 

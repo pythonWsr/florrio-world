@@ -5,10 +5,15 @@
 `client/browser/home_floating_petals.{hpp,cpp}` recovers the homepage's owned
 floating-petal collection, weighted descriptor selection, lifecycle, stable
 ordering, motion and frame transform. The recovered homepage circle paths in
-this module are Basic, type 1, and Rose, type 5, for rarity 0 through 9.
+this module cover types 1, 2, 5, 7, 10 and 12, for rarity 0 through 9.
 
-This module is deliberately not in the browser source list and is not connected
-to `home_browser.cpp`. It does not establish complete homepage, browser-pixel or
+The explicit browser source list now includes this module.
+`home_browser.cpp` owns the collection, renderer factory, shared random engine
+and lazy libc++ random device. The collection draws after scrolling grass and
+before title, with logical viewport dimensions and the viewport-scaled affine.
+It shares the background's initial clock origin and reads installed profile
+inventory even when freshness is false. Disposal releases petals and the
+random device. This does not establish complete homepage, browser-pixel or
 server acceptance. No frozen-client display was changed.
 
 The factory declares exact descriptor coverage. `missing_renderer()` checks the
@@ -26,8 +31,13 @@ Original Wasm: `reference/52618cae/client.wasm`.
 - Navigation: retained WABT 1.0.41 decompile
   `/private/tmp/florr-client-52618cae.dcmp`, function 2238, lines 363374 onward.
 - Exact behavior: supplied `index.py` and original instruction bytes.
-- REA MCP was unavailable in this session. These are local WABT and runtime
-  observations, not REA Evidence records.
+- The original behavior comparisons below are local WABT and runtime
+  observations. A separate REA CLI static inspection is retained at
+  `/private/tmp/florr-floating-petals-rea-20261230-v2.json`, Evidence
+  `ev_873e21898434d1aabcfa36451edc8da2d76fa58079bd11b18f38a747a863d46c`.
+  It validates the same original with WABT 1.0.42 and decoded WAT SHA-256
+  `0361364933d2619569c106bb68c18b1e54d78359f4edbe75440b8b362d1535f5`.
+  This static inspection did not execute the target; REA MCP remained unavailable.
 
 `home-floating-petals-probe.mjs` appends observation functions and exports without
 changing any of the 7,572 original function bodies. It checks every original
@@ -111,8 +121,72 @@ profile replacement between frames.
 `home-floating-petals-core.test.cpp` additionally passes strict native O2,
 ASan/UBSan and Emscripten. It checks the first original state bits, renderer
 reset/destruction ownership, capacity/skipped-draw random state, local draw
-position, exact Rose circle-command bytes across all ten rarities, and preflight
+position, exact recovered circle-command bytes across all ten rarities, and preflight
 rejection without mutation. The focused Node differential test also passes.
+
+### Additional Circle Paths
+
+The same existing renderer now accepts four more independently traced original
+constructors. Original constructor fields are represented by one typed radius/
+RGB style, not copied heap layout. Each constructor uses a 56-byte allocation
+in the original, has no additional effect collection, clock read or random
+draw, and selects the same no-op reset (f366) and complete dual-circle draw
+(f1299). The original table slots are 1902 and 16315 respectively. Neither
+rarity nor unused combat properties alter these homepage paths.
+
+| Type | Constructor | WAT Start Line | Radius | Inner RGB | Outer RGB |
+| --- | --- | --- | --- | --- | --- |
+| 2 | f4776 | 1948069 | 7 | 255,255,255 | 207,207,207 |
+| 7 | f4831 | 1950131 | 6 | 206,118,219 | 167,96,177 |
+| 10 | f4864 | 1951479 | 7 | 206,118,219 | 167,96,177 |
+| 12 | f4886 | 1952264 | 7 | 254,255,201 | 206,207,163 |
+
+Line numbers refer to `/private/tmp/florr-client-52618cae.wat`. Packed
+red/green constructor stores were checked against exact WAT, including
+type 12's red 254. The draw function computes outer and inner radii as
+`radius + 1.5f` and `radius + -1.5f`; the existing color quantization remains
+unchanged. This does not generalize support to other circle-looking petals.
+
+Native O2, ASan/UBSan and pinned Emscripten each pass 352 scenarios /
+3,547 frames plus 690 exact threshold/RNG comparisons, with zero model or
+complete Canvas-command mismatches:
+`reports/client/home-floating-circles-differential-{native,sanitized,sdk}-20261230-v1.json`.
+Each of the 40 new type/rarity pairs is actually selected in four forced
+inventory scenarios. Thirty-six mixed six-type scenarios also exercise
+stable ordering, transformation and constructor/random interleaving.
+The earlier 156-scenario cases remain included. Native/sanitized/SDK
+core programs and the focused original Node test pass.
+
+### Browser Owner Integration
+
+`home-floating-circles-{diagnostic,release}-20261230-v1` passes 108 owner scenarios /
+1,296 frames, including all six paths, scaled desktop, DPR2 and phone transforms, profile
+installation/replacement, stale profile data and exact petal Canvas-command
+subsequences and final random states. The neutral inventory fixture supplies
+original-domain values directly; it does not depend on server profile writers.
+The test-only typed random host is installed before startup. Production uses
+standard Emscripten/libc++ `std::random_device("/dev/urandom")`, not JS random.
+
+Unsupported-inventory tests verify the exposed missing descriptor, false
+rendered/ready flags and unchanged timer, petal count and random state. They do
+not establish original behavior for unsupported renderers.
+
+- Wasm diagnostic: `4716352b1f5dbf0ce8086a531577735e07a15e8947a2faf5fc7471b36274a4ad`.
+- Wasm release: `ca2e2c3624a63660dc5ced9279da27ced6ea0424f243de35c761ccba10b9ad75`.
+- Retained full browser suite, including four original-owner/unsupported tests:
+  `reports/client/home-floating-circles-retained-browser-20261230-v1.log`, 209/209.
+- Offline startup and trusted Guest touch, desktop/DPR2/rotated phone:
+  `reports/client/home-floating-circles-offline-20261230-v2/report.json`.
+- Inspected live desktop screenshot:
+  `reports/client/home-floating-circles-live-preview-20261230-v1.png`.
+
+The release offline report's Wasm and JS identities match the final build.
+Desktop startup and rotated phone press screenshots were inspected. The first
+offline attempt failed at sandbox HTTP listen; approved v2 is the counted
+run. The live preview's only console error came from the unrelated
+`chrome-extension://.../Legionscript-grad.user.js`, not the candidate.
+The previous Basic/Rose integration retains its 48-scenario/576-frame owner
+log and 116-test report under `floating-petals-*-20261230-v3` names.
 
 Reproduction:
 
@@ -138,24 +212,18 @@ fields and random state already matched. Re-reading the original store
 instruction established green 148 directly; no float-rounding workaround was
 introduced. Passing v6 covers the corrected complete command stream.
 
-Repository-only server observations establish the default fresh-account scope:
-`server/store/schema.cpp` initializes the persistent starter grant with five
-Basic/common and one Rose/common. `Guests::ensure_starter_locked()` reads the
-configured `starter_grant`, so administrators can change that set.
-`server/app/session_profile.cpp` projects all owned inventory into the profile,
-not just the starter grant. These source observations describe the current
-server and are not evidence about original-client selection.
-
 Other constructors, renderers, animations, random use and resource lifetimes
 remain unresolved. Their frame or construction effects cannot be inferred from
-the collection model alone. Basic/Rose covers default/no-profile and the current
-persistent default Guest inventory, but arbitrary existing or configured
-accounts can still select unsupported types. That bounded coverage is not
+the collection model alone. The six paths cover default/no-profile and explicitly
+declared supported inventories, but arbitrary accounts can still select
+unsupported types. No current-server source defines these semantics or coverage.
+That bounded coverage is not
 complete homepage animation acceptance.
 The separate [startup clock evidence](startup-clock-evidence.md) now observes
 initial origin ownership through the unchanged original Emscripten constructor.
 It also preserves the original function-object-to-i32 source-probe behavior,
 which selects Date.now in the observed browser. Natural full-page timing,
-shared-engine ordering with other homepage widgets, and final draw placement
-between grass and the secondary biome background still require browser
-integration and original-scene comparison.
+shared-engine ordering with other homepage widgets and complete secondary-biome
+composition still require original-scene comparison. The current owner placement
+after grass and before title follows f2238 and its f3969 call sites, but is not
+full-scene pixel acceptance.

@@ -6,8 +6,14 @@ import { probeHomeWorld } from '../../tools/client/recovery/home-world-probe.mjs
 test('owned homepage world matches original lifetime, singleton owners, and ticks', async () => {
   const report = await probeHomeWorld();
   assert.equal(report.exact, true);
+  assert.equal(report.dependencies.some(row => row.path.startsWith('server/')), false);
+  assert.equal(report.nativeCommand.includes('-Iserver'), false);
+  assert.equal(report.nativeCommand.includes('-I.'), false);
+  assert.equal(report.nativeCommand.includes('-fno-exceptions'), true);
   assert.equal(report.caseCount, 16);
   assert.equal(report.ordinaryHome.exact, true);
+  assert.equal(report.ordinaryHome.original.mapHandle, 0);
+  assert.equal(Object.hasOwn(report.ordinaryHome.original, 'parent'), false);
   assert.equal(report.ordinaryHome.original.shopOffers.length, 10);
   assert.equal(report.shopTimeObservations.length, 6);
   assert.equal(report.shopTimeObservations.every(row => row.exact), true);

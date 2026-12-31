@@ -1,6 +1,9 @@
 #include "render/text_measurement.hpp"
 
+#include <bit>
+#include <cmath>
 #include <iterator>
+#include <limits>
 
 namespace florr::client::render {
 
@@ -62,6 +65,16 @@ void TextMeasurer::reset() noexcept { bounds_.clear(); }
 
 FontBounds fallback_font_bounds(float font_size) noexcept {
   return {font_size * -9.0f / 10.0f, (font_size + font_size) / 10.0f};
+}
+
+float text_outline_padding(float font_size, float outline_ratio) noexcept {
+  const float stroke = font_size * outline_ratio;
+  const float doubled = stroke + stroke;
+  const auto truncated = std::abs(doubled) < 0x1p31f
+      ? static_cast<std::int32_t>(doubled)
+      : std::numeric_limits<std::int32_t>::min();
+  const auto wrapped = static_cast<std::uint32_t>(truncated) << 1;
+  return static_cast<float>(std::bit_cast<std::int32_t>(wrapped));
 }
 
 }  // namespace florr::client::render

@@ -15,6 +15,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 export const settingsChromeSources = [
   'client/ui/settings_chrome.cpp', 'client/ui/button.cpp',
   'client/ui/checkbox.cpp', 'client/render/canvas_commands.cpp',
+  'client/render/close_icon.cpp',
   'client/render/text_measurement.cpp', 'client/render/vector_icon_path.cpp',
   'client/input/registry.cpp', 'client/input/rectangle.cpp',
 ];

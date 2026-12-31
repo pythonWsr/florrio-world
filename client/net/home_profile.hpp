@@ -37,10 +37,13 @@ struct HomeProfileFixedFields {
   std::array<bool, 4> packed_flags{};
   std::int64_t signed_counter_after_progress{};
 
+  bool discord_linked() const noexcept { return packed_flags[1]; }
+  bool apple_linked() const noexcept { return packed_flags[2]; }
+  bool passkey_linked() const noexcept { return packed_flags[3]; }
   bool overrides_nickname_level_threshold() const noexcept {
-    return packed_flags[1] || packed_flags[2];
+    return discord_linked() || apple_linked();
   }
-  bool suppresses_passkey_prompt() const noexcept { return packed_flags[3]; }
+  bool suppresses_passkey_prompt() const noexcept { return passkey_linked(); }
 };
 
 struct HomeProfileGallery {

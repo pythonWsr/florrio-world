@@ -42,10 +42,12 @@ async function candidateAssets(candidate) {
 
 export async function startHomeServer({
   candidate, nativeBinary = path.join(root, 'build/world_host_dev'),
-  database, host = '127.0.0.1', port = 0,
+  database, host = '127.0.0.1', port = 0, startupTimeoutMs = 15000,
 } = {}) {
   const assets = await candidateAssets(candidate);
   assert(Number.isInteger(port) && port >= 0 && port <= 65535, 'Invalid preview port');
+  assert(Number.isInteger(startupTimeoutMs) && startupTimeoutMs > 0 &&
+    startupTimeoutMs <= 300000, 'Invalid native startup timeout');
   const temporary = database === undefined ? await fs.mkdtemp(path.join(os.tmpdir(), 'florr-home-server-')) : null;
   database = database === undefined ? path.join(temporary, 'guests.sqlite') : path.resolve(database);
   const sockets = new Set(), upstreamSockets = new Set();
@@ -62,10 +64,16 @@ export async function startHomeServer({
     let route;
     try { route = new URL(request.url, 'http://localhost').pathname; }
     catch { response.writeHead(400).end(); return; }
-    if (/^\/world\/discovery\/server\/world-map-0\/?$/.test(route)) {
+    const directDiscovery = /^\/world\/discovery\/server\/world-map-0\/?$/.test(route);
+    const endpointDiscovery =
+      route === '/world/discovery/endpoint/florrio-map-0-green/findEach/';
+    if (directDiscovery || endpointDiscovery) {
       if (!['GET', 'HEAD'].includes(request.method)) { response.writeHead(405).end(); return; }
-      // An explicit local test target, not a reconstruction of region selection.
-      const body = JSON.stringify({ id: 'world-map-0', ipv4: '127.0.0.1', ipv6: '::1' });
+      // Explicit one-region interoperability fixture, independent of native routes.
+      const server = { id: 'world-map-0', ipv4: '127.0.0.1', ipv6: '::1' };
+      const body = JSON.stringify(directDiscovery ? server : {
+        servers: { 'local-preview': server },
+      });
       response.writeHead(200, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
         .end(request.method === 'HEAD' ? undefined : body);
       return;
@@ -148,7 +156,8 @@ export async function startHomeServer({
     childExit = new Promise(resolve => { child.once('exit', resolve); child.once('error', resolve); });
     await new Promise((resolve, reject) => {
       let started = false, pending = '';
-      const timer = setTimeout(() => fail(new Error(`Native host startup timeout: ${nativeLog}`)), 15000);
+      const timer = setTimeout(
+        () => fail(new Error(`Native host startup timeout: ${nativeLog}`)), startupTimeoutMs);
       const fail = error => { clearTimeout(timer); reject(error); };
       const log = chunk => { nativeLog = (nativeLog + chunk).slice(-1024 * 1024); };
       child.once('error', fail);
@@ -188,9 +197,11 @@ export async function startHomeServer({
 if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
   try {
     const { values } = parseArgs({ options: { candidate: { type: 'string' },
-      native: { type: 'string' }, port: { type: 'string', default: '0' } } });
+      native: { type: 'string' }, port: { type: 'string', default: '0' },
+      'native-timeout-ms': { type: 'string', default: '15000' } } });
     const server = await startHomeServer({ candidate: values.candidate,
-      nativeBinary: values.native, port: Number(values.port) });
+      nativeBinary: values.native, port: Number(values.port),
+      startupTimeoutMs: Number(values['native-timeout-ms']) });
     console.log(`Candidate homepage preview: ${server.url}`);
     for (const signal of ['SIGINT', 'SIGTERM'])
       process.once(signal, () => { void server.close().catch(error => { console.error(error); process.exitCode = 1; }); });

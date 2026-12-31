@@ -16,6 +16,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <vector>
 
 namespace florr::client::browser {
 
@@ -65,11 +66,15 @@ class HomeScene {
 
   // Pointer coordinates are framebuffer pixels, matching ButtonView transforms.
   void pointer(const input::PointerFrame& frame) noexcept;
+  // Browser touch coordinates stay normalized until the frame's resize commits.
+  void touch(const input::TouchEvent& event);
   bool key(const input::BrowserKey& event, bool down) noexcept;
   void wheel(float horizontal, float vertical) noexcept;
   input::Point take_wheel() noexcept;
   void blur() noexcept;
-  void dispatch_input() noexcept;
+  void reset_input() noexcept;
+  void dispatch_input(bool rotate_touch_coordinates = false,
+                      bool desktop_pointer = true) noexcept;
   void frame(double delta_ms) noexcept;
   void finish_input() noexcept;
 
@@ -88,6 +93,9 @@ class HomeScene {
   const input::Keyboard& keyboard() const noexcept { return keyboard_; }
   const input::InputRegistry& input_registry() const noexcept { return registry_; }
   input::InputRegistry& input_registry() noexcept { return registry_; }
+  [[nodiscard]] input::CursorStyle cursor() const noexcept {
+    return registry_.cursor();
+  }
 
  private:
   void validate_selection() noexcept;
@@ -103,6 +111,7 @@ class HomeScene {
   input::InputRegistry registry_{};
   input::Keyboard keyboard_{};
   input::PointerFrame pointer_{};
+  std::vector<input::TouchEvent> touches_{};
   input::Point wheel_{};
   ui::HomeToolbarModel toolbar_{};
   ui::PageSelection selection_{};

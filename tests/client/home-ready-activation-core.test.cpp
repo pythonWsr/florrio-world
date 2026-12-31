@@ -41,7 +41,7 @@ void target_activation() {
         ui::ButtonControl control;
         control.target.pointer.generation = {current ? 13u : 12u};
         control.target.pointer.primary_released = released;
-        control.released_touches = count;
+        control.target.pointer.released_touches = count;
         assert(ui::home_ready_activation(keyboard, false, control, {13}) ==
                (current && (released || count != 0)));
         control.interaction_registered = true;
@@ -57,7 +57,7 @@ void target_activation() {
   control.target.pointer.secondary_pressed = true;
   control.target.pointer.hovered = true;
   control.keyboard_activation_down = true;
-  control.active_touches = 2;
+  control.target.pointer.active_touches = 2;
   assert(!ui::home_ready_activation(keyboard, true, control, {13}));
 }
 

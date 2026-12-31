@@ -85,10 +85,11 @@ async function nativeProjection(observations) {
   const sources = [
     'tests/client/home-world-core.test.cpp', 'client/net/home_world.cpp',
     'client/net/world_view_decode.cpp', 'client/net/world_transform_decode.cpp',
-    'client/net/packet_reader.cpp',
+    'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp',
   ];
-  const command = ['-std=c++20', '-Wall', '-Wextra', '-Werror', '-Iclient',
-    '-Iserver', '-I.', ...sources, '-o', executable];
+  const command = ['-std=c++20', '-Wall', '-Wextra', '-Werror',
+    '-fno-exceptions', '-fno-rtti', '-fno-fast-math', '-ffp-contract=off',
+    '-Iclient', ...sources, '-o', executable];
   try {
     execFileSync('c++', command, { cwd: root, stdio: 'pipe' });
     execFileSync(executable, [], { cwd: root, stdio: 'pipe' });
@@ -184,14 +185,14 @@ export async function probeHomeWorld() {
   const region = get(get(homeState.world + layout.world.regions));
   const camera = get(get(homeState.world + layout.world.views));
   const clock = get(homeState.world + layout.world.rendererOwner);
-  const parent = get(transform + layout.transform.parent);
+  const map = get(transform + layout.transform.map);
   const homeProjection = {
     radiusFlags: view().getUint8(radius + 12),
     radius: view().getFloat32(radius + layout.radius.value, true),
     x: view().getFloat32(transform + layout.transform.x, true),
     y: view().getFloat32(transform + layout.transform.y, true),
     angle: view().getFloat64(transform + layout.transform.angle, true),
-    parent: parent ? get(parent + layout.entity.handle) : 0,
+    mapHandle: map ? get(map + layout.entity.handle) : 0,
     arriving: Boolean(view().getUint8(regionEntity + 56) & 1),
     resourceKind: view().getUint16(region + layout.region.type, true),
     seed: get(region + layout.region.type + 4),
@@ -206,7 +207,7 @@ export async function probeHomeWorld() {
       [...new Uint8Array(homeState.e.Nf.buffer, clock + 20 + index * 3, 3)]),
   };
   assert.deepEqual(native.home.projection, homeProjection,
-    'server-generated ordinary homepage snapshot');
+    'original-verified ordinary homepage fixture');
   const shopTimeState = await makeWorld(original.module);
   const shopTimeObservations = native.shopTime.map(row => {
     const packet = Buffer.from(row.packetHex, 'hex');
@@ -249,10 +250,8 @@ export async function probeHomeWorld() {
       ...original.driverDependencies,
       ...await Promise.all([...native.sources, 'client/net/home_world.hpp',
         'client/net/world_view_decode.hpp', 'client/net/world_transform_decode.hpp',
-        'client/net/packet_reader.hpp', 'client/net/wire/protocol.hpp',
-        'server/wire/projection.hpp', 'server/wire/entity_record.hpp',
-        'server/wire/shop.hpp', 'server/wire/protocol.hpp',
-        'server/wire/writer.hpp'].map(async file => ({
+        'client/net/packet_reader.hpp', 'client/net/packet_writer.hpp',
+        'client/net/wire/protocol.hpp'].map(async file => ({
         path: file, sha256: sha256(await readFile(path.join(root, file))),
       }))),
     ],
@@ -269,7 +268,7 @@ export async function probeHomeWorld() {
       'Internal world queue entry is not a natural browser or authorized session.',
       'Epoch changes are owned by transport and are not exercised by this queue probe.',
       'Only the listed view lifetime, independent shop/time ownership, and snapshot ordering paths are observed.',
-      'The server-generated ordinary homepage fixture is a controlled original-vs-native parser comparison, not live authorization.',
+      'The original-verified ordinary homepage fixture is a controlled parser comparison, not live authorization or a current-server dependency.',
       'Nonempty embedded commands, other full components, pending references, and multi-owner singleton state remain explicit boundaries.',
     ],
   };

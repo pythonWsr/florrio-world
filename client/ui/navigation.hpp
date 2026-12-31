@@ -8,6 +8,7 @@ using PageId = std::uint32_t;
 
 inline constexpr PageId home_page = 0;
 inline constexpr PageId settings_page = 1;
+inline constexpr PageId account_page = 2;
 inline constexpr PageId changelog_page = 3;
 
 struct PageSelection {

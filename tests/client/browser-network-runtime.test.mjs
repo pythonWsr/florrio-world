@@ -78,18 +78,35 @@ for (const configuration of ['diagnostic', 'release']) {
 
         assert.equal(first.snapshot().socketPhase, connectionPhase.inactive);
         assert.equal(first.socketOpened(), false);
-        assert.equal(first.setNetworkHost(undefined, () => {}), false);
-        assert.equal(first.setNetworkHost(() => true, undefined), false);
+        assert.equal(first.setNetworkHost(undefined), false);
+        assert.equal(first.setNetworkSocketHost(undefined, () => true), false);
+        assert.equal(first.setNetworkSocketHost(() => true, undefined), false);
         const sent = [];
-        const persisted = [];
         assert.equal(first.setNetworkHost(bytes => {
           assert(bytes instanceof Uint8Array);
+          assert.equal(first.snapshot().socketPhase, connectionPhase.connecting);
           sent.push(bytes.slice());
           return true;
-        }, token => persisted.push(token)), true);
-        first.beginNativeSession(authorization.credential(), '');
+        }), true);
+        const storedCredentials = new Map();
+        const credentialReads = [];
+        assert(first.setSettingsPreferencesHost(
+          () => true,
+          key => {
+            credentialReads.push(key);
+            return storedCredentials.get(key) ?? null;
+          },
+          (key, value) => storedCredentials.set(key, value),
+          key => storedCredentials.delete(key), () => {}));
+        assert(first.setNetworkSocketHost(() => true, () => {
+          assert.equal(first.snapshot().socketPhase, connectionPhase.connecting);
+          return true;
+        }));
+        first.beginNativeSession('stale-preflight-credential', '');
+        storedCredentials.set('cp6_player_id', authorization.credential());
         assert.equal(first.snapshot().socketPhase, connectionPhase.connecting);
         assert.equal(first.socketOpened(), true);
+        assert.equal(credentialReads.filter(key => key === 'cp6_player_id').length, 1);
         assert.deepEqual(sent, [
           new TextEncoder().encode(`0${build}\0${accountToken}\0${build}\0`),
         ]);
@@ -106,7 +123,6 @@ for (const configuration of ['diagnostic', 'release']) {
         assert.equal(Object.hasOwn(connected, 'accountToken'), false);
         assert.equal(Object.hasOwn(connected, 'connectionToken'), false);
         assert.equal(JSON.stringify(connected).includes(accountToken), false);
-        assert.deepEqual(persisted, []);
         assert.equal(first.socketMessage(new Uint8Array()), receiveStatus.malformed);
         assert.equal(first.snapshot().profileReady, false);
 
@@ -114,7 +130,11 @@ for (const configuration of ['diagnostic', 'release']) {
         assert.equal(second.setNetworkHost(bytes => {
           otherSent.push(bytes.slice());
           return true;
-        }, () => {}), true);
+        }), true);
+        assert(second.setNetworkSocketHost(() => true, () => true));
+        assert(second.setSettingsPreferencesHost(
+          () => false, () => assert.fail('Unavailable storage must not read'),
+          () => {}, () => {}, () => {}));
         second.beginNativeSession('', '');
         assert.equal(second.socketOpened(), true);
         assert.deepEqual(otherSent, [
@@ -132,7 +152,7 @@ for (const configuration of ['diagnostic', 'release']) {
         assert.equal(authorization.credential(), '');
         assert.equal(authorization.snapshot().canStartSession, false);
         first.dispose();
-        assert.equal(first.setNetworkHost(() => true, () => {}), false);
+        assert.equal(first.setNetworkHost(() => true), false);
         assert.equal(first.socketOpened(), false);
         assert.equal(first.socketMessage(new Uint8Array()), receiveStatus.disconnected);
       } finally {

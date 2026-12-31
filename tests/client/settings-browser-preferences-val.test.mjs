@@ -24,8 +24,10 @@ before(async () => {
     '-Iclient', '--bind', '--no-entry',
     'tests/client/settings-browser-preferences-val-driver.cpp',
     'client/browser/settings_preferences_host.cpp',
+    'client/browser/local_storage_host.cpp',
     'client/ui/settings_browser_preferences.cpp',
     'client/ui/settings_preferences.cpp',
+    'client/core/local_storage.cpp',
     'client/ui/settings_local_record.cpp',
     'client/net/packet_reader.cpp', 'client/net/packet_writer.cpp',
     '-sMODULARIZE=1', '-sEXPORT_ES6=1', '-sENVIRONMENT=node',
@@ -261,6 +263,29 @@ test('typed Realm and Language reactions do not cross into authorization', () =>
     assert.equal(Object.hasOwn(state.values, 'florrio_lang'), false);
     assert.equal(state.events.some(event => event[0] === 'schedule'), false);
     assert.equal(state.app.snapshot().realmPreparations, 1);
+  } finally {
+    state.dispose();
+  }
+});
+
+test('Settings and other native storage consumers share one cache and capability', () => {
+  const state = fixture();
+  try {
+    state.app.writeStorage('cp6_oauth2_state', 'synthetic-state');
+    state.values.cp6_oauth2_state = 'external-change';
+    assert.equal(state.app.readStorage('cp6_oauth2_state'), 'synthetic-state');
+    state.app.writeStorage('florrio_lang', 'zh_CN');
+    state.values.florrio_lang = 'external-change';
+    assert.equal(state.app.selectLanguage('zh_CN'), false);
+    assert.equal(state.events.filter(event => event[0] === 'storage').length, 3);
+    assert.equal(state.events.some(event => event[0] === 'read'), false);
+    assert.equal(state.app.selectLanguage(''), true);
+    assert.equal(state.app.readStorage('florrio_lang'), null);
+    state.app.writeStorage('prefix\0ignored', 'value\0ignored');
+    assert.equal(state.app.readStorage('prefix'), 'value');
+    assert.equal(state.values.prefix, 'value');
+    state.app.removeStorage('prefix\0ignored');
+    assert.equal(state.app.readStorage('prefix'), null);
   } finally {
     state.dispose();
   }

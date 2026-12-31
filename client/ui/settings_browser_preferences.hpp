@@ -11,6 +11,8 @@ class SettingsBrowserPreferences {
  public:
   SettingsBrowserPreferences(SettingsPreferenceStorageHost storage,
                              SettingsPreferencesCallbacks callbacks);
+  SettingsBrowserPreferences(core::LocalStorage& storage,
+                             SettingsPreferencesCallbacks callbacks);
   SettingsBrowserPreferences(const SettingsBrowserPreferences&) = delete;
   SettingsBrowserPreferences& operator=(const SettingsBrowserPreferences&) =
       delete;

@@ -1,8 +1,10 @@
 # Native Identity Operation Evidence
 
 This is a narrow recovery of the frozen original client's `f2347` identity
-operation. It does not implement browser authentication, command-92 or
-command-24 credential payloads, reliable transport, profile parsing or
+operation. It also includes the bounded command-24 writer and an isolated
+unchanged-original queue comparison added on December 30, 2026.
+It does not implement browser authentication, command-92 credential payloads,
+complete reliable transport, profile parsing or
 homepage rendering. No token or HTTP result is treated as profile readiness.
 
 ## Source Identity
@@ -137,7 +139,9 @@ the project HTTP authorization adapter is not implicitly converted into
 `oauth2_data_available`, `oauth2_login_available` or Passkey selection.
 Adapters need their own evidence before making those transitions.
 
-Only the proven `27` application-byte writer is included. The caller's
+The proven `27` application-byte writer is included; the later
+`net/oauth2_request.*` module supplies the separately verified `24` writer
+described below. The caller's
 existing reliable queue owns sequence allocation and envelope writing.
 No queue or new transport protocol is introduced. An insufficient bounded
 `PacketWriter` returns failure; it does not rearm the already-consumed
@@ -158,7 +162,58 @@ These native tests verify the recovered transition and writer only. They
 do not establish an original browser differential, successful project-server
 authentication, complete homepage startup or animation equivalence.
 
+## Command-24 Payload And Original Queue Comparison
+
+`client/net/oauth2_request.*` defines a borrowed, named `OAuth2LoginRequest`
+and writes its application command through the existing bounded
+`PacketWriter`. The owning startup bundle remains in `core/oauth2_callback`.
+Neither original memory layout nor a second reliable queue is introduced.
+
+The wire order is **provider, code, additional, redirect URI**, each a
+NUL-terminated byte string after opcode `24`. The four-string owner's logical
+order is provider, code, redirect URI, additional; blindly writing its member
+order would swap the final two fields.
+
+Original `f2249` initializes those owned values at dcmp 385192-385211.
+The temporary copies and string writes in `f2347` are dcmp 396467-396507;
+the instruction index confirms temporary construction at instructions
+710-783 and the four `f544` calls at 835, 856, 877 and 898.
+`f544` copies through the first NUL if present and otherwise appends one.
+The candidate reuses `PacketWriter::write_cstring`, including the existing
+embedded-NUL behavior.
+
+`tools/client/recovery/oauth2-request-probe.mjs` exports only unchanged
+original `f2249`, `f415` and `f2347`. The probe supplies synthetic native
+owners and pending credentials, marks the separate stored-account subsystem
+initialized and absent, and leaves Passkey mode idle. No stored credential
+decoder, integrity routine or protection is exercised.
+
+Thirty cases compare the actual original reliable queue's application bytes,
+sequence progression and one-shot latch against `IdentityOperation` plus the
+candidate writers. Coverage includes all pending/active/guest gate combinations
+at three initial sequences, plus empty, Apple, nonempty additional, embedded
+NUL, UTF-8 and long-field cases. `f2347` executes twice in each case; commands
+must not repeat. An eligible non-Passkey action produces `27` first, then
+`24` only when pending credentials and an active owner are present.
+
+- `reports/client/oauth2-request-differential-native-v1-20261230.json`:
+  30 cases, zero mismatches.
+- `reports/client/oauth2-request-differential-sdk-v1-20261230.json`:
+  30 cases, zero mismatches.
+
+All original code/data sections are hash-verified unchanged. This is an
+isolated original-function execution with synthetic objects, not natural
+startup, a physical socket comparison, or real server authorization.
+
+`tests/client/oauth2-request-core.test.cpp` additionally checks every output
+capacity below/exactly at a complete request, sentinel preservation, no
+identity-latch rearming after a bounded writer failure, and an owned Apple
+callback-to-initialization/login sequence. Native ASan/UBSan and pinned SDK
+programs pass. Candidate capacity failure is a safety boundary, not a claim
+of equivalence to original allocation failure.
+
 Remaining gaps are the shared identity initialization's complete lifecycle,
-the `92` and `24` credential types and effects, Passkey success and complete
-login-choice reset ownership, the production reliable queue integration and
-the native profile reader.
+the `92` credential type/effects, pending-credential mutation beyond startup,
+Passkey success and complete login-choice reset ownership, production reliable
+queue integration and complete native profile/page acceptance. The new writer
+is not yet wired into the browser target.

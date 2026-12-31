@@ -74,9 +74,10 @@ void references_and_mapping() {
       "Range={#List:1-2}\nTail={#List:1-}\n"
       "Constant=ok\nEmptyTail={#Constant:1-}\n"
       "Descending={#Constant:2-1}\nClipped={#List:1-99}\n"
-      "EmptySelected=\n");
+      "EmptySelected=\nFailedSelected={3}\nPartialSelected=local {3}\n");
   catalog.load("en_US", "empty-fallback.txt",
-      "EmptySelected=English fallback\n");
+      "EmptySelected=English fallback\nFailedSelected=recovered {0}\n"
+      "PartialSelected=English {0}\n");
   assert(catalog.select_locale("xx"));
   const Arguments one{std::string("name")};
   expect(catalog.translate("Shared", one), "Local name");
@@ -96,6 +97,13 @@ void references_and_mapping() {
   expect(catalog.translate("EmptyTail", one), "ok");
   expect(catalog.translate("Descending", three), "ok");
   expect(catalog.translate("EmptySelected", one), "English fallback");
+  const auto failed_selected = catalog.translate("FailedSelected", one);
+  assert(failed_selected.text == "recovered name");
+  assert(failed_selected.error == TranslationError::invalid_argument);
+  assert(failed_selected.errors == 1);
+  const auto partial_selected = catalog.translate("PartialSelected", one);
+  assert(partial_selected.text == "local ");
+  assert(partial_selected.error == TranslationError::invalid_argument);
   assert(catalog.format("{#Constant:9}", three).error ==
          TranslationError::invalid_argument);
   const auto invalid = catalog.format("before {3} after", three);
@@ -196,6 +204,18 @@ void embedded_templates() {
          "The Unique Rose has been forged!");
   assert(catalog.format("{0:rarity:is-unique}", rose).error ==
          TranslationError::invalid_argument);
+  assert(catalog.select_locale("pt_BR"));
+  const Arguments fragment{
+      TranslationEntity{TranslationEntity::Kind::petal, 94, 0}};
+  const auto fragment_name = catalog.translate("UI/Petal/SortName", fragment);
+  assert(fragment_name.text == "Fragment");
+  assert(fragment_name.error == TranslationError::invalid_argument);
+  const Arguments mjolnir{
+      TranslationEntity{TranslationEntity::Kind::petal, 94, 9}};
+  const auto unique_name = catalog.translate("UI/Petal/SortName", mjolnir);
+  assert(unique_name.text == "Mj\u00f6lnir");
+  assert(unique_name.error == TranslationError::invalid_argument);
+  assert(catalog.select_locale("en_US"));
   const Arguments unknown{
       TranslationEntity{TranslationEntity::Kind::petal, 999, 255}};
   expect(catalog.format("{0:base}/{0:rarity}", unknown), "none/?");

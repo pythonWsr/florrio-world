@@ -162,6 +162,21 @@ void path_fill_rules_match_the_host_bits() {
   expect_bytes(commands, expected);
 }
 
+void text_stops_at_the_first_nul_without_losing_command_alignment() {
+  static CanvasCommands commands;
+  commands.reset();
+  constexpr std::string_view text{"before\0after", 12};
+  commands.fill_text(7, text, 0, 0);
+  commands.stroke_text(7, std::string_view{"\0x", 2}, 0, 0);
+  commands.save(7);
+  constexpr std::array<std::uint8_t, 39> expected{
+      40, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      'b', 'e', 'f', 'o', 'r', 'e', 0,
+      41, 7, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+      3, 7, 0, 0, 0};
+  expect_bytes(commands, expected);
+}
+
 }  // namespace
 
 int main() {
@@ -172,4 +187,5 @@ int main() {
   image_payload_length_is_little_endian_and_not_terminated();
   image_payload_can_fill_the_command_capacity();
   path_fill_rules_match_the_host_bits();
+  text_stops_at_the_first_nul_without_losing_command_alignment();
 }

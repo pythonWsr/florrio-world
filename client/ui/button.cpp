@@ -31,8 +31,9 @@ ButtonColors button_colors(ButtonColor color, const ButtonControl* control,
   const bool current = pointer.generation == generation;
   const bool down = current &&
                     (pointer.primary_down || control->keyboard_activation_down ||
-                     pointer.primary_released || control->active_touches != 0 ||
-                     control->released_touches != 0);
+                     pointer.primary_released ||
+                     control->active_touch_count() != 0 ||
+                     control->released_touch_count() != 0);
   if (!active && !down && (!current || !pointer.hovered)) return result;
 
   const float highlight = active || down ? 0.0f : 25.5f;
@@ -46,6 +47,7 @@ ButtonColors button_colors(ButtonColor color, const ButtonControl* control,
 void register_button(input::InputRegistry& registry, ButtonControl& control,
                      const ButtonView& view) {
   control.interaction_registered = true;
+  control.target.cursor = input::CursorStyle::pointer;
   registry.register_target(
       control.target, input::rectangle(view.transform, view.x, view.y,
                                        view.width, view.height));

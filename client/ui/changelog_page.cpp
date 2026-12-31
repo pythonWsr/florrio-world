@@ -120,6 +120,27 @@ bool inside_clip(const CheckboxClip& clip, input::Point point) noexcept {
 
 }  // namespace
 
+void advance_changelog_panel(ChangelogPanelMotion& motion, float elapsed_ms,
+                             bool open) noexcept {
+  constexpr double rate_per_ms = -0x1.5ea0304af4705p-6;
+  const double target = open ? 1.0 : 0.0;
+  const double previous = motion.alpha;
+  const double raw = std::expm1(static_cast<double>(elapsed_ms) * rate_per_ms);
+  const double weight = raw > 0.0 ? 0.0 : std::min(-raw, 1.0);
+  double next = (target - previous) * weight + previous;
+  if (weight > 0.0 && next == previous)
+    next = std::nextafter(previous, target);
+  motion.alpha = static_cast<float>(next);
+}
+
+bool changelog_panel_visible(ChangelogPanelMotion motion) noexcept {
+  return motion.alpha > 0.0f;
+}
+
+bool changelog_panel_interactive(ChangelogPanelMotion motion, bool open) noexcept {
+  return open && !(static_cast<double>(motion.alpha) < 0.9);
+}
+
 ChangelogPage::ChangelogPage(render::TextMeasurer& measurer,
                              render::TextMeasurementHost host,
                              core::ScalarClock clock)
@@ -128,6 +149,10 @@ ChangelogPage::ChangelogPage(render::TextMeasurer& measurer,
       clock_(clock),
       source_(core::changelog_resource("en_US")) {
   close_.target.id = close_target_id;
+  close_.target.cursor = input::CursorStyle::pointer;
+  scroll_target_.id = {0x43485343u};
+  scroll_target_.gesture_target = true;
+  scroll_target_.accepts_wheel = true;
   title_ = "Changelog";
   bottom_label_ = "Older changelog entries not available";
 }
@@ -142,6 +167,23 @@ void ChangelogPage::set_bottom_label(std::string_view text) {
 
 void ChangelogPage::set_source(std::string_view source) {
   source_ = std::string(source);
+  document_ = nullptr;
+  invalidate_layout();
+}
+
+void ChangelogPage::bind_document(
+    const core::ChangelogDocument& document) noexcept {
+  if (document_ == &document) return;
+  document_ = &document;
+  invalidate_layout();
+}
+
+void ChangelogPage::unbind_document() noexcept {
+  document_ = nullptr;
+  invalidate_layout();
+}
+
+void ChangelogPage::invalidate_layout() noexcept {
   layout_dirty_ = true;
   scroll_ = {};
   scrollbars_ = {};
@@ -151,7 +193,9 @@ void ChangelogPage::set_source(std::string_view source) {
 
 void ChangelogPage::rebuild_layout() {
   using namespace core;
-  const auto document = parse_changelog(source_);
+  const auto owned_document =
+      document_ ? ChangelogDocument{} : parse_changelog(source_);
+  const auto& document = document_ ? *document_ : owned_document;
   sections_.clear();
   float y = first_heading_baseline;
   for (const auto& entry : document.entries) {
@@ -181,8 +225,10 @@ void ChangelogPage::rebuild_layout() {
 }
 
 void ChangelogPage::advance_scroll(
-    const UiViewport& viewport, const input::PointerFrame& pointer,
-    input::Point wheel, double delta_ms, UiDevice device, bool interactive,
+    const UiViewport& viewport, input::InputRegistry& registry,
+    const input::PointerFrame& pointer,
+    input::Point wheel, double delta_ms, UiDevice device, bool touch_physics,
+    bool interactive,
     input::Point panel_origin) noexcept {
   const float logical_x =
       viewport.scale > 0.0f ? pointer.position.x / viewport.scale : 0.0f;
@@ -191,36 +237,49 @@ void ChangelogPage::advance_scroll(
   const input::Point viewport_origin{panel_origin.x + content_left,
                                      panel_origin.y + content_top};
   const CheckboxExtent viewport_size{content_width, content_viewport_height};
-  const bool inside_viewport =
-      logical_x >= viewport_origin.x &&
-      logical_x <= viewport_origin.x + viewport_size.width &&
-      logical_y >= viewport_origin.y &&
-      logical_y <= viewport_origin.y + viewport_size.height;
-  const SettingsScrollPointerId pointer_id{
-      SettingsScrollPointerId::Kind::mouse, 0};
-  const SettingsScrollPointer pointer_entry{pointer_id, {logical_x, logical_y}};
-  std::array<SettingsScrollPointer, 1> live{pointer_entry};
-  std::span<const SettingsScrollPointer> live_span;
+  scroll_pointers_.clear();
+  const auto valid = [](input::Point point) noexcept {
+    return std::isfinite(point.x) && std::isfinite(point.y) &&
+           point.x >= 0.0f && point.y >= 0.0f;
+  };
+  const auto mouse_id =
+      SettingsScrollPointerId{SettingsScrollPointerId::Kind::mouse, -1};
+  if (valid(pointer.position))
+    scroll_pointers_.push_back({mouse_id, {logical_x, logical_y}});
+  std::optional<SettingsScrollPointer> owned_touch;
+  std::size_t owned_touch_count = 0;
+  for (const auto& contact : registry.touch_contacts()) {
+    if (contact.gesture_target != &scroll_target_) continue;
+    const auto id = SettingsScrollPointerId{
+        SettingsScrollPointerId::Kind::touch,
+        contact.point.identifier.value};
+    owned_touch = SettingsScrollPointer{
+        id,
+        {contact.point.position.x / viewport.scale,
+         contact.point.position.y / viewport.scale}};
+    scroll_pointers_.push_back(*owned_touch);
+    ++owned_touch_count;
+  }
+  const std::span<const SettingsScrollPointer> live_span = scroll_pointers_;
   std::optional<SettingsScrollPointer> sole;
-  if (interactive && pointer.primary_down &&
-      (inside_viewport || capture_.pointer)) {
-    live_span = live;
-    sole = pointer_entry;
+  if (interactive) {
+    if (owned_touch_count == 1 && owned_touch) sole = owned_touch;
   }
   const auto movement =
       advance_settings_scroll_capture(capture_, scroll_, {sole, live_span});
-  const bool current_input = pointer.primary_down ||
-                             pointer.primary_pressed || wheel.x != 0.0f ||
-                             wheel.y != 0.0f;
+  const auto& direct = scroll_target_.pointer;
+  const bool direct_interaction =
+      settings_scroll_direct_interaction(direct, registry.generation());
+  const bool current_input = direct.generation == registry.generation();
   advance_settings_scroll(
       scroll_,
       {.viewport = viewport_size,
        .content = {content_width, content_height_},
        .elapsed_ms = delta_ms,
-       .touch_physics = false,
+       .touch_physics = touch_physics,
        .current_input = current_input,
-       .direct_pointer_interaction = sole.has_value(),
-       .wheel_target = interactive,
+       .direct_pointer_interaction = direct_interaction,
+       .wheel_target = interactive && registry.wheel_target() == &scroll_target_,
        .wheel_delta = wheel.y,
        .pointer_movement = movement,
        .horizontal_scrollbar_dragged =
@@ -235,18 +294,18 @@ void ChangelogPage::advance_scroll(
       .surface_pixels = viewport.pixels,
       .render_scale = viewport.scale,
       .device = device,
-      .desktop_pointer_available = true,
+      .desktop_pointer_available = !touch_physics,
       .elapsed_ms = delta_ms,
       .clock = clock_,
       .pointers = live_span,
   };
-  if (interactive && pointer.primary_pressed) {
+  if (interactive && !touch_physics && pointer.primary_pressed) {
     if (inside_clip(last_scrollbars_.horizontal.bounds,
                     {logical_x, logical_y}))
-      bars.activated_horizontal = pointer_id;
+      bars.activated_horizontal = mouse_id;
     if (inside_clip(last_scrollbars_.vertical.bounds,
                     {logical_x, logical_y}))
-      bars.activated_vertical = pointer_id;
+      bars.activated_vertical = mouse_id;
   }
   last_scrollbars_ =
       advance_settings_scrollbars(scrollbars_, scroll_, bars);
@@ -256,21 +315,38 @@ void ChangelogPage::frame(
     render::CanvasCommands& commands, input::InputRegistry& registry,
     PageSelection& selection, const UiViewport& viewport, double delta_ms,
     const input::PointerFrame& pointer, input::Point wheel, UiDevice device,
-    std::uint32_t surface) {
-  if (layout_dirty_) rebuild_layout();
+    std::uint32_t surface, const SettingsInputFacts& facts,
+    SettingsInputMode mode) {
   const bool open = selection.current == changelog_page;
-  advance_settings_panel(panel_motion_, static_cast<float>(delta_ms), open);
-  if (!settings_panel_visible(panel_motion_)) {
+  const bool touch_physics = settings_touch_layout(facts, mode);
+  advance_changelog_panel(panel_motion_, static_cast<float>(delta_ms), open);
+  if (open && callbacks_.mark_read) callbacks_.mark_read(callbacks_.context);
+  if (!changelog_panel_visible(panel_motion_)) {
     rendered_ = false;
     return;
   }
+  if (layout_dirty_) rebuild_layout();
   const float alpha =
       std::clamp(static_cast<float>(panel_motion_.alpha), 0.0f, 1.0f);
-  const bool interactive = settings_panel_interactive(panel_motion_, open);
+  const bool interactive = changelog_panel_interactive(panel_motion_, open);
   const input::Point panel_origin{
       panel_left + closed_offset * (1.0f - alpha), panel_top};
-  advance_scroll(viewport, pointer, wheel, delta_ms, device, interactive,
-                 panel_origin);
+  if (interactive) {
+    const auto root = root_transform(viewport);
+    scroll_target_.clip = {
+        (panel_origin.x + content_left) * viewport.scale,
+        (panel_origin.y + content_top) * viewport.scale,
+        (panel_origin.x + content_left + content_width) * viewport.scale,
+        (panel_origin.y + content_top + content_viewport_height) *
+            viewport.scale};
+    registry.register_target(
+        scroll_target_,
+        input::rectangle(root, panel_origin.x + content_left,
+                         panel_origin.y + content_top, content_width,
+                         content_viewport_height));
+  }
+  advance_scroll(viewport, registry, pointer, wheel, delta_ms, device, touch_physics,
+                 interactive, panel_origin);
 
   const auto root = root_transform(viewport);
   const auto panel = translated(root, panel_origin.x, panel_origin.y);
@@ -395,7 +471,7 @@ void ChangelogPage::frame(
   if (interactive && open) {
     const auto& activation = close_.target.pointer;
     if (activation.generation == registry.generation() &&
-        activation.primary_released) {
+        (activation.primary_released || activation.released_touches != 0)) {
       (void)dismiss_page(selection, changelog_page);
     }
   }
@@ -405,6 +481,7 @@ void ChangelogPage::frame(
 void ChangelogPage::release(render::CanvasCommands& commands,
                             input::InputRegistry& registry) noexcept {
   if (close_.interaction_registered) registry.forget_target(close_.target);
+  registry.forget_target(scroll_target_);
   close_.interaction_registered = false;
   capture_ = {};
   scrollbars_ = {};

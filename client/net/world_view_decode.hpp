@@ -73,6 +73,21 @@ struct WorldViewObserver {
   }
 };
 
+struct WorldViewReferenceObserver {
+  void* context{};
+  std::uint32_t (*on_assign)(
+      void*, std::optional<std::size_t> index, std::uint32_t target) noexcept{};
+  void (*on_resize)(void*, std::size_t count) noexcept{};
+
+  [[nodiscard]] std::uint32_t assign(
+      std::optional<std::size_t> index, std::uint32_t target) const noexcept {
+    return on_assign ? on_assign(context, index, target) : target;
+  }
+  void resize(std::size_t count) const noexcept {
+    if (on_resize) on_resize(context, count);
+  }
+};
+
 enum class WorldViewDecodeStatus {
   complete,
   unknown_field,
@@ -96,13 +111,16 @@ inline constexpr std::size_t maximum_view_references = 65536;
 // Full updates additionally identify the first-value initialization path.
 [[nodiscard]] WorldViewDecodeResult decode_view_full(
     PacketReader& reader, WorldViewState& state,
-    WorldViewObserver observer = {}) noexcept;
+    WorldViewObserver observer = {},
+    WorldViewReferenceObserver references = {}) noexcept;
 [[nodiscard]] WorldViewDecodeResult decode_view_field(
     PacketReader& reader, WorldViewState& state, std::uint32_t field,
-    WorldViewObserver observer = {}) noexcept;
+    WorldViewObserver observer = {},
+    WorldViewReferenceObserver references = {}) noexcept;
 [[nodiscard]] WorldViewDecodeResult decode_view_sparse(
     PacketReader& reader, WorldViewState& state,
-    WorldViewObserver observer = {}) noexcept;
+    WorldViewObserver observer = {},
+    WorldViewReferenceObserver references = {}) noexcept;
 void reset_world_view(WorldViewState& state) noexcept;
 
 }  // namespace florr::client::net

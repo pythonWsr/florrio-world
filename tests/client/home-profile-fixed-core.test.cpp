@@ -155,6 +155,9 @@ void packed_flags_signed_limits_and_discarded_integer_are_independent() {
         assert_values(*result.fields, expected);
         assert(result.fields->overrides_nickname_level_threshold() ==
                (expected.packed_flags[1] || expected.packed_flags[2]));
+        assert(result.fields->discord_linked() == expected.packed_flags[1]);
+        assert(result.fields->apple_linked() == expected.packed_flags[2]);
+        assert(result.fields->passkey_linked() == expected.packed_flags[3]);
         assert(result.fields->suppresses_passkey_prompt() ==
                expected.packed_flags[3]);
         assert(result.cursor == bytes.size());

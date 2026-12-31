@@ -93,20 +93,23 @@ gate.
 
 ## Supported Homepage Data
 
-The ordinary server `start_page_records` path emits full radius/transform,
-map resource `40`, clock `92/94`, camera `47/50`, view `44/51/52`, and
-normally shop `36/37`. The test uses these actual C++ server writers.
+The ordinary homepage fixture contains full radius/transform, map resource
+`40`, clock `92/94`, camera `47/50`, view `44/51/52`, and shop `36/37`.
+Its literal bytes were consumed by unchanged original `f1568`. The semantic
+test no longer includes or invokes current-server writers: bounded,
+test-local `PacketWriter` helpers construct the lifecycle fixtures, and the
+ordinary six-record fixture retains the independently verified bytes.
 
-One complete six-record server-generated snapshot is consumed by unchanged
+One complete six-record snapshot is consumed by unchanged
 original `f1568` and by `HomeWorld`. The resulting radius, position, angle,
-parent, arrival flag, map resource kind/seed, camera, zoom, view flags,
+map handle, arrival flag, map resource kind/seed, camera, zoom, view flags,
 Unix/monotonic clocks, ten shop descriptor/discount pairs, and rotation
 deadline are exactly equal.
 
 Recovered typed data:
 
 - Full radius: flags byte then normalized float.
-- Full transform: normalized `x`, normalized `y`, parent handle, fixed-width
+- Full transform: normalized `x`, normalized `y`, map handle, fixed-width
   angle multiplied by exact double `0x1.922147658a371p-14`.
 - Sparse transform: fields `29`, `30`, `32`, delegated to the existing typed
   transform decoder.
@@ -119,6 +122,13 @@ Recovered typed data:
   descriptors and varuint discounts narrowed to a byte.
 - Rotation `37`, Unix `92`, monotonic milliseconds `94`: normalized doubles.
   Nonfinite and subnormal inputs normalize to positive zero.
+
+The Transform payload's handle is its intrusive map reference, also updated by
+sparse field `31` in the original. It is not the composition parent: that
+separate relation belongs to the entity header's linked component and is read
+after the full component payloads. `HomeWorldTransform::map_handle` retains the
+decoded wire identity; map-reference lifetime resolution and header relation
+support are not added by this semantic naming correction.
 
 Shop fields `36/37` install component `9`; Unix/monotonic fields `92/94`
 install inline component `25`. Both use the same original backing allocation,
@@ -221,9 +231,11 @@ An epoch mismatch returns without resetting. The host resets before first
 epoch adoption or a higher epoch, and retains the world on physical socket
 close or same-epoch resume. See `home-transport-lifecycle-evidence.md`.
 
-Wire handles in transform/view fields remain typed raw identities. Pending
-reference resolution, deletion-side intrusive reference behavior, camera
-interpolation, map asset loading, and rendering are not claimed complete.
+The standalone view decoder retains raw wire identities. `HomeWorld` now
+separately owns requested view identities, resolved values and pending-reference
+lifetimes; see [Reference Lifetimes](home-world-lifetime-evidence.md).
+Transform map references, camera interpolation, map asset loading and rendering
+remain incomplete.
 Rift field `71` remains unsupported. These controlled queue comparisons do
 not constitute a browser Hello/account authorization acceptance.
 
@@ -237,7 +249,11 @@ node tools/client/recovery/home-world-probe.mjs \
 
 The probe compiles/runs `tests/client/home-world-core.test.cpp` with strict
 warnings, compares ten view/tick and six independent shop/time lifecycle
-cases, and compares the complete server-generated ordinary homepage fixture.
+cases, and compares the complete ordinary homepage fixture. The recovery test
+and original/candidate probe compile with `-Iclient`, `-fno-exceptions`, and
+`-fno-rtti`, without server headers, server include roots, or server libraries.
+The current server remains a separate black-box interoperability target, not
+the source of client behavior or the semantic fixture implementation.
 Core assertions also cover unsupported boundaries, second same-component
 owners, retained mutations, old/equal ticks, epoch reset, installed-component
 full walks, and every truncated prefix of a valid frame. No original

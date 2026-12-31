@@ -114,14 +114,23 @@ test('browser builds use typed bindings without public heap interfaces', async (
 });
 
 test('browser dependency manifests exclude frozen and retired host bridges', async () => {
-  const excluded = /(?:original_canvas|linear_memory|host\/abi\.cpp|host\/browser_runtime\.cpp|host\/keyboard_runtime\.cpp|\/reference\/|\/goals\/)/;
+  const excluded = /(?:original_canvas|linear_memory|host\/abi\.cpp|host\/browser_runtime\.cpp|host\/keyboard_runtime\.cpp|\/reference\/|\/goals\/|(?:^|\/)server\/)/;
   for (const { output, manifest } of Object.values(candidates)) {
     assert(manifest.sources.includes('client/host/home_browser.cpp'));
     assert(manifest.sources.includes('client/browser/home_scene.cpp'));
+    for (const source of ['browser/session_world.cpp',
+      'browser/snapshot_playback.cpp', 'world/camera.cpp',
+      'world/transform.cpp', 'world/transform_owner.cpp',
+      'input/gameplay_input.cpp', 'net/gameplay_input_command.cpp',
+      'ui/petal_card_layer_owner.cpp']) {
+      assert(manifest.sources.includes(`client/${source}`));
+    }
     assert(manifest.sources.includes('client/browser/title_scene.cpp'));
     assert(manifest.sources.includes('client/browser/home_background.cpp'));
     assert(manifest.sources.includes('client/browser/home_toolbar_renderer.cpp'));
     assert(manifest.sources.includes('client/browser/login_icons.cpp'));
+    assert(manifest.sources.includes('client/core/local_storage.cpp'));
+    assert(manifest.sources.includes('client/browser/local_storage_host.cpp'));
     assert(manifest.sources.includes('client/ui/login_icon_paths.cpp'));
     assert(manifest.sources.every(file => !excluded.test(file)));
     assert(manifest.dependencies.every(file => !excluded.test(file.path)));
@@ -131,15 +140,52 @@ test('browser dependency manifests exclude frozen and retired host bridges', asy
       assert.equal(bytes.length, asset.bytes);
       assert.equal(hash(bytes), asset.sha256);
     }
-    for (const expected of ['home_text_runtime.mjs', 'home_nickname_input_runtime.mjs',
-      'assets/fonts/Ubuntu-B.ttf', 'assets/fonts/ubuntu-LICENCE.txt',
+    for (const expected of ['assets/fonts/Ubuntu-B.ttf', 'assets/fonts/ubuntu-LICENCE.txt',
       'assets/icons/favicon-16x16.png', 'assets/icons/favicon-32x32.png',
-      'assets/icons/apple-touch-icon.png']) {
-      assert(manifest.assets.some(asset => asset.path === expected));
+      'assets/icons/apple-touch-icon.png', 'third_party/utf8proc/LICENSE.md']) {
+      const embedded = manifest.embeddedAssets.find(asset => asset.path === `client/${expected}`);
+      assert(embedded);
+      const original = await fs.readFile(new URL(`../../client/${expected}`, import.meta.url));
+      assert.equal(embedded.sha256, hash(original));
+      const linked = await fs.readFile(path.join(output, 'client.mjs'), 'utf8');
+      assert(linked.includes(/\.(txt|md)$/.test(expected)
+        ? original.toString('utf8') : original.toString('base64')));
+      await assert.rejects(fs.stat(path.join(output, expected)), { code: 'ENOENT' });
       assert(manifest.inputs.some(input => input.path ===
         `client/${expected}` || input.path === `client/host/${expected}`));
     }
-    for (const retired of ['canvas-host.mjs', 'canvas-runtime.mjs', 'socket-runtime.mjs']) {
+    assert.equal(manifest.runtime.browserEntry, 'client.mjs');
+    assert.equal(typeof (await import(pathToFileURL(path.join(output, 'client.mjs')).href)).startHome,
+      'function');
+    assert.deepEqual(manifest.runtime.linkedBrowserHosts, [
+      'client/host/home_assets_runtime.mjs',
+      'client/host/home_canvas_runtime.mjs',
+      'client/host/home_text_runtime.mjs',
+      'client/host/discovery_runtime.mjs',
+      'client/host/home_io_runtime.mjs',
+      'client/host/home_nickname_input_runtime.mjs',
+      'client/host/home_passkey_runtime.mjs',
+      'client/host/home_settings_preferences_runtime.mjs',
+      'client/host/oauth2_browser_effects.mjs',
+      'client/browser/home_runner.mjs',
+    ]);
+    assert.deepEqual(manifest.runtime.clientArtifacts, ['client.mjs', 'client.wasm']);
+    assert.equal(manifest.runtime.resourceCarrier, 'client.mjs');
+    assert.deepEqual(manifest.assets.map(asset => asset.path), ['index.html']);
+    for (const source of manifest.runtime.linkedBrowserHosts)
+      assert(manifest.inputs.some(input => input.path === source));
+    assert(manifest.assets.every(asset => !/\.[cm]?js$/.test(asset.path)));
+    const entry = await fs.readFile(path.join(output, 'index.html'), 'utf8');
+    assert.match(entry, /src="\.\/client\.mjs"/);
+    assert(!entry.includes('assets/'));
+    for (const retired of ['canvas-host.mjs', 'canvas-runtime.mjs', 'socket-runtime.mjs',
+      'home_runner.mjs', 'home_canvas_runtime.mjs', 'home_text_runtime.mjs',
+      'discovery_catalog.mjs',
+      'discovery_runtime.mjs',
+      'home_io_runtime.mjs', 'home_nickname_input_runtime.mjs',
+      'home_passkey_runtime.mjs', 'home_settings_preferences_runtime.mjs',
+      'oauth2_browser_effects.mjs',
+      'home_assets_runtime.mjs', 'home_embedded_assets.mjs']) {
       await assert.rejects(fs.stat(path.join(output, retired)), { code: 'ENOENT' });
     }
     assert.equal(manifest.compiler.lockSha256,
@@ -156,6 +202,10 @@ test('browser manifests do not claim homepage or authorization acceptance', () =
     assert(manifest.limitations.some(value => /not yet accepted/.test(value)));
     assert(manifest.limitations.some(value => /account UI.*not yet accepted/.test(value)));
     assert(manifest.runtime.publicExports.includes('HomeAuthorization'));
+    assert.equal(manifest.runtime.authorizationFlow, 'project-preview-adapter');
+    assert.equal(manifest.runtime.originalAuthorizationComplete, false);
+    assert.equal(manifest.runtime.discoverySelection, 'native-ten-echo-race');
+    assert(manifest.limitations.some(value => /preview adapters.*not recovered original/.test(value)));
   }
 });
 

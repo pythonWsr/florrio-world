@@ -15,6 +15,7 @@ export const settingsDropdownSources = [
   'client/ui/checkbox.cpp', 'client/render/canvas_commands.cpp',
   'client/input/registry.cpp', 'client/input/rectangle.cpp',
   'client/ui/settings_scroll.cpp', 'client/ui/settings_scrollbars.cpp',
+  'client/ui/settings_scroll_input.cpp',
   'client/ui/viewport.cpp',
 ];
 const driver = 'tests/client/settings-dropdown-candidate-driver.cpp';

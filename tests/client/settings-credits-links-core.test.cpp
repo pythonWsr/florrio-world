@@ -106,7 +106,7 @@ void feedback_is_not_keyboard_or_incomplete_touch_activation() {
   auto& privacy = fixture.owner.control(ui::SettingsCreditsLink::privacy_policy);
   privacy.target.pointer.generation = fixture.registry.generation();
   privacy.keyboard_activation_down = true;
-  privacy.active_touches = 2;
+  privacy.target.pointer.active_touches = 2;
   fixture.paint();
   assert(fixture.actions.empty());
   assert(ui::button_colors({170, 170, 170}, &privacy,
@@ -114,8 +114,8 @@ void feedback_is_not_keyboard_or_incomplete_touch_activation() {
          (ui::ButtonColor{153, 153, 153}));
   fixture.registry.clear_registrations();
   privacy.keyboard_activation_down = false;
-  privacy.active_touches = 0;
-  privacy.released_touches = 1;
+  privacy.target.pointer.active_touches = 0;
+  privacy.target.pointer.released_touches = 1;
   fixture.paint();
   assert(fixture.actions.size() == 1);
   fixture.actions.clear();

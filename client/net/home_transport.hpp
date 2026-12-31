@@ -13,6 +13,10 @@
 #include <string>
 #include <vector>
 
+namespace florr::client::core {
+class LocalStorage;
+}
+
 namespace florr::client::net {
 
 enum class HomeMessageKind : std::uint8_t {
@@ -53,18 +57,35 @@ enum class HomeReceiveStatus : std::uint8_t {
   disconnected,
 };
 
+struct HomeReceiveObserver {
+  void* context{};
+  void (*before_message)(void*){};
+  void (*receipt_ready)(void*, std::span<const std::uint8_t>){};
+};
+
+struct HomeSocketTransportEffects {
+  void* context{};
+  bool (*present)(void*){};
+  // Readiness is checked before the codec is advanced.
+  bool (*ready)(void*){};
+  bool (*send)(void*, std::span<const std::uint8_t> bytes){};
+};
+
 // Owns physical codec state, the logical request queue and bounded wire events.
 // Applying profile/settings and browser effects belongs to their typed owners.
 class HomeTransport {
  public:
   using Bytes = wire::Codec::Bytes;
 
-  void begin(std::string account_token, std::string connection_token = {});
+  void begin(std::string connection_token = {});
   void reconnect();
-  std::optional<Bytes> opened();
+  bool opened(core::LocalStorage& storage, HomeSocketTransportEffects effects);
   void closed() noexcept;
-  HomeReceiveStatus receive(std::span<const std::uint8_t> bytes);
+  HomeReceiveStatus receive(std::span<const std::uint8_t> bytes,
+                            HomeReceiveObserver observer = {});
+  void consume_snapshot_header(std::uint32_t tick, std::uint32_t acknowledgment);
   std::optional<std::uint32_t> enqueue(std::span<const std::byte> command);
+  // The enclosing session flushes after applying queued world effects.
   std::vector<Bytes> take_outgoing();
   std::vector<HomeMessage> take_messages();
 
@@ -86,18 +107,17 @@ class HomeTransport {
     std::vector<std::byte> command;
     bool sent{};
   };
-  bool send_receipt(std::uint8_t opcode, std::uint32_t value);
+  bool send_receipt(std::uint8_t opcode, std::uint32_t epoch,
+                    std::uint32_t value, HomeReceiveObserver observer);
   bool flush_requests();
   void reset_physical_connection() noexcept;
   void reset_logical_session() noexcept;
   HomeReceiveStatus reliable(std::span<const std::uint8_t> frame,
                              std::size_t header_bytes);
-  HomeReceiveStatus snapshot(std::span<const std::uint8_t> frame,
-                             std::size_t header_bytes);
+  HomeReceiveStatus snapshot(std::span<const std::uint8_t> frame);
 
   wire::Codec codec_{};
   HomeConnectionPhase phase_{};
-  std::string account_token_;
   std::string connection_token_;
   std::deque<Request> requests_;
   std::vector<Bytes> outgoing_;

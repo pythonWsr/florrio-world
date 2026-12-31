@@ -239,15 +239,26 @@ namespace {
 void paint_checkbox_text(render::CanvasCommands& commands,
                          const CheckboxCanvasState& state,
                          const CheckboxTextView& view,
-                         bool reapply_font) noexcept {
+                         render::TextMeasurer* measurer = nullptr) noexcept {
   const auto text_extent = measure_checkbox_text(view.metrics);
-  const auto bounds = view.font_bounds.value_or(
-      checkbox_fallback_font_bounds(view.metrics.font_size));
-  const float x = view.left + text_extent.width * 0.5f;
-  const float font_center = (bounds.top + bounds.bottom) * -0.5f;
-  const float y = view.top + static_cast<float>(
-      static_cast<double>(font_center) +
-      static_cast<double>(text_extent.height * 0.5f));
+  const float half_width = text_extent.width * 0.5f;
+  const float x = measurer ? half_width : view.left + half_width;
+  const auto baseline = [&]() noexcept {
+    CheckboxFontBounds bounds;
+    if (measurer) {
+      const auto measured = measurer->font_bounds(view.metrics.font_size);
+      bounds = {measured.top, measured.bottom};
+    } else {
+      bounds = view.font_bounds.value_or(
+          checkbox_fallback_font_bounds(view.metrics.font_size));
+    }
+    float center = (bounds.top + bounds.bottom) * -0.5f;
+    if (measurer) center += 0.0f;
+    const float y = static_cast<float>(
+        static_cast<double>(center) +
+        static_cast<double>(text_extent.height * 0.5f));
+    return measurer ? y : view.top + y;
+  };
 
   commands.set_font_size(view.context, view.metrics.font_size);
   if (!state.round_join_cached) {
@@ -257,7 +268,7 @@ void paint_checkbox_text(render::CanvasCommands& commands,
     commands.set_line_cap(view.context, render::LineCap::round);
   }
   commands.set_text_align(view.context, render::TextAlign::center);
-  if (reapply_font)
+  if (measurer)
     commands.set_font_size(view.context, view.metrics.font_size);
   commands.set_line_width(
       view.context, view.metrics.font_size * view.metrics.outline_ratio);
@@ -266,9 +277,9 @@ void paint_checkbox_text(render::CanvasCommands& commands,
   const auto fill = view.palette.apply(view.fill);
   commands.set_fill_color(view.context, fill[0], fill[1], fill[2]);
   if (view.metrics.outline_ratio > 0.0f) {
-    commands.stroke_text(view.context, view.text, x, y);
+    commands.stroke_text(view.context, view.text, x, baseline());
   }
-  commands.fill_text(view.context, view.text, x, y);
+  commands.fill_text(view.context, view.text, x, baseline());
   commands.begin_path(view.context);
 }
 }  // namespace
@@ -278,7 +289,7 @@ void render_checkbox_text(render::CanvasCommands& commands,
                           const CheckboxTextView& view) noexcept {
   if (view.text.empty()) return;
   commands.save(view.context);
-  paint_checkbox_text(commands, state, view, false);
+  paint_checkbox_text(commands, state, view);
   commands.restore(view.context);
 }
 
@@ -291,7 +302,6 @@ void render_measured_checkbox_text(
   const auto width = measurer.width(text);
   if (view.pending_transform)
     commands.set_transform(view.context, *view.pending_transform);
-  const auto bounds = measurer.font_bounds(text.font_size());
   paint_checkbox_text(
       commands, state,
       {.context = view.context,
@@ -299,9 +309,8 @@ void render_measured_checkbox_text(
        .metrics = {width, text.font_size(), view.outline_ratio},
        .fill = view.fill,
        .stroke = view.stroke,
-       .palette = view.palette,
-       .font_bounds = CheckboxFontBounds{bounds.top, bounds.bottom}},
-      true);
+       .palette = view.palette},
+      &measurer);
   commands.restore(view.context);
 }
 
@@ -459,6 +468,7 @@ std::optional<input::Rectangle> render_checkbox_row(
 
 void register_checkbox(input::InputRegistry& registry, CheckboxControl& control,
                        const input::Rectangle& region) noexcept {
+  control.pointer.cursor = input::CursorStyle::pointer;
   registry.register_target(control.pointer, region);
 }
 
@@ -467,7 +477,8 @@ bool activate_checkbox(CheckboxControl& control,
   return activate_checkbox(
       control.binding,
       {control.pointer.pointer.generation,
-       control.pointer.pointer.primary_released, 0},
+       control.pointer.pointer.primary_released,
+       control.pointer.pointer.released_touches},
       generation);
 }
 

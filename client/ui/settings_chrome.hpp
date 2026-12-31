@@ -1,5 +1,6 @@
 #pragma once
 
+#include "render/close_icon.hpp"
 #include "render/text_measurement.hpp"
 #include "ui/button.hpp"
 #include "ui/checkbox.hpp"
@@ -78,8 +79,6 @@ class SettingsChrome {
   CheckboxTextMetrics text_metrics(render::MeasuredText& text) noexcept;
   void draw_text(render::CanvasCommands& commands, std::uint32_t surface,
                  input::Affine transform, render::MeasuredText& text) noexcept;
-  void draw_close_icon(render::CanvasCommands& commands, std::uint32_t surface,
-                       input::Affine transform, float side) noexcept;
 
   render::TextMeasurer& measurer_;
   render::MeasuredText title_{{}, 24.0f};
@@ -89,7 +88,7 @@ class SettingsChrome {
   SettingsChromeMetrics metrics_{};
   SettingsTab selected_{};
   SettingsTab requested_{};
-  std::optional<std::uint32_t> close_path_{};
+  render::CloseIcon close_icon_;
   bool close_requested_{};
 };
 

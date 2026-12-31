@@ -244,11 +244,9 @@ struct LocalizationCatalog::State {
       if (!text) fail(TranslationError::missing_key);
       else {
         render_template(*text, arguments, locale, result_.text, 0);
-        // The original catalog resolver treats an empty selected-locale
-        // rendering as untranslated and retries the English entry. Preserve
-        // genuine rendering failures instead of hiding them behind fallback.
-        if (result_.text.empty() && result_.error == TranslationError::none &&
-            locale != kEnglish) {
+        // Empty renderings retry English even after a selected-locale error.
+        // Keep the diagnostic while returning the recovered fallback text.
+        if (result_.text.empty() && locale != kEnglish) {
           if (const auto* english = state_.find(key, kEnglish)) {
             result_.text.clear();
             render_template(*english, arguments, kEnglish, result_.text, 0);

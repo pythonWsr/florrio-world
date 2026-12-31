@@ -3,7 +3,7 @@
 #include "render/text_measurement.hpp"
 #include "ui/checkbox.hpp"
 #include "ui/settings_panel.hpp"
-#include "ui/settings_scrollbars.hpp"
+#include "ui/settings_scroll_input.hpp"
 
 #include <array>
 #include <cstdint>
@@ -109,6 +109,19 @@ struct SettingsDropdownPopupAnchor {
 struct SettingsDropdownPopupRuntime {
   SettingsScrollMotion motion{};
   SettingsScrollbars scrollbars{};
+  SettingsScrollCapture capture{};
+  input::PointerTarget target{};
+  input::PointerTarget horizontal_target{};
+  input::PointerTarget vertical_target{};
+  std::vector<SettingsScrollPointer> pointers{};
+  std::vector<SettingsScrollPointerId> activated{};
+  bool expanded{};
+
+  SettingsDropdownFocus focus(const input::InputRegistry& registry,
+                              const input::PointerTarget& control) const noexcept;
+  void release_focus(input::InputRegistry& registry,
+                     const input::PointerTarget& control) noexcept;
+  void release(input::InputRegistry& registry) noexcept;
 };
 
 struct SettingsDropdownPopupInput {
@@ -129,6 +142,8 @@ struct SettingsDropdownPopupView {
   SettingsDropdownPopupInput input{};
   SettingsScrollFrame scroll{};
   SettingsScrollbarFrame scrollbars{};
+  input::InputRegistry* registry{};
+  std::optional<input::ScreenClip> input_clip{};
 };
 
 struct SettingsDropdownPopupGeometry {
@@ -179,6 +194,9 @@ class SettingsDropdownOwner {
       const SettingsDropdownPopupView& view) noexcept;
   bool advance_popup_keyboard(SettingsDropdownFocus focus, bool up,
                               bool down) noexcept;
+  SettingsDropdownFocus advance_control(
+      input::InputRegistry& registry, input::PointerTarget& control,
+      SettingsDropdownPopupRuntime& runtime) noexcept;
   SettingsDropdownFocus release_focus(SettingsDropdownFocus focus) const noexcept;
 
   static bool owns_focus(SettingsDropdownFocus focus) noexcept;

@@ -9,6 +9,12 @@ SettingsBrowserPreferences::SettingsBrowserPreferences(
       local_record_(),
       preferences_(store_, local_record_.codec(), callbacks) {}
 
+SettingsBrowserPreferences::SettingsBrowserPreferences(
+    core::LocalStorage& storage, SettingsPreferencesCallbacks callbacks)
+    : store_(storage),
+      local_record_(),
+      preferences_(store_, local_record_.codec(), callbacks) {}
+
 SettingsLocalLoadResult SettingsBrowserPreferences::initialize_local_record() {
   if (!initial_load_) initial_load_ = preferences_.load_local_record();
   return *initial_load_;

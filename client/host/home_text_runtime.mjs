@@ -1,6 +1,6 @@
 /**
  * Adapt browser text metrics to typed values. Font registration belongs to the
- * page; ready waits for the registered Game face before the application starts.
+ * linked asset host; ready waits for the Game face before the application starts.
  */
 export function createHomeTextRuntime({
   document = globalThis.document,

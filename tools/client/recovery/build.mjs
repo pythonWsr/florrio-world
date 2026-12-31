@@ -4,25 +4,13 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
+import { browserHostModules, embeddedBrowserAssetSources } from './bundle-browser-host.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../..');
 const BUILD = '52618caec8c835bda88ce34c17aa6214ef3f7f84';
 const DEFAULT_CACHE = path.join(ROOT, 'build/client/emscripten-cache');
 const BROWSER_ASSETS = [
   ['index.html', 'browser/index.html'],
-  ['home_runner.mjs', 'browser/home_runner.mjs'],
-  ['home_canvas_runtime.mjs', 'host/home_canvas_runtime.mjs'],
-  ['home_text_runtime.mjs', 'host/home_text_runtime.mjs'],
-  ['home_io_runtime.mjs', 'host/home_io_runtime.mjs'],
-  ['home_nickname_input_runtime.mjs', 'host/home_nickname_input_runtime.mjs'],
-  ['home_passkey_runtime.mjs', 'host/home_passkey_runtime.mjs'],
-  ['home_settings_preferences_runtime.mjs',
-   'host/home_settings_preferences_runtime.mjs'],
-  ['assets/fonts/Ubuntu-B.ttf', 'assets/fonts/Ubuntu-B.ttf'],
-  ['assets/fonts/ubuntu-LICENCE.txt', 'assets/fonts/ubuntu-LICENCE.txt'],
-  ['assets/icons/favicon-16x16.png', 'assets/icons/favicon-16x16.png'],
-  ['assets/icons/favicon-32x32.png', 'assets/icons/favicon-32x32.png'],
-  ['assets/icons/apple-touch-icon.png', 'assets/icons/apple-touch-icon.png'],
 ];
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 
@@ -45,7 +33,7 @@ async function sourceFiles(directory) {
     const absolute = path.join(directory, entry.name);
     assert(!entry.isSymbolicLink(), `Candidate input cannot be a symlink: ${absolute}`);
     if (entry.isDirectory()) files.push(...await sourceFiles(absolute));
-    else if (/\.(cpp|hpp|json|txt|js|mjs)$/.test(entry.name)) files.push(absolute);
+    else if (/\.(c|h|cpp|hpp|json|txt|js|mjs)$/.test(entry.name)) files.push(absolute);
   }
   return files;
 }
@@ -259,9 +247,12 @@ export async function buildCandidate({
       ...dependencyManifest.filter(file => file.path.startsWith(`${ROOT}/client/`))
         .map(file => file.path),
       ...['CMakeLists.txt', 'toolchain-lock.json',
+        ...browserHostModules.map(([, source]) => source),
+        ...embeddedBrowserAssetSources,
         ...BROWSER_ASSETS.map(([, source]) => source)]
         .map(file => path.join(ROOT, 'client', file)),
     ]);
+    inputs.add(fileURLToPath(new URL('./bundle-browser-host.mjs', import.meta.url)));
     const files = await Promise.all([...inputs].sort().map(async absolute => {
       const bytes = await fs.readFile(absolute);
       return { path: path.relative(ROOT, absolute), bytes: bytes.length, sha256: hash(bytes) };
@@ -277,6 +268,8 @@ export async function buildCandidate({
       assets: assets.map(({ file, bytes }) => ({
         path: file, bytes: bytes.length, sha256: hash(bytes),
       })),
+      embeddedAssets: files.filter(file =>
+        embeddedBrowserAssetSources.some(source => file.path === `client/${source}`)),
       sources: compilation.map(entry => path.relative(ROOT, entry.file)).sort(),
       compiler: { version: version.trim(), path: compilerRealPath, cmake: cmakeVersion, executables,
         toolchain: toolchainPath, lockSha256: hash(await fs.readFile(path.join(ROOT, 'client/toolchain-lock.json'))) },
@@ -286,15 +279,25 @@ export async function buildCandidate({
       runtime: {
         framework: 'Emscripten', module: 'es6', environments: ['web', 'node'],
         constructors: 'generated-runtime', bindings: 'embind',
-        publicExports: ['createHomeApplication', 'HomeAuthorization', 'UiDevice', 'KeyLocation'],
+        publicExports: ['createHomeApplication', 'HomeAuthorization', 'HomeDiscovery',
+          'UiDevice', 'KeyLocation'],
         memoryViews: [],
         metadataAdaptations: [],
+        browserEntry: 'client.mjs',
+        clientArtifacts: ['client.mjs', 'client.wasm'],
+        resourceCarrier: 'client.mjs',
+        linkedBrowserHosts: browserHostModules.map(([, source]) => `client/${source}`),
+        authorizationFlow: 'project-preview-adapter',
+        originalAuthorizationComplete: false,
+        discoverySelection: 'native-ten-echo-race',
       },
       limitations: [
         'Homepage composition and its complete interactions are not yet accepted.',
         'This target has one generated Emscripten runtime and typed browser bindings.',
         'This optional artifact is not selected by the production client host.',
         'Complete account UI and WebAuthn login/linking are not yet accepted.',
+        'HTTP policy/verify and same-origin discovery/socket URLs are preview adapters, not recovered original startup.',
+        'Discovery JSON flat-hash iteration order and complete original request ownership remain unaccepted.',
       ],
     };
     await fs.writeFile(path.join(directory, 'client.wasm'), emitted);

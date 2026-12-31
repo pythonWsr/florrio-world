@@ -84,14 +84,17 @@ struct Fixture {
   }
 
   void click_here(input::Point point) {
-    const input::PointerFrame pointer{
+    const input::PointerFrame pressed{
         .position = point,
-        .primary_down = false,
+        .primary_down = true,
         .primary_pressed = true,
-        .primary_released = true,
     };
-    assert(registry.dispatch_pointer(pointer, registry.generation()));
-    frame(pointer);
+    assert(registry.dispatch_frame(pressed));
+    frame(pressed);
+    const input::PointerFrame released{
+        .position = point, .primary_released = true};
+    assert(registry.dispatch_frame(released));
+    frame(released);
   }
 
   input::Rectangle click(input::InputTargetId id) {
@@ -139,8 +142,7 @@ void pointer_activation_tabs_checkbox_and_close() {
       (std::min(quality[0].x, quality[2].x) +
        std::max(quality[0].x, quality[2].x)) * 0.5f;
 
-  // Choose the first popup row. Closing the popup selects through the page's
-  // direct popup input path rather than through a registry target.
+  // A newly pressed, registry-owned popup target commits the first row.
   fixture.click_here({quality_center, quality_bottom + 10.2f});
   assert(!fixture.page.dropdown_open());
 

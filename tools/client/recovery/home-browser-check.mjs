@@ -11,6 +11,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../.
 const { values } = parseArgs({ options: {
   candidate: { type: 'string' },
   out: { type: 'string', default: 'reports/client/home-browser' },
+  touch: { type: 'boolean', default: false },
 } });
 assert(values.candidate, '--candidate is required');
 const candidate = path.resolve(root, values.candidate);
@@ -46,6 +47,109 @@ await new Promise((resolve, reject) => {
 const origin = `http://127.0.0.1:${server.address().port}/`;
 const reports = [];
 let browser;
+
+async function checkTouchInput(page, context, output, name) {
+  const client = await context.newCDPSession(page);
+  const state = () => page.evaluate(() => globalThis.homeClient.snapshot());
+  const point = text => page.evaluate(text => {
+    const label = globalThis.homeLabels[text];
+    if (!label) throw new Error(`Missing rendered label ${text}`);
+    const canvas = document.getElementById('canvas');
+    const bounds = canvas.getBoundingClientRect();
+    return canvas.dataset.fakeLandscape === 'true'
+      ? { x: bounds.left + bounds.width - label.y, y: bounds.top + label.x }
+      : { x: bounds.left + label.x, y: bounds.top + label.y };
+  }, text);
+  const nextFrame = async () => {
+    const previous = (await state()).frames;
+    await page.waitForFunction(previous =>
+      globalThis.homeClient.snapshot().frames >= previous + 2, previous);
+    return state();
+  };
+  const send = async (type, contacts) => {
+    await client.send('Input.dispatchTouchEvent', { type,
+      touchPoints: contacts.map(([id, point]) => ({ id, ...point })) });
+    return nextFrame();
+  };
+  await page.evaluate(() => {
+    globalThis.homeTouchEvents = [];
+    for (const type of ['touchstart', 'touchmove', 'touchend', 'touchcancel',
+      'mousedown', 'mouseup']) {
+      document.addEventListener(type, event => globalThis.homeTouchEvents.push({
+        type, trusted: event.isTrusted, prevented: event.defaultPrevented,
+        cancelable: event.cancelable,
+        changed: [...(event.changedTouches ?? [])].map(touch => touch.identifier),
+      }));
+    }
+  });
+  const snapshots = [];
+  let guest = await point('Play as guest');
+  const discord = await point('Sign in with Discord');
+  let sample = await send('touchStart', [[1, guest]]);
+  assert.equal(sample.activeTouchContacts, 1);
+  assert.equal(sample.guestSelected, false);
+  assert.equal(sample.touchDeviceRegistered, true);
+  assert.equal(sample.touchObserved, true);
+  snapshots.push({ action: 'press-only', state: sample });
+  await page.screenshot({ path: path.join(output, `${name}-touch-pressed.png`) });
+  await send('touchMove', [[1, discord]]);
+  sample = await send('touchEnd', []);
+  assert.equal(sample.loginAction, 0, 'Cross-target release activated a login');
+  assert.equal(sample.activeTouchContacts, 0);
+  snapshots.push({ action: 'cross-target-end', state: sample });
+
+  guest = await point('Play as guest');
+  await send('touchStart', [[2, guest]]);
+  await send('touchMove', [[2, { x: 4, y: 4 }]]);
+  sample = await send('touchEnd', []);
+  assert.equal(sample.loginAction, 0, 'Outside release activated a login');
+  snapshots.push({ action: 'outside-end', state: sample });
+
+  await send('touchStart', [[3, guest]]);
+  await send('touchMove', [[3, { x: 4, y: 4 }]]);
+  sample = await send('touchCancel', []);
+  assert.equal(sample.loginAction, 0, 'Outside cancellation activated a login');
+  assert.equal(sample.activeTouchContacts, 0);
+  snapshots.push({ action: 'outside-cancel', state: sample });
+
+  const nearby = { x: guest.x + 3, y: guest.y + 3 };
+  await send('touchStart', [[4, guest]]);
+  sample = await send('touchStart', [[4, guest], [5, nearby]]);
+  assert.equal(sample.activeTouchContacts, 2);
+  await send('touchMove', [[4, { x: 4, y: 4 }], [5, nearby]]);
+  sample = await send('touchEnd', [[4, { x: 4, y: 4 }]]);
+  assert.equal(sample.activeTouchContacts, 1);
+  assert.equal(sample.guestSelected, false);
+  snapshots.push({ action: 'independent-first-end', state: sample });
+  await send('touchMove', [[5, { x: 4, y: 4 }]]);
+  await send('touchMove', [[5, guest]]);
+  sample = await send('touchEnd', []);
+  assert.equal(sample.guestSelected, true, 'Return/end did not activate original owner');
+  assert.equal(sample.activeTouchContacts, 0);
+  snapshots.push({ action: 'return-and-end', state: sample });
+  const events = await page.evaluate(() => globalThis.homeTouchEvents);
+  assert(events.length > 0 && events.every(event => event.trusted));
+  assert(events.every(event => !['mousedown', 'mouseup'].includes(event.type)),
+    'Touch generated compatibility mouse events');
+  assert(events.filter(event => event.cancelable && event.changed.length &&
+    event.type !== 'touchmove').every(event => event.prevented));
+  assert(events.filter(event => event.type === 'touchmove')
+    .every(event => !event.prevented));
+  await page.screenshot({ path: path.join(output, `${name}-touch-selected.png`) });
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await page.waitForFunction(() => globalThis.homeClient || globalThis.homeClientError);
+  guest = await point('Play as guest');
+  await send('touchStart', [[6, guest]]);
+  sample = await send('touchCancel', []);
+  assert.equal(sample.guestSelected, true, 'Inside cancellation must follow original end path');
+  assert.equal(sample.activeTouchContacts, 0);
+  snapshots.push({ action: 'inside-cancel-as-end', state: sample });
+  await client.detach();
+  return { snapshots, events, clicked: sample,
+    boundary: 'trusted Chromium touch events; candidate button input only, not original browser equivalence' };
+}
+
 try {
   browser = await launchBrowser();
   for (const device of [
@@ -56,6 +160,7 @@ try {
       userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Mobile' },
   ]) {
     const context = await browser.newContext({ ...device, name: undefined,
+      ...(values.touch ? { hasTouch: true } : {}),
       locale: 'en-US', serviceWorkers: 'block' });
     const errors = [];
     const unavailableIo = [];
@@ -115,6 +220,35 @@ try {
       assert.equal(snapshot.pixelWidth, expectedPixelWidth);
       assert.equal(snapshot.pixelHeight, expectedPixelHeight);
       assert.equal(snapshot.titleFontSize, device.isMobile ? 60 : 80);
+      let embeddedAssets;
+      if (manifest.runtime.resourceCarrier === 'client.mjs') {
+        embeddedAssets = await page.evaluate(async () => ({
+          fonts: [...document.fonts].map(font => ({
+            family: font.family, weight: font.weight, style: font.style,
+            status: font.status,
+          })),
+          icons: await Promise.all([...document.head.querySelectorAll('link')]
+            .map(async link => {
+              const image = new Image();
+              image.src = link.href;
+              await image.decode();
+              return { rel: link.rel, sizes: link.sizes.value, type: link.type,
+                embedded: link.href.startsWith('data:' + 'image/png;base64,'),
+                width: image.naturalWidth, height: image.naturalHeight };
+            })),
+        }));
+        assert.deepEqual(embeddedAssets.fonts, [
+          { family: 'Game', weight: '700', style: 'normal', status: 'loaded' },
+        ]);
+        assert.deepEqual(embeddedAssets.icons, [
+          { rel: 'icon', sizes: '32x32', type: 'image/png', embedded: true,
+            width: 32, height: 32 },
+          { rel: 'icon', sizes: '16x16', type: 'image/png', embedded: true,
+            width: 16, height: 16 },
+          { rel: 'apple-touch-icon', sizes: '', type: 'image/png', embedded: true,
+            width: 180, height: 180 },
+        ]);
+      }
       const labels = await page.evaluate(() => globalThis.homeLabels);
       assert(labels['florr.io']);
       const guest = labels['Play as guest'];
@@ -141,10 +275,15 @@ try {
       });
       assert(pixels.opaque > 1000 && pixels.nonwhite > 1000, 'Blank homepage canvas');
       await page.screenshot({ path: path.join(output, `${device.name}.png`) });
-      await page.mouse.move(guestPointer.x, guestPointer.y);
-      await page.mouse.down();
-      await page.screenshot({ path: path.join(output, `${device.name}-pressed.png`) });
-      await page.mouse.up();
+      let touch;
+      if (values.touch) {
+        touch = await checkTouchInput(page, context, output, device.name);
+      } else {
+        await page.mouse.move(guestPointer.x, guestPointer.y);
+        await page.mouse.down();
+        await page.screenshot({ path: path.join(output, `${device.name}-pressed.png`) });
+        await page.mouse.up();
+      }
       await page.waitForFunction(() => globalThis.homeClient.snapshot().loginAction === 1);
       const clicked = await page.evaluate(() => globalThis.homeClient.snapshot());
       assert.equal(clicked.identityAction, 3);
@@ -160,12 +299,21 @@ try {
       await page.evaluate(() => globalThis.homeClient.dispose());
       const disposed = await page.evaluate(() => globalThis.homeClient.snapshot()).catch(() => null);
       reports.push({ device, snapshot, clicked, disposed, labels, pixels, errors,
-        unavailableIo, external });
+        unavailableIo, external, embeddedAssets, touch });
       assert.deepEqual(errors, []);
       assert.deepEqual(external, []);
     } finally {
       await context.close();
     }
+  }
+  if (manifest.runtime.browserEntry === 'client.mjs') {
+    assert.deepEqual([...new Set(requests.filter(route => /\.[cm]?js$/.test(route)))],
+      ['/client.mjs'], 'Homepage loaded a script outside the linked Emscripten artifact');
+  }
+  if (manifest.runtime.resourceCarrier === 'client.mjs') {
+    assert.deepEqual(manifest.assets.map(asset => asset.path), ['index.html']);
+    assert(!requests.some(route => route.startsWith('/assets/')),
+      'Homepage requested an asset outside the two client artifacts');
   }
 } finally {
   await browser?.close();
@@ -174,10 +322,11 @@ try {
     schema: 'florr.client-home-browser-check/1',
     homepageComplete: false,
     authorizationConnected: false,
+    input: values.touch ? 'trusted-touch' : 'mouse',
     wasmSha256: manifest.wasm.sha256,
     jsSha256: manifest.js.sha256,
     reports, requests,
   }, null, 2)}\n`);
 }
-console.log(`Verified candidate startup and natural guest clicks: ${reports.length} viewports.`);
+console.log(`Verified candidate startup and ${values.touch ? 'trusted touch' : 'mouse'} Guest input: ${reports.length} viewports.`);
 console.log(`Report: ${path.join(output, 'report.json')}`);

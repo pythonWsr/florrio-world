@@ -17,6 +17,7 @@
 #include <cstdint>
 #include <optional>
 #include <string_view>
+#include <vector>
 
 namespace florr::client::ui {
 
@@ -67,6 +68,7 @@ class SettingsPage {
   SettingsTab selected_tab() const noexcept { return selected_tab_; }
   bool dropdown_open() const noexcept { return open_dropdown_.has_value(); }
   bool rendered() const noexcept { return rendered_; }
+  SettingsInputMode input_mode() const noexcept { return input_mode_; }
   float scroll_offset() const noexcept {
     return scroll_[static_cast<std::size_t>(selected_tab_)].motion.displayed.y;
   }
@@ -111,6 +113,7 @@ class SettingsPage {
   void advance_scroll(ScrollState& scroll, const Layout& layout,
                       const SettingsModel& settings, const UiViewport& viewport,
                       const SettingsInputFacts& facts,
+                      input::InputRegistry& registry,
                       const input::PointerFrame& pointer, input::Point wheel,
                       double delta_ms, UiDevice device, bool interactive,
                       bool dropdown_open) noexcept;
@@ -143,6 +146,9 @@ class SettingsPage {
   std::array<input::PointerTarget, 3> dropdown_targets_{};
   std::array<SettingsModelBinding, 15> model_bindings_{};
   input::PointerTarget scroll_target_{};
+  // Reused per-frame pointer views. The registry owns touch contacts; these
+  // buffers only adapt their coordinates to the scroll/popup coordinate space.
+  std::vector<SettingsScrollPointer> scroll_pointers_{};
   CheckboxCanvasState canvas_state_{};
   std::array<SettingsDropdownPopupRuntime, 3> popup_runtime_{};
   bool sizing_captured_{};

@@ -72,6 +72,10 @@ void HomeScene::pointer(const input::PointerFrame& frame) noexcept {
   pointer_.secondary_pressed |= frame.secondary_pressed;
 }
 
+void HomeScene::touch(const input::TouchEvent& event) {
+  touches_.push_back(event);
+}
+
 bool HomeScene::key(const input::BrowserKey& event, bool down) noexcept {
   return keyboard_.dispatch(event, down);
 }
@@ -89,16 +93,39 @@ input::Point HomeScene::take_wheel() noexcept {
 
 void HomeScene::blur() noexcept {
   keyboard_.release_all();
-  pointer_.primary_down = false;
-  pointer_.primary_pressed = false;
-  pointer_.primary_released = false;
-  pointer_.secondary_pressed = false;
+  if (pointer_.primary_down) {
+    pointer_.primary_down = false;
+    pointer_.primary_released = true;
+  }
+}
+
+void HomeScene::reset_input() noexcept {
+  keyboard_.reset();
+  pointer_ = {};
+  touches_.clear();
   registry_.reset();
   for (auto& control : controls_) control.target.pointer = {};
 }
 
-void HomeScene::dispatch_input() noexcept {
-  registry_.dispatch_frame(pointer_);
+void HomeScene::dispatch_input(bool rotate_touch_coordinates,
+                               bool desktop_pointer) noexcept {
+  for (auto& event : touches_) {
+    if (rotate_touch_coordinates)
+      event.position = {event.position.y, 1.0f - event.position.x};
+    event.position.x *= static_cast<float>(viewport_.pixels.width);
+    event.position.y *= static_cast<float>(viewport_.pixels.height);
+  }
+  const auto enter = keyboard_.state(input::keys::enter);
+  const auto keypad_enter = keyboard_.state(input::keys::keypad_enter);
+  const auto return2 = keyboard_.state(input::keys::return2);
+  registry_.dispatch_frame(
+      pointer_, touches_,
+      {.desktop_pointer = desktop_pointer,
+       .dismiss_pressed = keyboard_.state(input::keys::escape).pressed,
+       .activation_pressed =
+           enter.pressed || keypad_enter.pressed || return2.pressed,
+       .activation_held = enter.held || keypad_enter.held || return2.held});
+  touches_.clear();
 }
 
 bool HomeScene::category_gate(
@@ -140,7 +167,8 @@ bool HomeScene::activate_item(std::size_t slot, bool eligible) noexcept {
     return false;
   const auto& pointer = controls_[slot].target.pointer;
   const bool pointer_activation =
-      pointer.generation == registry_.generation() && pointer.primary_released;
+      pointer.generation == registry_.generation() &&
+      (pointer.primary_released || pointer.released_touches != 0);
   const bool shortcut_activation =
       state_.shortcuts_allowed && descriptor.shortcut_enabled &&
       keyboard_.state({descriptor.shortcut}).pressed &&

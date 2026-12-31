@@ -13,6 +13,7 @@ const root = fileURLToPath(new URL('../../../', import.meta.url));
 export const settingsContentSources = [
   'client/ui/settings_content.cpp', 'client/ui/settings_panel.cpp',
   'client/ui/checkbox.cpp', 'client/render/canvas_commands.cpp',
+  'client/render/text_measurement.cpp',
   'client/input/registry.cpp', 'client/input/rectangle.cpp',
 ];
 

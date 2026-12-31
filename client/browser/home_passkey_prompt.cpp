@@ -53,7 +53,7 @@ bool released(const ui::ButtonControl& control,
               input::InputGeneration generation) noexcept {
   return control.target.pointer.generation == generation &&
          (control.target.pointer.primary_released ||
-          control.released_touches != 0);
+          control.released_touch_count() != 0);
 }
 
 void assign_text(render::MeasuredText& target, std::string_view value) {

@@ -16,8 +16,9 @@ namespace ui = florr::client::ui;
 class SettingsBrowserPreferencesDriver {
  public:
   SettingsBrowserPreferencesDriver()
-      : preferences_(
-            host_.storage_host(),
+      : storage_(host_.local_storage_host()),
+        preferences_(
+            storage_,
             {this,
              [](void* context, std::uint32_t delay) {
                static_cast<SettingsBrowserPreferencesDriver*>(context)
@@ -51,6 +52,14 @@ class SettingsBrowserPreferencesDriver {
     return static_cast<unsigned>(
         preferences_.preferences().save_local_record());
   }
+  emscripten::val read_storage(const std::string& key) {
+    const auto value = storage_.read(key);
+    return value ? emscripten::val(*value) : emscripten::val::null();
+  }
+  void write_storage(const std::string& key, const std::string& value) {
+    storage_.write(key, value);
+  }
+  void remove_storage(const std::string& key) { storage_.remove(key); }
   emscripten::val snapshot() const {
     const auto& state = preferences_.preferences().state();
     auto result = emscripten::val::object();
@@ -71,6 +80,7 @@ class SettingsBrowserPreferencesDriver {
 
  private:
   browser::SettingsPreferencesHost host_;
+  florr::client::core::LocalStorage storage_;
   ui::SettingsBrowserPreferences preferences_;
   unsigned realm_preparations_{};
 };
@@ -89,5 +99,8 @@ EMSCRIPTEN_BINDINGS(settings_browser_preferences_test) {
       .function("selectRealm", &SettingsBrowserPreferencesDriver::select_realm)
       .function("settingsLocalSaveTimer",
                 &SettingsBrowserPreferencesDriver::deliver_save)
+      .function("readStorage", &SettingsBrowserPreferencesDriver::read_storage)
+      .function("writeStorage", &SettingsBrowserPreferencesDriver::write_storage)
+      .function("removeStorage", &SettingsBrowserPreferencesDriver::remove_storage)
       .function("snapshot", &SettingsBrowserPreferencesDriver::snapshot);
 }

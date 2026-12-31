@@ -93,7 +93,8 @@ void SettingsCreditsLinksOwner::render(
       auto& button = control(kind);
       if (view.interactive &&
           button.target.pointer.generation == registry.generation() &&
-          (button.target.pointer.primary_released || button.released_touches) &&
+          (button.target.pointer.primary_released ||
+           button.released_touch_count() != 0) &&
           actions.open)
         actions.open(actions.context, kind);
 

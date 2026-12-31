@@ -61,6 +61,26 @@ export function homeFloatingPetalCases() {
       inventory: [{ type: 1, rarity: 0, count: 5 }, { type: 5, rarity: 0, count: 1 }],
       frames: frames(deltas),
     });
+    cases.push({
+      name: `mixed-recovered-circles-${seed}`, seed, profilePresent: true, drawing: true,
+      inventory: [1, 2, 5, 7, 10, 12].flatMap(type =>
+        Array.from({ length: 10 }, (_, rarity) =>
+          ({ type, rarity, count: 10000000 + rarity * 1234567 }))),
+      frames: frames(deltas, { transform: [0.75, 0.125, -0.25, 1.25, 12, -18] }),
+    });
+  }
+  for (const type of [2, 7, 10, 12]) {
+    for (let rarity = 0; rarity < 10; ++rarity) {
+      for (const seed of seeds.slice(0, 4)) {
+        cases.push({
+          name: `circle-${type}-${rarity}-${seed}`, seed,
+          profilePresent: true, drawing: true,
+          inventory: [{ type, rarity, count: 0xffffffff }],
+          frames: frames([1, 499, 1, 9000, 16, 10000, 16, 100000],
+            { transform: [1.5, -0.25, 0.125, 0.5, -28, 33] }),
+        });
+      }
+    }
   }
   cases.push({
     name: 'excluded-and-ignored-without-profile', seed: 42, profilePresent: false,
@@ -229,9 +249,9 @@ export async function probeHomeFloatingPetalsDifferential(options = {}) {
         ? 'mismatched' : 'bounded-differential-passed',
       limitations: [
         'Original function slice and candidate execute outside natural homepage startup.',
-        'Only Basic and Rose homepage circle paths have candidate drawing implementations.',
+        'Only homepage circle paths for types 1, 2, 5, 7, 10 and 12 have candidate drawing implementations.',
         'Other constructors and renderers remain unresolved; original type6 construction changed the shared random engine in the retained failed v1 experiment.',
-        'The test factory rejects descriptors other than Basic/Rose instead of substituting a renderer.',
+        'The test factory rejects unrecovered descriptors instead of substituting a renderer.',
         'No complete homepage, browser pixel, account authorization or server acceptance is established.',
       ],
     };

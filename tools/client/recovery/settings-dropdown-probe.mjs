@@ -265,6 +265,7 @@ export async function openSettingsDropdownOriginal({ textWidthFactor = 0.5 } = {
   const popupQueue = alloc(12);
   bytes.fill(0, popupQueue, popupQueue + 12);
   const popupPointers = alloc(16 * 48), popupActivated = alloc(16 * 8);
+  const controlFocusOrder = alloc(16 * 4);
   const popupSurfaceState = alloc(32), popupClip = alloc(436);
   const popupClipContext = alloc(240);
   const closedStyle = (key = 'realm') => {
@@ -279,12 +280,13 @@ export async function openSettingsDropdownOriginal({ textWidthFactor = 0.5 } = {
   };
   const drawClosed = ({
     key = 'realm', selected = 0, focus = 'none', width = 150, height = 20,
-    transform = [1, 0, 0, 1, 0, 0], style,
+    transform = [1, 0, 0, 1, 0, 0], style, controlFixture,
   } = {}) => {
     assert(Object.hasOwn(dropdowns, key));
     const { wrapper } = dropdowns[key], control = wrapper + 8;
     const focusOptions = { none: 0, control, scroll: wrapper + 664,
-      scrollFirst: wrapper + 1448, scrollSecond: wrapper + 2104 };
+      scrollFirst: wrapper + 1448, scrollSecond: wrapper + 2104,
+      external: dropdowns[key === 'quality' ? 'realm' : 'quality'].wrapper + 8 };
     assert(Object.hasOwn(focusOptions, focus));
     put(wrapper + 640, selected);
     bytes[wrapper + 648] = 0;
@@ -303,12 +305,45 @@ export async function openSettingsDropdownOriginal({ textWidthFactor = 0.5 } = {
         bytes.set(style[name], wrapper + offset);
       number(wrapper + 2780, style.lineWidth);
     }
+    if (controlFixture) {
+      const fixture = controlFixture;
+      put(wrapper + 644, fixture.hover);
+      bytes[wrapper + 648] = Number(fixture.hoverInitialized);
+      bytes[wrapper + 638] = Number(fixture.expanded);
+      bytes[control + 437] = Number(fixture.primaryPressed);
+      bytes[control + 439] = Number(fixture.keyboardPressed);
+      put(control + 448, fixture.current ? get(5438104) : get(5438104) - 1);
+      const order = fixture.order ?? [];
+      assert(order.length <= 16 && order.every(item => focusOptions[item]));
+      put(5438136, order.length);
+      put(5438144, controlFocusOrder);
+      order.forEach((item, index) => put(controlFocusOrder + index * 4, focusOptions[item]));
+      put(control + 456, Number(fixture.newTouch));
+      put(control + 464, fixture.newTouch ? popupActivated : 0);
+      put(5438160, Number(fixture.newTouch));
+      put(5438168, fixture.newTouch ? popupPointers : 0);
+      if (fixture.newTouch) {
+        view().setBigInt64(popupActivated, 731n, true);
+        bytes.fill(0, popupPointers, popupPointers + 48);
+        view().setBigInt64(popupPointers, 731n, true);
+        bytes[popupPointers + 24] = 1;
+      }
+    }
     const beforeMeasurements = measurements.length, beforeImports = state.calls.length;
     e.observe_dropdownClosedDraw(control, context, width, height);
     return {
       key, selected, focus, width, height, transform, style: closedStyle(key),
       after: { selected: get(wrapper + 640), hover: get(wrapper + 644),
         hoverInitialized: Boolean(bytes[wrapper + 648]), focus: get(5438096) },
+      ...(controlFixture ? {
+        controlAfter: {
+          selected: get(wrapper + 640), hover: get(wrapper + 644),
+          hoverInitialized: Boolean(bytes[wrapper + 648]),
+          expanded: Boolean(bytes[wrapper + 638]),
+          focus: Object.entries(focusOptions).find(([, pointer]) =>
+            pointer === get(5438096))?.[0] ?? 'unknown',
+        },
+      } : {}),
       ...commands(), measurements: measurements.slice(beforeMeasurements),
       imports: state.calls.slice(beforeImports),
     };

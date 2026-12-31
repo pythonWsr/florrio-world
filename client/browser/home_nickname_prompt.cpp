@@ -78,12 +78,6 @@ void HomeNicknamePrompt::set_error(std::string_view value) {
   assign_label(error_, value);
 }
 
-void HomeNicknamePrompt::set_touch_state(
-    std::uint32_t active, std::uint32_t completed) noexcept {
-  button_.active_touches = active;
-  button_.released_touches = completed;
-}
-
 ui::CheckboxExtent HomeNicknamePrompt::measure_label(
     const Label& label) noexcept {
   return ui::measure_checkbox_text(
@@ -232,7 +226,7 @@ bool HomeNicknamePrompt::render(
   return interactive && valid() &&
          button_.target.pointer.generation == registry.generation() &&
          (button_.target.pointer.primary_released ||
-          button_.released_touches != 0);
+          button_.released_touch_count() != 0);
 }
 
 void HomeNicknamePrompt::release(render::CanvasCommands& commands) noexcept {

@@ -125,16 +125,36 @@ PasskeyEffects PasskeyAuthorization::finish_create(
   return {PasskeySubmitRegistration{std::move(*registration)}};
 }
 
+namespace {
+
+PasskeyEffects make_reset_effects(bool owner_present,
+                                  bool current_owner_submitted,
+                                  bool include_browser_effect) {
+  PasskeyEffects effects;
+  if (include_browser_effect)
+    effects.emplace_back(PasskeyPreventSilentAccess{});
+  effects.emplace_back(PasskeyClearExternalLoginAndProfile{});
+  effects.emplace_back(PasskeyResetTransientLogin{});
+  if (!owner_present || current_owner_submitted)
+    effects.emplace_back(PasskeyRefreshOwner{});
+  return effects;
+}
+
+}  // namespace
+
 PasskeyEffects PasskeyAuthorization::reset(bool current_owner_submitted) {
   mode_ = PasskeyMode::idle;
   retained_assertion_.reset();
-  PasskeyEffects effects{PasskeyPreventSilentAccess{},
-                         PasskeyClearExternalLoginAndProfile{},
-                         PasskeyResetTransientLogin{}};
-  if (!owner_ || current_owner_submitted) {
-    effects.emplace_back(PasskeyRefreshOwner{});
-  }
-  return effects;
+  return make_reset_effects(owner_.has_value(), current_owner_submitted, true);
+}
+
+PasskeyEffects PasskeyAuthorization::reset(const PasskeyResetHost& host) {
+  mode_ = PasskeyMode::idle;
+  retained_assertion_.reset();
+  host.prevent_silent_access(host.context);
+  const bool current_owner_submitted =
+      host.current_owner_submitted(host.context);
+  return make_reset_effects(owner_.has_value(), current_owner_submitted, false);
 }
 
 PasskeyEffects PasskeyAuthorization::profile_installed(

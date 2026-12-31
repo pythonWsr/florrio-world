@@ -215,7 +215,7 @@ export async function makeWorld(module, { hostImport } = {}) {
   view().setUint8(6236056, 1);
   view().setFloat64(6236048, 1000, true);
   let tick = 0;
-  const enqueue = (records, { deleted = [] } = {}) => {
+  const enqueue = (records, { deleted = [], clock = null } = {}) => {
     const deletedHandles = deleted.map(handle => {
       assert(Number.isSafeInteger(handle) && handle >= 0 && handle <= 0xffffffff);
       const bytes = Buffer.alloc(4);
@@ -231,6 +231,7 @@ export async function makeWorld(module, { hostImport } = {}) {
     put(queue + 8, (0x80000000 | (packet.length + 1)) >>> 0);
     put(world + 1840, 1); put(world + 1844, 1); put(world + 1848, queue);
     view().setUint8(world + 1864, 0);
+    if (clock !== null) view().setFloat64(6236048, clock, true);
     e.observe_consumeWorld(world);
     assert.equal(get(world + 1840), 0, 'Original queue consumption');
     return packet.toString('hex');

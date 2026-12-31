@@ -134,30 +134,49 @@ void metadata_and_explicit_renderer_boundary() {
     assert(browser::make_basic_home_petal_renderer({1, rarity}));
   assert(!browser::make_basic_home_petal_renderer({2, 0}));
   assert(!browser::make_basic_home_petal_renderer({1, 10}));
-  for (std::uint8_t rarity = 0; rarity < 10; ++rarity)
-    assert(browser::make_home_circle_petal_renderer({5, rarity}));
-  assert(!browser::make_home_circle_petal_renderer({2, 0}));
+  for (const std::uint8_t type : {1, 2, 5, 7, 10, 12}) {
+    for (std::uint8_t rarity = 0; rarity < 10; ++rarity)
+      assert(browser::make_home_circle_petal_renderer({type, rarity}));
+  }
+  assert(!browser::make_home_circle_petal_renderer({3, 0}));
   assert(!browser::make_home_circle_petal_renderer({5, 10}));
 }
 
-void rose_circle_commands() {
+void circle_commands() {
+  struct Circle {
+    std::uint8_t type;
+    float radius;
+    std::array<std::uint8_t, 3> outer;
+    std::array<std::uint8_t, 3> inner;
+  };
+  constexpr Circle circles[]{
+      {1, 10.0f, {207, 207, 207}, {255, 255, 255}},
+      {2, 7.0f, {207, 207, 207}, {255, 255, 255}},
+      {5, 10.0f, {207, 120, 163}, {255, 148, 201}},
+      {7, 6.0f, {167, 96, 177}, {206, 118, 219}},
+      {10, 7.0f, {167, 96, 177}, {206, 118, 219}},
+      {12, 7.0f, {206, 207, 163}, {254, 255, 201}},
+  };
   const auto expected = std::make_unique<render::CanvasCommands>();
-  expected->begin_path(77);
-  expected->set_transform(77, identity);
-  expected->arc(77, 0, 0, 11.5f, 0, 0x1.921fb6p+2f, false);
-  expected->set_fill_color(77, 207, 120, 163);
-  expected->fill(77);
-  expected->begin_path(77);
-  expected->arc(77, 0, 0, 8.5f, 0, 0x1.921fb6p+2f, false);
-  expected->set_fill_color(77, 255, 148, 201);
-  expected->fill(77);
   const auto actual = std::make_unique<render::CanvasCommands>();
-  for (std::uint8_t rarity = 0; rarity < 10; ++rarity) {
-    actual->clear();
-    auto renderer = browser::make_home_circle_petal_renderer({5, rarity});
-    renderer->reset(0);
-    renderer->draw(*actual, 77, {.transform = identity});
-    assert(std::ranges::equal(actual->command_bytes(), expected->command_bytes()));
+  for (const auto& circle : circles) {
+    expected->clear();
+    expected->begin_path(77);
+    expected->set_transform(77, identity);
+    expected->arc(77, 0, 0, circle.radius + 1.5f, 0, 0x1.921fb6p+2f, false);
+    expected->set_fill_color(77, circle.outer[0], circle.outer[1], circle.outer[2]);
+    expected->fill(77);
+    expected->begin_path(77);
+    expected->arc(77, 0, 0, circle.radius - 1.5f, 0, 0x1.921fb6p+2f, false);
+    expected->set_fill_color(77, circle.inner[0], circle.inner[1], circle.inner[2]);
+    expected->fill(77);
+    for (std::uint8_t rarity = 0; rarity < 10; ++rarity) {
+      actual->clear();
+      auto renderer = browser::make_home_circle_petal_renderer({circle.type, rarity});
+      renderer->reset(0);
+      renderer->draw(*actual, 77, {.transform = identity});
+      assert(std::ranges::equal(actual->command_bytes(), expected->command_bytes()));
+    }
   }
 }
 
@@ -194,6 +213,6 @@ int main() {
   exact_first_spawn_and_draw_context();
   capacity_rng_and_renderer_ownership();
   metadata_and_explicit_renderer_boundary();
-  rose_circle_commands();
+  circle_commands();
   incomplete_renderer_coverage_preserves_all_state();
 }

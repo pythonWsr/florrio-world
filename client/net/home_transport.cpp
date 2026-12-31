@@ -1,5 +1,8 @@
 #include "net/home_transport.hpp"
 
+#include "core/local_storage.hpp"
+#include "net/home_account_token_ingress.hpp"
+#include "net/home_socket_open.hpp"
 #include "net/packet_reader.hpp"
 #include "net/packet_writer.hpp"
 #include "net/wire/reliable.hpp"
@@ -19,12 +22,26 @@ PacketReader reader(std::span<const std::uint8_t> bytes) noexcept {
   return PacketReader(std::as_bytes(bytes));
 }
 
+struct SocketOpenContext {
+  wire::Codec* codec{};
+  HomeSocketTransportEffects effects{};
+};
+
+bool encode_and_send_hello(void* raw, std::span<const std::byte> logical) {
+  auto& context = *static_cast<SocketOpenContext*>(raw);
+  HomeTransport::Bytes bytes;
+  bytes.reserve(logical.size());
+  for (const auto byte : logical)
+    bytes.push_back(std::to_integer<std::uint8_t>(byte));
+  const auto encoded = context.codec->try_encode_client(bytes);
+  if (!encoded) return false;
+  return context.effects.send(context.effects.context, *encoded);
+}
+
 }  // namespace
 
-void HomeTransport::begin(std::string account_token,
-                          std::string connection_token) {
+void HomeTransport::begin(std::string connection_token) {
   if (session_started_) reset_logical_session();
-  account_token_ = std::move(account_token);
   connection_token_ = std::move(connection_token);
   reset_physical_connection();
   phase_ = HomeConnectionPhase::connecting;
@@ -59,16 +76,23 @@ void HomeTransport::reset_logical_session() noexcept {
   epoch_changed_ = false;
 }
 
-std::optional<HomeTransport::Bytes> HomeTransport::opened() {
-  const HomeHelloCredentials credentials{connection_token_, account_token_};
-  const auto length = home_hello_size(credentials);
-  if (!length || *length > maximum_frame_bytes) return std::nullopt;
-  Bytes bytes(*length);
-  PacketWriter writer(std::as_writable_bytes(std::span(bytes)));
-  const bool written = write_home_hello(writer, credentials);
-  auto encoded = written ? codec_.try_encode_client(bytes) : std::nullopt;
-  (void)complete_home_socket_open(phase_);
-  return encoded;
+bool HomeTransport::opened(core::LocalStorage& storage,
+                           HomeSocketTransportEffects effects) {
+  if (!effects.present || !effects.ready || !effects.send) __builtin_trap();
+  SocketOpenContext context{&codec_, effects};
+  const auto result = dispatch_home_socket_open(
+      phase_, connection_token_, storage,
+      {&context,
+       [](void* raw) {
+         auto& current = *static_cast<SocketOpenContext*>(raw);
+         return current.effects.present(current.effects.context);
+       },
+       [](void* raw) {
+         auto& current = *static_cast<SocketOpenContext*>(raw);
+         return current.effects.ready(current.effects.context);
+       },
+       &encode_and_send_hello, nullptr});
+  return result.sent;
 }
 
 void HomeTransport::closed() noexcept {
@@ -84,19 +108,23 @@ std::optional<std::uint32_t> HomeTransport::enqueue(
   }
   const auto sequence = next_request_++;
   requests_.push_back({sequence, {command.begin(), command.end()}, false});
-  if (has_epoch_ && phase_ == HomeConnectionPhase::open) (void)flush_requests();
   return sequence;
 }
 
-bool HomeTransport::send_receipt(std::uint8_t opcode, std::uint32_t value) {
+bool HomeTransport::send_receipt(std::uint8_t opcode, std::uint32_t epoch,
+                                 std::uint32_t value,
+                                 HomeReceiveObserver observer) {
   std::array<std::uint8_t, 11> bytes{};
   PacketWriter writer(std::as_writable_bytes(std::span(bytes)));
-  if (!writer.write_byte(opcode) || !writer.write_varuint32(epoch_) ||
+  if (!writer.write_byte(opcode) || !writer.write_varuint32(epoch) ||
       !writer.write_varuint32(value)) return false;
   auto encoded = codec_.try_encode_client(
       std::span(bytes).first(writer.size()));
   if (!encoded) return false;
-  outgoing_.push_back(std::move(*encoded));
+  if (observer.receipt_ready)
+    observer.receipt_ready(observer.context, *encoded);
+  else
+    outgoing_.push_back(std::move(*encoded));
   return true;
 }
 
@@ -133,13 +161,25 @@ bool HomeTransport::flush_requests() {
   return true;
 }
 
-HomeReceiveStatus HomeTransport::receive(std::span<const std::uint8_t> bytes) {
+HomeReceiveStatus HomeTransport::receive(std::span<const std::uint8_t> bytes,
+                                         HomeReceiveObserver observer) {
   epoch_changed_ = false;
   if (bytes.size() > maximum_frame_bytes) return HomeReceiveStatus::malformed;
   auto decoded = codec_.try_decode_server(bytes);
   if (!decoded) return HomeReceiveStatus::malformed;
   auto packet = reader(*decoded);
   const auto opcode = packet.read_byte();
+  if (opcode == 1 || opcode == 5) {
+    auto receipt = packet;
+    const auto epoch = receipt.read_varuint32();
+    const auto value = receipt.read_varuint32();
+    if (receipt.failed()) return HomeReceiveStatus::malformed;
+    if ((opcode == 1 || value != 0) &&
+        !send_receipt(opcode == 1 ? 2 : 4, epoch, value, observer))
+      return HomeReceiveStatus::malformed;
+  }
+  if (!decoded->empty() && observer.before_message)
+    observer.before_message(observer.context);
   if (opcode == 3) {
     const auto token = read_home_connection_token(std::as_bytes(std::span(*decoded)));
     if (token) connection_token_ = *token;
@@ -165,21 +205,14 @@ HomeReceiveStatus HomeTransport::receive(std::span<const std::uint8_t> bytes) {
     epoch_ = epoch;
     has_epoch_ = true;
   }
-  const auto result = opcode == 5
+  return opcode == 5
       ? reliable(*decoded, packet.cursor())
-      : snapshot(*decoded, packet.cursor());
-  if (result == HomeReceiveStatus::accepted) (void)flush_requests();
-  return result;
+      : snapshot(*decoded);
 }
 
 HomeReceiveStatus HomeTransport::reliable(
     std::span<const std::uint8_t> frame, std::size_t header_bytes) {
   const auto body = frame.subspan(header_bytes);
-  auto opaque_reader = reader(body);
-  const auto opaque = opaque_reader.read_varuint32();
-  if (opaque_reader.failed() || !send_receipt(4, opaque)) {
-    return HomeReceiveStatus::malformed;
-  }
   Bytes plaintext(body.begin(), body.end());
   wire::transform_reliable_body(plaintext);
   auto packet = reader(plaintext);
@@ -196,7 +229,7 @@ HomeReceiveStatus HomeTransport::reliable(
     switch (command) {
       case 91:
         message.kind = HomeMessageKind::identity;
-        message.text = packet.read_cstring();
+        message.text = parse_home_account_token_ingress(packet).value;
         break;
       case 72:
       case 90:
@@ -247,29 +280,26 @@ HomeReceiveStatus HomeTransport::reliable(
                          : HomeReceiveStatus::accepted;
 }
 
-HomeReceiveStatus HomeTransport::snapshot(
-    std::span<const std::uint8_t> frame, std::size_t header_bytes) {
-  auto packet = reader(frame.subspan(header_bytes));
-  const auto tick = packet.read_varuint32();
-  const auto ack = packet.read_varuint32();
-  const auto block_length = packet.read_varuint32();
-  (void)packet.read_bytes(block_length);
-  if (packet.failed()) return HomeReceiveStatus::malformed;
-  request_ack_ = std::max(request_ack_, ack);
-  while (!requests_.empty() && requests_.front().sequence <= request_ack_) {
-    requests_.pop_front();
-  }
-  tick_ = std::max(tick_, tick);
+HomeReceiveStatus HomeTransport::snapshot(std::span<const std::uint8_t> frame) {
   HomeMessage message{};
   message.kind = HomeMessageKind::snapshot;
   message.effects = true;
   message.payload.assign(std::as_bytes(frame).begin(), std::as_bytes(frame).end());
   messages_.push_back(std::move(message));
-  return send_receipt(2, tick) ? HomeReceiveStatus::accepted
-                              : HomeReceiveStatus::malformed;
+  return HomeReceiveStatus::accepted;
+}
+
+void HomeTransport::consume_snapshot_header(std::uint32_t tick,
+                                            std::uint32_t ack) {
+  tick_ = tick;
+  request_ack_ = ack;
+  while (!requests_.empty() && requests_.front().sequence <= request_ack_) {
+    requests_.pop_front();
+  }
 }
 
 std::vector<HomeTransport::Bytes> HomeTransport::take_outgoing() {
+  if (has_epoch_ && phase_ == HomeConnectionPhase::open) (void)flush_requests();
   return std::exchange(outgoing_, {});
 }
 

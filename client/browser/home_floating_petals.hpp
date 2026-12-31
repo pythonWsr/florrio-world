@@ -50,7 +50,7 @@ class HomeFloatingPetalRendererFactory {
       net::TypeRarity descriptor) = 0;
 };
 
-// Only Basic and Rose's homepage circle paths have been recovered here.
+// Recovered circle paths only; support is independent of inventory eligibility.
 bool has_basic_home_petal_renderer(net::TypeRarity descriptor) noexcept;
 std::unique_ptr<HomeFloatingPetalRenderer> make_basic_home_petal_renderer(
     net::TypeRarity descriptor);

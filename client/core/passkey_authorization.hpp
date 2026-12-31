@@ -81,6 +81,12 @@ struct PasskeyOwner {
   bool challenge_requested{true};
 };
 
+struct PasskeyResetHost {
+  void* context{};
+  void (*prevent_silent_access)(void* context){};
+  bool (*current_owner_submitted)(void* context) noexcept{};
+};
+
 // Application-level authorization survives physical socket reconnections.
 // The caller continues to own the logical identity's submitted latch.
 class PasskeyAuthorization {
@@ -99,6 +105,7 @@ class PasskeyAuthorization {
       std::uint32_t request_id,
       std::optional<net::PasskeyRegistration> registration);
   PasskeyEffects reset(bool current_owner_submitted);
+  PasskeyEffects reset(const PasskeyResetHost& host);
   PasskeyEffects profile_installed(const PasskeyProfile& profile,
                                    bool browser_supports_passkeys);
   PasskeyEffects credential_unknown(

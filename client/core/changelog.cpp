@@ -2,16 +2,9 @@
 
 #include "core/localization_data.hpp"
 
+#include <utility>
+
 namespace florr::client::core {
-namespace {
-
-bool whitespace(char value) noexcept {
-  return value == ' ' || value == '\t' || value == '\r' || value == '\n' ||
-         value == '\f';
-}
-
-}  // namespace
-
 std::string_view changelog_resource(std::string_view locale) noexcept {
   constexpr std::string_view fallback = "en_US";
   std::string_view result;
@@ -25,34 +18,34 @@ std::string_view changelog_resource(std::string_view locale) noexcept {
 
 ChangelogDocument parse_changelog(std::string_view source) {
   ChangelogDocument result;
+  ChangelogEntry pending;
   while (!source.empty()) {
     const auto end = source.find('\n');
     auto line = source.substr(0, end);
     if (end == std::string_view::npos) source = {};
     else source.remove_prefix(end + 1);
-    if (!line.empty() && line.back() == '\r') line.remove_suffix(1);
-
-    std::string_view content = line;
-    while (!content.empty() && whitespace(content.front()))
-      content.remove_prefix(1);
-    if (content.empty()) {
+    if (line.empty()) {
       ++result.ignored_blank_lines;
       continue;
     }
-    if (content.front() == '#') {
+    if (line.front() == '#') {
       ++result.ignored_comments;
       continue;
     }
     if (line.front() == '\t') {
-      if (result.entries.empty()) {
-        ++result.orphan_lines;
-        continue;
-      }
-      result.entries.back().lines.push_back({line.substr(1)});
+      if (pending.date.empty()) ++result.orphan_lines;
+      pending.lines.push_back({line.substr(1)});
       continue;
     }
-    result.entries.push_back({line, {}});
+    // A heading is committed only with body lines; consecutive headings replace
+    // the pending heading, and a leading TAB group retains an empty heading.
+    if (!pending.lines.empty()) {
+      result.entries.push_back(std::move(pending));
+      pending = {};
+    }
+    pending.date = line;
   }
+  if (!pending.lines.empty()) result.entries.push_back(std::move(pending));
   return result;
 }
 

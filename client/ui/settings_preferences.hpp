@@ -1,6 +1,7 @@
 #pragma once
 
-#include <array>
+#include "core/local_storage.hpp"
+
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -34,17 +35,20 @@ struct SettingsPreferenceStorageHost {
 class SettingsPreferenceStore {
  public:
   explicit SettingsPreferenceStore(SettingsPreferenceStorageHost host);
+  explicit SettingsPreferenceStore(core::LocalStorage& storage) noexcept;
+  SettingsPreferenceStore(const SettingsPreferenceStore&) = delete;
+  SettingsPreferenceStore& operator=(const SettingsPreferenceStore&) = delete;
+  SettingsPreferenceStore(SettingsPreferenceStore&&) = delete;
+  SettingsPreferenceStore& operator=(SettingsPreferenceStore&&) = delete;
 
   std::optional<std::string> read(SettingsPreferenceKey key);
   void write(SettingsPreferenceKey key, std::string_view value);
   void remove(SettingsPreferenceKey key);
 
  private:
-  bool available();
-
-  SettingsPreferenceStorageHost host_;
-  std::optional<bool> available_;
-  std::array<std::optional<std::string>, 3> cache_{};
+  SettingsPreferenceStorageHost host_{};
+  std::optional<core::LocalStorage> owned_storage_;
+  core::LocalStorage* storage_{};
 };
 
 struct SettingsLocalPreferences {

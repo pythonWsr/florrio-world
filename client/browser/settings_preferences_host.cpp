@@ -11,19 +11,14 @@ bool SettingsPreferencesHost::set(
   for (const auto* callback : {&available, &read, &write, &remove, &schedule}) {
     if (callback->typeOf().as<std::string>() != "function") return false;
   }
-  available_ = std::move(available);
-  read_ = std::move(read);
-  write_ = std::move(write);
-  remove_ = std::move(remove);
+  if (!storage_.set(std::move(available), std::move(read), std::move(write),
+                    std::move(remove))) return false;
   schedule_ = std::move(schedule);
   return true;
 }
 
 void SettingsPreferencesHost::clear() noexcept {
-  available_ = emscripten::val::undefined();
-  read_ = emscripten::val::undefined();
-  write_ = emscripten::val::undefined();
-  remove_ = emscripten::val::undefined();
+  storage_.clear();
   schedule_ = emscripten::val::undefined();
 }
 
@@ -32,42 +27,24 @@ ui::SettingsPreferenceStorageHost SettingsPreferencesHost::storage_host()
   return {
       this,
       [](void* context) {
-        return static_cast<SettingsPreferencesHost*>(context)->available();
+        return static_cast<SettingsPreferencesHost*>(context)->storage_.available();
       },
       [](void* context, ui::SettingsPreferenceKey key) {
-        return static_cast<SettingsPreferencesHost*>(context)->read(key);
+        return static_cast<SettingsPreferencesHost*>(context)->storage_.read(
+            ui::settings_preference_storage_name(key));
       },
       [](void* context, ui::SettingsPreferenceKey key, std::string_view value) {
-        static_cast<SettingsPreferencesHost*>(context)->write(key, value);
+        static_cast<SettingsPreferencesHost*>(context)->storage_.write(
+            ui::settings_preference_storage_name(key), value);
       },
       [](void* context, ui::SettingsPreferenceKey key) {
-        static_cast<SettingsPreferencesHost*>(context)->remove(key);
+        static_cast<SettingsPreferencesHost*>(context)->storage_.remove(
+            ui::settings_preference_storage_name(key));
       }};
 }
 
-bool SettingsPreferencesHost::available() {
-  if (!ready()) __builtin_trap();
-  return available_().as<bool>();
-}
-
-std::optional<std::string> SettingsPreferencesHost::read(
-    ui::SettingsPreferenceKey key) {
-  const auto value = read_(std::string(ui::settings_preference_storage_name(key)));
-  if (value.typeOf().as<std::string>() != "string") return std::nullopt;
-  auto text = value.as<std::string>();
-  const auto terminator = text.find('\0');
-  if (terminator != std::string::npos) text.resize(terminator);
-  return text;
-}
-
-void SettingsPreferencesHost::write(ui::SettingsPreferenceKey key,
-                                    std::string_view value) {
-  write_(std::string(ui::settings_preference_storage_name(key)),
-         std::string(value));
-}
-
-void SettingsPreferencesHost::remove(ui::SettingsPreferenceKey key) {
-  remove_(std::string(ui::settings_preference_storage_name(key)));
+core::LocalStorageHost SettingsPreferencesHost::local_storage_host() noexcept {
+  return storage_.host();
 }
 
 void SettingsPreferencesHost::schedule_local_save(std::uint32_t delay_ms) {

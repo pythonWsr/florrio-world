@@ -141,6 +141,8 @@ void toolbar_order_and_mouse() {
   step(scene, 16.0);
   assert(scene.selected_page() == ui::settings_page);
   scene.blur();
+  assert(scene.input_registry().registration_count() == 1);
+  scene.reset_input();
   assert(scene.input_registry().registration_count() == 0);
 }
 
@@ -235,6 +237,41 @@ void settings_path_is_retained_across_frames() {
   assert(scene.input_registry().registration_count() == 1);
 }
 
+void blur_preserves_contacts_and_releases_held_edges() {
+  static browser::HomeScene scene;
+  input::PointerTarget target{.id = {100}};
+  const auto region = input::rectangle(
+      {1, 0, 0, 1, 0, 0}, 0, 0, 1920, 1080);
+  scene.input_registry().register_target(target, region);
+  scene.touch({input::TouchPhase::begin, {7}, {0.2f, 0.2f}});
+  scene.blur();
+  scene.dispatch_input();
+  assert(target.pointer.active_touches == 1);
+  assert(scene.input_registry().active_touch_count() == 1);
+
+  scene.input_registry().register_target(target, region);
+  scene.pointer({{400, 200}, true, true});
+  assert(scene.key({27, input::KeyLocation::standard, "Escape"}, true));
+  scene.blur();
+  assert((scene.keyboard().state(input::keys::escape) ==
+          input::KeyState{false, true, true}));
+  assert(!scene.pointer_state().primary_down);
+  assert(scene.pointer_state().primary_pressed);
+  assert(scene.pointer_state().primary_released);
+  scene.dispatch_input();
+  assert(target.pointer.primary_released);
+  assert(target.pointer.active_touches == 1);
+  scene.finish_input();
+
+  scene.input_registry().register_target(target, region);
+  scene.touch({input::TouchPhase::end, {7}, {0.2f, 0.2f}});
+  scene.dispatch_input();
+  assert(target.pointer.active_touches == 0);
+  assert(target.pointer.released_touches == 1);
+  scene.reset_input();
+  assert(scene.input_registry().active_touch_count() == 0);
+}
+
 }  // namespace
 
 int main() {
@@ -244,4 +281,5 @@ int main() {
   side_toolbar_requires_scene_and_native_providers();
   group_zero_animation_and_qq_language();
   settings_path_is_retained_across_frames();
+  blur_preserves_contacts_and_releases_held_edges();
 }

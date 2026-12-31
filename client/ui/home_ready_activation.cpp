@@ -12,7 +12,8 @@ bool home_ready_activation(
     return true;
   }
   if (control.target.pointer.generation != generation) return false;
-  return control.target.pointer.primary_released || control.released_touches != 0;
+  return control.target.pointer.primary_released ||
+         control.released_touch_count() != 0;
 }
 
 }  // namespace florr::client::ui

@@ -129,6 +129,67 @@ CheckboxColor popup_highlight(CheckboxColor color) noexcept {
 
 }  // namespace
 
+SettingsDropdownFocus SettingsDropdownPopupRuntime::focus(
+    const input::InputRegistry& registry,
+    const input::PointerTarget& control) const noexcept {
+  const auto* focused = registry.focused_target();
+  if (focused == &control) return SettingsDropdownFocus::control;
+  if (focused == &target) return SettingsDropdownFocus::scroll_area;
+  if (focused == &horizontal_target)
+    return SettingsDropdownFocus::horizontal_scroll_control;
+  if (focused == &vertical_target)
+    return SettingsDropdownFocus::vertical_scroll_control;
+  return SettingsDropdownFocus::none;
+}
+
+void SettingsDropdownPopupRuntime::release_focus(
+    input::InputRegistry& registry,
+    const input::PointerTarget& control) noexcept {
+  if (SettingsDropdownOwner::owns_focus(focus(registry, control)))
+    registry.focus_target(nullptr);
+}
+
+void SettingsDropdownPopupRuntime::release(
+    input::InputRegistry& registry) noexcept {
+  registry.forget_target(target);
+  registry.forget_target(horizontal_target);
+  registry.forget_target(vertical_target);
+}
+
+SettingsDropdownFocus SettingsDropdownOwner::advance_control(
+    input::InputRegistry& registry, input::PointerTarget& control,
+    SettingsDropdownPopupRuntime& runtime) noexcept {
+  const auto count = static_cast<std::uint32_t>(options_.size());
+  if (state_.hover_initialized && count <= state_.hover)
+    state_.hover = count - 1u;
+  auto focus = runtime.focus(registry, control);
+  if (!owns_focus(focus)) {
+    runtime.expanded = false;
+    state_.hover_initialized = false;
+    return focus;
+  }
+  if (control.pointer.keyboard_pressed) {
+    if (state_.hover_initialized) state_.selected = state_.hover;
+    registry.advance_focus();
+  }
+  if (runtime.expanded) {
+    bool activated = false;
+    if (control.pointer.generation == registry.generation()) {
+      activated = control.pointer.primary_pressed;
+      for (const auto& contact : registry.touch_contacts())
+        if (contact.click_target == &control && contact.point.newly_started)
+          activated = true;
+    }
+    if (activated || control.pointer.keyboard_pressed)
+      runtime.release_focus(registry, control);
+  } else {
+    runtime.expanded = true;
+  }
+  focus = runtime.focus(registry, control);
+  if (!owns_focus(focus)) state_.hover_initialized = false;
+  return focus;
+}
+
 SettingsDropdownOwner::SettingsDropdownOwner(
     render::TextMeasurer& measurer, SettingsDropdown kind,
     SettingsDropdownLabels labels, std::uint32_t selected_index)
@@ -485,6 +546,49 @@ SettingsDropdownPopupResult SettingsDropdownOwner::render_popup(
   auto scroll_frame = view.scroll;
   scroll_frame.viewport = geometry.viewport;
   scroll_frame.content = geometry.content;
+  auto popup_input = view.input;
+  if (view.registry) {
+    auto& registry = *view.registry;
+    auto& target = runtime.target;
+    target.gesture_target = true;
+    target.accepts_wheel = true;
+    target.accepts_focus = true;
+    target.clip = view.input_clip;
+    registry.register_target(target, viewport_polygon);
+    runtime.pointers.clear();
+    runtime.activated.clear();
+    const auto mouse_id =
+        SettingsScrollPointerId{SettingsScrollPointerId::Kind::mouse, -1};
+    if (popup_input.mouse_held)
+      runtime.pointers.push_back({mouse_id, popup_input.mouse});
+    const auto& direct = target.pointer;
+    const bool current = direct.generation == registry.generation();
+    if (current && direct.primary_pressed)
+      runtime.activated.push_back(mouse_id);
+    std::optional<SettingsScrollPointer> sole;
+    std::size_t owned = 0;
+    for (const auto& contact : registry.touch_contacts()) {
+      const auto id = SettingsScrollPointerId{
+          SettingsScrollPointerId::Kind::touch, contact.point.identifier.value};
+      const SettingsScrollPointer point{id, contact.point.position};
+      runtime.pointers.push_back(point);
+      if (contact.click_target == &target && contact.point.newly_started)
+        runtime.activated.push_back(id);
+      if (contact.gesture_target == &target) {
+        sole = point;
+        ++owned;
+      }
+    }
+    if (owned != 1) sole.reset();
+    scroll_frame.pointer_movement = advance_settings_scroll_capture(
+        runtime.capture, runtime.motion, {sole, runtime.pointers});
+    scroll_frame.current_input = current;
+    scroll_frame.direct_pointer_interaction =
+        settings_scroll_direct_interaction(direct, registry.generation());
+    scroll_frame.wheel_target = registry.wheel_target() == &target;
+    popup_input.pointers = runtime.pointers;
+    popup_input.activated = runtime.activated;
+  }
   advance_settings_scroll(runtime.motion, scroll_frame);
 
   context.transform = {1, 0, 0, 1, 0, 0};
@@ -492,11 +596,11 @@ SettingsDropdownPopupResult SettingsDropdownOwner::render_popup(
   translate(context, geometry.origin.x - runtime.motion.displayed.x,
             geometry.origin.y - runtime.motion.displayed.y);
   scale(context, runtime.motion.scale, runtime.motion.scale);
-  const auto active = activated_point(view.input);
+  const auto active = activated_point(popup_input);
   const auto inside = [&](const input::Rectangle& row,
                           input::Point point) noexcept {
-    return (!view.input.inside_carried_clip ||
-            view.input.inside_carried_clip(view.input.clip_context, point)) &&
+    return (!popup_input.inside_carried_clip ||
+            popup_input.inside_carried_clip(popup_input.clip_context, point)) &&
            input::contains(viewport_polygon, point) &&
            input::contains(row, point);
   };
@@ -542,12 +646,52 @@ SettingsDropdownPopupResult SettingsDropdownOwner::render_popup(
   context.transform = {1, 0, 0, 1, 0, 0};
   context.transform_pending = true;
   auto bar_frame = view.scrollbars;
+  bar_frame.desktop_pointer_available = !scroll_frame.touch_physics;
+  if (view.registry) {
+    bar_frame.pointers = runtime.pointers;
+    const auto first_activation = [&](const input::PointerTarget& target)
+        -> std::optional<SettingsScrollPointerId> {
+      if (target.pointer.generation != view.registry->generation()) return {};
+      if (target.pointer.primary_pressed)
+        return SettingsScrollPointerId{SettingsScrollPointerId::Kind::mouse, -1};
+      for (const auto& contact : view.registry->touch_contacts())
+        if (contact.click_target == &target && contact.point.newly_started)
+          return SettingsScrollPointerId{
+              SettingsScrollPointerId::Kind::touch,
+              contact.point.identifier.value};
+      return {};
+    };
+    bar_frame.activated_horizontal = first_activation(runtime.horizontal_target);
+    bar_frame.activated_vertical = first_activation(runtime.vertical_target);
+  }
   bar_frame.origin = geometry.origin;
   bar_frame.viewport = geometry.viewport;
   bar_frame.content = geometry.content;
   bar_frame.padding = 8.0f;
   const auto bars =
       advance_settings_scrollbars(runtime.scrollbars, runtime.motion, bar_frame);
+  if (view.registry) {
+    const auto register_thumb = [&](input::PointerTarget& target,
+                                    const SettingsScrollbarThumb& thumb) {
+      if (!thumb.visible || !thumb.interactive) return;
+      auto clip = input::ScreenClip{left, top, right, bottom};
+      if (view.input_clip) {
+        clip.left = std::max(clip.left, view.input_clip->left);
+        clip.top = std::max(clip.top, view.input_clip->top);
+        clip.right = std::min(clip.right, view.input_clip->right);
+        clip.bottom = std::min(clip.bottom, view.input_clip->bottom);
+      }
+      target.clip = clip;
+      target.accepts_focus = true;
+      target.retain_capture = thumb.retain_capture;
+      view.registry->register_target(
+          target, input::rectangle({1, 0, 0, 1, 0, 0}, thumb.bounds.left,
+                                   thumb.bounds.top, thumb.bounds.width,
+                                   thumb.bounds.height));
+    };
+    register_thumb(runtime.horizontal_target, bars.horizontal);
+    register_thumb(runtime.vertical_target, bars.vertical);
+  }
   render_settings_scrollbars(
       commands, bars,
       {.surface = canvas,

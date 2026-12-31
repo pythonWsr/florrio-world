@@ -44,12 +44,12 @@ void colors() {
   control.keyboard_activation_down = true;
   assert(ui::button_colors(color, &control, {7}, false).face == dark);
   control.keyboard_activation_down = false;
-  control.active_touches = 2;
+  pointer.active_touches = 2;
   assert(ui::button_colors(color, &control, {7}, false).face == dark);
-  control.active_touches = 0;
-  control.released_touches = 1;
+  pointer.active_touches = 0;
+  pointer.released_touches = 1;
   assert(ui::button_colors(color, &control, {7}, false).face == dark);
-  control.released_touches = 0;
+  pointer.released_touches = 0;
   assert(ui::button_colors(color, &control, {7}, false).face == color);
 
   for (unsigned channel = 0; channel < 256; ++channel) {

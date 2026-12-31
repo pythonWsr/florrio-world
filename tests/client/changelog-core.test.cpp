@@ -38,16 +38,29 @@ int main() {
   const auto custom = core::parse_changelog(
       "\r\n# comment\r\n  # indented comment\r\n\torphan\r\n"
       "Date One\r\n\t- first\r\n\t  continuation\r\n\r\nDate Two\r\n\t- second");
-  assert(custom.entries.size() == 2);
-  assert(custom.ignored_comments == 2);
-  assert(custom.ignored_blank_lines == 2);
-  assert(custom.orphan_lines == 1);
-  assert(custom.entries[0].date == "Date One");
-  assert(custom.entries[0].lines.size() == 2);
-  assert(custom.entries[0].lines[0].text == "- first");
-  assert(custom.entries[0].lines[1].text == "  continuation");
-  assert(custom.entries[1].date == "Date Two");
-  assert(custom.entries[1].lines.size() == 1);
-  assert(custom.entries[1].lines[0].text == "- second");
+  assert(custom.entries.size() == 3);
+  assert(custom.ignored_comments == 1);
+  assert(custom.ignored_blank_lines == 0);
+  assert(custom.orphan_lines == 0);
+  assert(custom.entries[0].date == "  # indented comment\r");
+  assert(custom.entries[0].lines.front().text == "orphan\r");
+  assert(custom.entries[1].date == "Date One\r");
+  assert(custom.entries[1].lines.size() == 2);
+  assert(custom.entries[1].lines[0].text == "- first\r");
+  assert(custom.entries[1].lines[1].text == "  continuation\r");
+  assert(custom.entries[2].date == "Date Two\r");
+  assert(custom.entries[2].lines.size() == 1);
+  assert(custom.entries[2].lines[0].text == "- second");
+  const auto leading = core::parse_changelog("\tfirst\n\t\n");
+  assert(leading.entries.size() == 1);
+  assert(leading.entries.front().date.empty());
+  assert(leading.entries.front().lines.size() == 2);
+  assert(leading.entries.front().lines.back().text.empty());
+  const auto headings = core::parse_changelog("Discarded\nKept\n\tbody\nTail\n");
+  assert(headings.entries.size() == 1);
+  assert(headings.entries.front().date == "Kept");
+  const auto vietnamese =
+      core::parse_changelog(core::changelog_resource("vi_VN"));
+  assert(vietnamese.entries.size() == 107);
   return 0;
 }

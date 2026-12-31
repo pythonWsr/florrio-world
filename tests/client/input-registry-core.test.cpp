@@ -1,6 +1,7 @@
 #include "input/registry.hpp"
 
 #include <cassert>
+#include <initializer_list>
 #include <limits>
 #include <vector>
 
@@ -99,6 +100,349 @@ void pointer_edges() {
   registry.dispatch_pointer({.position = {}, .primary_pressed = true}, {6});
   assert(!target.pointer.primary_down && !target.pointer.primary_pressed);
   assert(!target.pointer.primary_released);
+}
+
+void touches(InputRegistry& registry,
+             std::initializer_list<TouchEvent> events) {
+  assert(registry.dispatch_frame(
+      {.position = {999, 999}}, {events.begin(), events.size()}));
+}
+
+void independent_touch_ownership() {
+  InputRegistry registry;
+  PointerTarget target{.id = {6}};
+  PointerTarget other{.id = {7}};
+  const auto register_both = [&] {
+    registry.register_target(target, box(0, 0));
+    registry.register_target(other, box(100, 100));
+  };
+  register_both();
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}},
+                     {TouchPhase::begin, {-7}, {100, 100}},
+                     {TouchPhase::begin, {3}, {0, 0}}});
+  assert(target.pointer.active_touches == 2);
+  assert(other.pointer.active_touches == 1);
+  assert(target.pointer.released_touches == 0);
+  assert(!registry.selected_target());
+  assert(!target.pointer.hovered && !other.pointer.hovered);
+  assert(!target.pointer.primary_down && !other.pointer.primary_pressed);
+  assert(registry.active_touch_count() == 3);
+
+  register_both();
+  touches(registry, {{TouchPhase::end, {1}, {0, 0}}});
+  assert(target.pointer.active_touches == 1);
+  assert(target.pointer.released_touches == 1);
+  assert(other.pointer.active_touches == 1);
+  assert(other.pointer.released_touches == 0);
+  register_both();
+  touches(registry, {{TouchPhase::end, {-7}, {0, 0}}});
+  assert(target.pointer.active_touches == 1);
+  assert(target.pointer.released_touches == 0);
+  assert(other.pointer.active_touches == 0);
+  assert(other.pointer.released_touches == 0);
+
+  register_both();
+  touches(registry, {{TouchPhase::move, {3}, {100, 100}}});
+  assert(target.pointer.active_touches == 1);
+  register_both();
+  touches(registry, {{TouchPhase::move, {3}, {0, 0}},
+                     {TouchPhase::end, {3}, {0, 0}}});
+  assert(target.pointer.active_touches == 0);
+  assert(target.pointer.released_touches == 1);
+  assert(registry.active_touch_count() == 0);
+  register_both();
+  touches(registry, {});
+  assert(target.pointer.released_touches == 0);
+}
+
+void touch_order_fast_taps_and_current_geometry() {
+  InputRegistry registry;
+  PointerTarget lower{.id = {8}};
+  PointerTarget upper{.id = {9}};
+  registry.register_target(lower, box(0, 0));
+  registry.register_target(upper, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}},
+                     {TouchPhase::end, {1}, {0, 0}},
+                     {TouchPhase::begin, {2}, {0, 0}},
+                     {TouchPhase::end, {2}, {0, 0}},
+                     {TouchPhase::end, {999}, {0, 0}}});
+  assert(lower.pointer.active_touches == 0);
+  assert(lower.pointer.released_touches == 0);
+  assert(upper.pointer.active_touches == 0);
+  assert(upper.pointer.released_touches == 2);
+
+  registry.register_target(upper, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}}});
+  registry.register_target(upper, box(100, 100));
+  touches(registry, {{TouchPhase::end, {1}, {100, 100}}});
+  assert(upper.pointer.released_touches == 1);
+  registry.register_target(upper, box(100, 100));
+  touches(registry, {{TouchPhase::begin, {1}, {100, 100}}});
+  registry.register_target(upper, box(0, 0));
+  touches(registry, {{TouchPhase::end, {1}, {100, 100}}});
+  assert(upper.pointer.released_touches == 0);
+
+  upper.clip = ScreenClip{0, 0, 0, 0};
+  registry.register_target(upper, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}},
+                     {TouchPhase::end, {1}, {0, 0}}});
+  assert(registry.active_touch_count() == 0);
+}
+
+void independent_click_and_gesture_ownership() {
+  InputRegistry registry;
+  PointerTarget back{.id = {11}, .gesture_target = true};
+  PointerTarget front{.id = {12}};
+  registry.register_target(back, box(0, 0, 100, 100));
+  registry.register_target(front, box(0, 0, 100, 100));
+
+  touches(registry, {{TouchPhase::begin, {52}, {10, 10}},
+                     {TouchPhase::begin, {53}, {20, 20}}});
+  assert(front.pointer.active_touches == 2);
+  assert(front.pointer.released_touches == 0);
+  assert(back.pointer.active_touches == 0);
+  assert(back.pointer.gesture_touches.size() == 2);
+  assert(back.pointer.gesture_touches[0] == TouchIdentifier{52});
+  assert(registry.touch_point({52})->position.x == 10.0f);
+  assert(registry.touch_point({52})->previous.y == 10.0f);
+  assert(registry.touch_point({52})->newly_started);
+
+  registry.register_target(back, box(0, 0, 100, 100));
+  registry.register_target(front, box(0, 0, 100, 100));
+  touches(registry, {{TouchPhase::move, {53}, {200, 200}}});
+  assert(back.pointer.gesture_touches.size() == 2);
+  assert(registry.touch_point({53})->position.x == 200.0f);
+  assert(registry.touch_point({53})->previous.x == 20.0f);
+  assert(!registry.touch_point({53})->newly_started);
+
+  registry.register_target(back, box(0, 0, 100, 100));
+  registry.register_target(front, box(0, 0, 100, 100));
+  touches(registry, {{TouchPhase::end, {53}, {200, 200}}});
+  assert(front.pointer.active_touches == 1);
+  assert(front.pointer.released_touches == 0);
+  assert(back.pointer.gesture_touches.size() == 1);
+  assert(back.pointer.gesture_touches[0] == TouchIdentifier{52});
+  assert(!registry.touch_point({53}));
+
+  registry.register_target(back, box(0, 0, 100, 100));
+  registry.register_target(front, box(0, 0, 100, 100));
+  touches(registry, {{TouchPhase::end, {52}, {10, 10}}});
+  assert(front.pointer.active_touches == 0);
+  assert(front.pointer.released_touches == 1);
+  assert(back.pointer.gesture_touches.empty());
+  assert(registry.active_touch_count() == 0);
+}
+
+void gesture_owner_forget_clears_points_but_keeps_contact() {
+  InputRegistry registry;
+  PointerTarget gesture{.id = {13}, .gesture_target = true};
+  registry.register_target(gesture, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {54}, {0, 0}}});
+  assert(registry.active_touch_count() == 1);
+  assert(gesture.pointer.gesture_touches.size() == 1);
+
+  registry.forget_target(gesture);
+  assert(gesture.pointer.gesture_touches.empty());
+  assert(registry.active_touch_count() == 1);
+  touches(registry, {{TouchPhase::end, {54}, {0, 0}}});
+  assert(registry.active_touch_count() == 0);
+}
+
+void gesture_target_click_mouse_and_frame_history() {
+  InputRegistry registry;
+  PointerTarget gesture{.id = {14}, .gesture_target = true};
+  registry.register_target(gesture, box(0, 0, 100, 100));
+  assert(registry.dispatch_pointer(
+      {.position = {}, .primary_down = true, .primary_pressed = true}, {1}) ==
+         gesture.id);
+  assert(gesture.pointer.primary_pressed && gesture.pointer.hovered);
+  touches(registry, {{TouchPhase::begin, {55}, {0, 0}},
+                     {TouchPhase::move, {55}, {5, 5}},
+                     {TouchPhase::move, {55}, {10, 10}}});
+  assert(gesture.pointer.active_touches == 1);
+  assert(gesture.pointer.gesture_touches.size() == 1);
+  auto point = *registry.touch_point({55});
+  assert(point.position.x == 10 && point.previous.x == 0 && point.newly_started);
+  const auto contacts = registry.touch_contacts();
+  assert(contacts.size() == 1 && contacts[0].click_target == &gesture &&
+         contacts[0].gesture_target == &gesture);
+
+  registry.register_target(gesture, box(0, 0, 100, 100));
+  touches(registry, {{TouchPhase::move, {55}, {15, 15}},
+                     {TouchPhase::move, {55}, {20, 20}}});
+  point = *registry.touch_point({55});
+  assert(point.position.x == 20 && point.previous.x == 10 && !point.newly_started);
+  registry.register_target(gesture, box(0, 0, 100, 100));
+  touches(registry, {});
+  point = *registry.touch_point({55});
+  assert(point.position.x == 20 && point.previous.x == 20 && !point.newly_started);
+  registry.reset();
+  assert(gesture.pointer.gesture_touches.empty());
+  assert(gesture.pointer.active_touches == 0);
+}
+
+void touch_departure_forget_and_reset() {
+  InputRegistry registry;
+  PointerTarget target{.id = {10}};
+  registry.register_target(target, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}}});
+  const auto generation = target.pointer.generation;
+  touches(registry, {});
+  assert(target.pointer.generation == generation);
+  assert(target.pointer.active_touches == 1);
+  touches(registry, {{TouchPhase::end, {1}, {0, 0}}});
+  assert(target.pointer.released_touches == 1);
+  assert(target.pointer.generation != registry.generation());
+  registry.register_target(target, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}}});
+  assert(target.pointer.released_touches == 0);
+  registry.forget_target(target);
+  assert(target.pointer.active_touches == 0);
+  assert(registry.active_touch_count() == 1);
+  registry.register_target(target, box(0, 0));
+  touches(registry, {{TouchPhase::end, {1}, {0, 0}}});
+  assert(target.pointer.released_touches == 0);
+  touches(registry, {{TouchPhase::begin, {1}, {0, 0}}});
+  assert(registry.active_touch_count() == 0);
+  registry.register_target(target, box(0, 0));
+  touches(registry, {{TouchPhase::begin, {2}, {0, 0}}});
+  registry.reset();
+  assert(target.pointer.active_touches == 0);
+  assert(registry.active_touch_count() == 0);
+}
+
+void per_target_cursor() {
+  InputRegistry registry;
+  PointerTarget background{.id = {1}};
+  PointerTarget button{.id = {2}, .cursor = CursorStyle::pointer};
+  PointerTarget text{.id = {3}, .cursor = CursorStyle::text};
+  registry.register_target(background, box(0, 0, 100, 100));
+  registry.register_target(button, box(0, 0, 50, 50));
+  registry.register_target(text, box(0, 0, 10, 10));
+  assert(registry.cursor() == CursorStyle::default_cursor);
+  registry.dispatch_pointer({.position = {0, 0}}, {1});
+  assert(registry.cursor() == CursorStyle::text);
+  registry.dispatch_pointer({.position = {20, 20}}, {2});
+  assert(registry.cursor() == CursorStyle::pointer);
+  registry.dispatch_pointer({.position = {40, 40}}, {3});
+  assert(registry.cursor() == CursorStyle::default_cursor);
+  registry.dispatch_pointer({.position = {100, 100}}, {4});
+  assert(registry.cursor() == CursorStyle::default_cursor);
+}
+
+void independent_wheel_recipient() {
+  InputRegistry registry;
+  PointerTarget back{.id = {40}, .accepts_wheel = true};
+  PointerTarget front{.id = {41}, .gesture_target = true,
+                      .accepts_wheel = true};
+  PointerTarget button{.id = {42}};
+  const auto region = box(0, 0, 100, 100);
+  registry.register_target(back, region);
+  registry.register_target(front, region);
+  registry.register_target(button, region);
+  assert(!registry.wheel_target());
+  assert(registry.dispatch_pointer({.position = {}}, {1}) == button.id);
+  assert(registry.wheel_target() == &front);
+  assert(!front.pointer.hovered && button.pointer.hovered);
+  assert(back.pointer.gesture_touches.empty());
+
+  registry.clear_registrations();
+  registry.register_target(front, region);
+  registry.register_target(back, region);
+  registry.register_target(button, region);
+  registry.dispatch_pointer({.position = {}}, {2});
+  assert(registry.wheel_target() == &back);
+  assert(!back.gesture_target && !button.accepts_wheel);
+  registry.dispatch_pointer({.position = {50, 50}}, {3});
+  assert(registry.wheel_target() == &back);
+  registry.dispatch_pointer({.position = {50.01f, 50}}, {4});
+  assert(!registry.wheel_target());
+
+  back.clip = ScreenClip{-10, -10, 10, 10};
+  registry.clear_registrations();
+  registry.register_target(back, region);
+  registry.dispatch_pointer({.position = {11, 0}}, {5});
+  assert(!registry.wheel_target());
+  registry.dispatch_pointer({.position = {10, 0}}, {6});
+  assert(registry.wheel_target() == &back);
+  registry.forget_target(back);
+  assert(!registry.wheel_target());
+  registry.register_target(front, region);
+  registry.dispatch_pointer({.position = {}}, {7});
+  assert(registry.wheel_target() == &front);
+  registry.reset();
+  assert(!registry.wheel_target());
+  registry.dispatch_pointer({.position = {}}, {8});
+  assert(!registry.wheel_target());
+}
+
+void wheel_recipient_does_not_follow_mouse_capture() {
+  InputRegistry registry;
+  PointerTarget captured{.id = {43}, .retain_capture = true,
+                         .accepts_wheel = true};
+  PointerTarget other{.id = {44}, .accepts_wheel = true};
+  registry.register_target(captured, box(0, 0));
+  registry.register_target(other, box(100, 100));
+  registry.dispatch_pointer(
+      {.position = {}, .primary_down = true, .primary_pressed = true}, {10});
+  assert(registry.wheel_target() == &captured);
+  assert(registry.dispatch_pointer(
+      {.position = {100, 100}, .primary_down = true}, {10}) == captured.id);
+  assert(registry.wheel_target() == &other);
+  registry.clear_registrations();
+  assert(registry.dispatch_pointer(
+      {.position = {100, 100}, .primary_down = true}, {10}) == captured.id);
+  assert(!registry.wheel_target());
+  registry.forget_target(captured);
+}
+
+void non_text_focus_keyboard_and_lifetime() {
+  InputRegistry registry;
+  PointerTarget left{.id = {45}, .accepts_focus = true};
+  PointerTarget right{.id = {46}, .accepts_focus = true};
+  PointerTarget ordinary{.id = {47}};
+  const auto register_all = [&] {
+    registry.register_target(left, box(0, 0));
+    registry.register_target(ordinary, box(50, 50));
+    registry.register_target(right, box(100, 100));
+  };
+  const auto frame = [&](PointerFrame pointer = {}, FocusFrame focus = {}) {
+    register_all();
+    registry.dispatch_frame(pointer, {}, focus);
+  };
+  frame({.position = {0, 0}});
+  assert(!registry.focused_target());
+  frame({.position = {0, 0}, .primary_down = true, .primary_pressed = true});
+  assert(registry.focused_target() == &left);
+  assert(!left.pointer.keyboard_down);
+  frame({}, {.activation_pressed = true, .activation_held = true});
+  assert(left.pointer.keyboard_down && left.pointer.keyboard_pressed);
+  frame({}, {.activation_held = true});
+  assert(left.pointer.keyboard_down && !left.pointer.keyboard_pressed);
+  frame({}, {.activation_pressed = true});
+  assert(!left.pointer.keyboard_down && left.pointer.keyboard_pressed);
+  frame({.position = {100, 100}, .primary_down = true, .primary_pressed = true},
+        {.desktop_pointer = false});
+  assert(registry.focused_target() == &left);
+  frame({.position = {100, 100}, .primary_down = true, .primary_pressed = true},
+        {.dismiss_pressed = true});
+  assert(registry.focused_target() == &right);
+  registry.advance_focus();
+  assert(registry.focused_target() == &left);
+  registry.advance_focus();
+  assert(registry.focused_target() == &right);
+  frame({.position = {50, 50}, .primary_down = true, .primary_pressed = true});
+  assert(!registry.focused_target());
+  registry.focus_target(&left);
+  registry.register_target(right, box(100, 100));
+  registry.dispatch_frame({}, {}, {.activation_held = true});
+  assert(!registry.focused_target() && !left.pointer.keyboard_down);
+  registry.focus_target(&right);
+  registry.forget_target(right);
+  assert(!registry.focused_target());
+  frame({.position = {0, 0}, .primary_down = true, .primary_pressed = true});
+  registry.reset();
+  assert(!registry.focused_target());
 }
 
 void uncaptured_drag_cancels() {
@@ -274,6 +618,16 @@ void scroll_scissor_membership_and_lifetime() {
 int main() {
   append_order_and_geometry();
   pointer_edges();
+  independent_touch_ownership();
+  touch_order_fast_taps_and_current_geometry();
+  independent_click_and_gesture_ownership();
+  gesture_owner_forget_clears_points_but_keeps_contact();
+  gesture_target_click_mouse_and_frame_history();
+  touch_departure_forget_and_reset();
+  per_target_cursor();
+  independent_wheel_recipient();
+  wheel_recipient_does_not_follow_mouse_capture();
+  non_text_focus_keyboard_and_lifetime();
   uncaptured_drag_cancels();
   explicit_capture_generation();
   registration_lifecycle();

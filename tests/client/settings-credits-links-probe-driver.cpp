@@ -90,14 +90,14 @@ int main() {
     for (const auto kind : {ui::SettingsCreditsLink::privacy_policy,
                             ui::SettingsCreditsLink::terms_of_service}) {
       auto& button = links.control(kind);
-      unsigned current{}, down{}, hovered{}, released{}, key{};
+      unsigned current{}, down{}, hovered{}, released{}, key{}, active{}, completed{};
       std::cin >> current >> down >> hovered >> released >> key
-               >> button.active_touches >> button.released_touches;
+               >> active >> completed;
       button.target.id = {1u + static_cast<unsigned>(kind)};
       button.target.pointer = {
           {registry.generation().value - (current ? 0u : 1u)},
           static_cast<bool>(down), false, static_cast<bool>(released), false,
-          static_cast<bool>(hovered)};
+          static_cast<bool>(hovered), active, completed};
       button.keyboard_activation_down = key;
     }
     const render::TextMeasurementHost host{

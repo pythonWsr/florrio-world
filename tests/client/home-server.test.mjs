@@ -43,15 +43,52 @@ test('homepage preview checks every listed asset before spawning a native host',
   }
 });
 
-test('candidate-only preview proxies a real native host without reference imports', { timeout: 30000 }, async t => {
+test('native startup deadlines are validated before opening a preview', async t => {
+  const { directory } = await fixture(t);
+  for (const startupTimeoutMs of [0, -1, NaN, Infinity, 0.5, 300001])
+    await assert.rejects(startHomeServer({ candidate: directory,
+      nativeBinary: '/missing-native', startupTimeoutMs }), /Invalid native startup timeout/);
+});
+
+test('preview waits for its configured native deadline and cleans up a timeout', async t => {
+  const { directory } = await fixture(t);
+  const nativeBinary = path.join(directory, 'delayed-native');
+  await fs.writeFile(nativeBinary, '#!/usr/bin/env node\n' +
+    'setTimeout(() => console.log(JSON.stringify({event:"listening",port:1})), 100);\n' +
+    'setInterval(() => {}, 1000);\n', { mode: 0o755 });
+  await assert.rejects(startHomeServer({
+    candidate: directory, nativeBinary, startupTimeoutMs: 10,
+  }), /Native host startup timeout/);
+  const server = await startHomeServer({
+    candidate: directory, nativeBinary, startupTimeoutMs: 5000,
+  });
+  t.after(() => server.close());
+  assert.equal((await fetch(server.url)).status, 200);
+  assert.match(server.nativeLog, /"event":"listening"/);
+  await server.close();
+  await assert.rejects(fetch(server.url));
+});
+
+test('candidate-only preview proxies a real native host without reference imports', { timeout: 150000 }, async t => {
   const { directory, values } = await fixture(t);
-  const server = await startHomeServer({ candidate: directory });
+  const server = await startHomeServer({ candidate: directory, startupTimeoutMs: 120000 });
   t.after(() => server.close());
   const policyResponse = await fetch(new URL('/world/accounts/policy', server.url));
   assert.equal(policyResponse.status, 200);
   assert.equal(typeof (await policyResponse.json()).allowGuests, 'boolean');
   assert.deepEqual(await (await fetch(new URL('/world/discovery/server/world-map-0', server.url))).json(),
     { id: 'world-map-0', ipv4: '127.0.0.1', ipv6: '::1' });
+  const endpoint = new URL(
+    '/world/discovery/endpoint/florrio-map-0-green/findEach/', server.url);
+  assert.deepEqual(await (await fetch(endpoint)).json(), {
+    servers: { 'local-preview': {
+      id: 'world-map-0', ipv4: '127.0.0.1', ipv6: '::1',
+    } },
+  });
+  assert.equal((await fetch(endpoint, { method: 'POST' })).status, 405);
+  const head = await fetch(endpoint, { method: 'HEAD' });
+  assert.equal(head.status, 200);
+  assert.equal(await head.text(), '');
   const state = await fetch(new URL('/world/test/state', server.url));
   assert.equal(state.status, 200);
   assert(Array.isArray((await state.json()).connections));

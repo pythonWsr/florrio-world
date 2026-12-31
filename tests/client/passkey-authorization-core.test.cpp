@@ -255,6 +255,38 @@ PasskeyAuthorization accepted_assertion() {
   return model;
 }
 
+void reset_captures_owner_after_browser_effect() {
+  for (unsigned mask = 0; mask < 4; ++mask) {
+    auto model = accepted_assertion();
+    struct Context {
+      PasskeyAuthorization& model;
+      bool remove_owner;
+      bool submitted;
+      unsigned calls{};
+    } context{model, (mask & 1u) != 0, (mask & 2u) != 0};
+    const auto effects = model.reset(PasskeyResetHost{
+        &context,
+        [](void* user) {
+          auto& context = *static_cast<Context*>(user);
+          check(context.calls++ == 0);
+          check(context.model.mode() == PasskeyMode::idle);
+          check(!context.model.retained_assertion());
+          if (context.remove_owner) context.model.remove_owner();
+        },
+        [](void* user) noexcept {
+          auto& context = *static_cast<Context*>(user);
+          check(context.calls++ == 1);
+          return context.submitted;
+        }});
+    check(context.calls == 2);
+    effect<PasskeyClearExternalLoginAndProfile>(effects);
+    effect<PasskeyResetTransientLogin>(effects, 1);
+    const bool refresh = context.remove_owner || context.submitted;
+    check(effects.size() == (refresh ? 3u : 2u));
+    if (refresh) effect<PasskeyRefreshOwner>(effects, 2);
+  }
+}
+
 void advisories_are_gated_by_retained_values() {
   for (unsigned mask = 0; mask < 16; ++mask) {
     auto model = accepted_assertion();
@@ -423,6 +455,7 @@ int main(int argc, char** argv) {
   callback_matrix();
   link_gates_and_profile_lifetime();
   capability_failure_reset_and_retry();
+  reset_captures_owner_after_browser_effect();
   advisories_are_gated_by_retained_values();
   original_cstrings_and_bounded_wire();
   std::cout << "passkey-core-checks=" << checks << '\n';

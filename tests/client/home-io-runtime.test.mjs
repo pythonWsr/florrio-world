@@ -27,6 +27,18 @@ function fixture({ action = 1, fetch } = {}) {
     cancel(...args) { access(); calls.push(['cancel', ...args]); }
     delete() { access(); deleted = true; calls.push(['delete']); }
   }
+  // This suite exercises effects; the real native selector has its own tests.
+  class HomeDiscovery {
+    endpointResponse(value) {
+      this.value = value?.servers?.fixture;
+    }
+    phase() { return 'complete'; }
+    result() {
+      return this.value
+        ? { server: this.value, region: 'fixture', rows: [this.value] } : null;
+    }
+    delete() {}
+  }
   class Socket extends EventTarget {
     constructor(url) {
       super();
@@ -59,12 +71,18 @@ function fixture({ action = 1, fetch } = {}) {
       if (fetch) return fetch(path, options);
       return { status: 200, async json() {
         return path.endsWith('/policy')
-          ? { allowGuests: true } : { id: 'world-map-0', ipv4: '127.0.0.1' };
+          ? { allowGuests: true }
+          : { servers: { fixture: { id: 'world-map-0', ipv4: '127.0.0.1' } } };
       } };
     },
   };
   const app = {
-    setNetworkHost(send, persist) { this.send = send; this.persist = persist; return true; },
+    setNetworkHost(send) { this.send = send; return true; },
+    setNetworkSocketHost(present, ready) {
+      this.socketPresent = present;
+      this.socketReady = ready;
+      return true;
+    },
     acceptServer(server) { calls.push(['server', server]); return true; },
     nativeEndpoint: () => 'world-map-0',
     beginNativeSession(...args) { calls.push(['session', ...args]); },
@@ -74,14 +92,19 @@ function fixture({ action = 1, fetch } = {}) {
     socketMessage(bytes) { calls.push(['message', [...bytes]]); return 1; },
     takeNativeRestart() { calls.push(['take-restart']); return false; },
   };
-  const io = createHomeIoRuntime({ runtime: { HomeAuthorization }, app, environment });
+  const io = createHomeIoRuntime({
+    runtime: { HomeAuthorization, HomeDiscovery }, app, environment,
+  });
   return { io, app, calls, sockets, stores, environment,
     setState: patch => { Object.assign(state, patch); } };
 }
 
 test('home I/O forwards typed host results and owns browser socket buffers', async () => {
   const { io, app, calls, sockets, environment } = fixture();
+  assert.equal(app.socketPresent(), false);
   assert.equal(await io.start(), true);
+  assert.equal(app.socketPresent(), true);
+  assert.equal(app.socketReady(), false);
   assert.deepEqual(calls.find(call => call[0] === 'policy'),
     ['policy', 1, 200, { allowGuests: true }]);
   assert.deepEqual(calls.find(call => call[0] === 'storage'), ['storage', 1, true, '']);
@@ -90,6 +113,7 @@ test('home I/O forwards typed host results and owns browser socket buffers', asy
   assert.equal(sockets[0].binaryType, 'arraybuffer');
   assert.equal(app.send(new Uint8Array([1])), false);
   sockets[0].open();
+  assert.equal(app.socketReady(), true);
   const bytes = new Uint8Array([2, 3]);
   assert.equal(app.send(bytes), true);
   bytes[0] = 9;
@@ -104,22 +128,18 @@ test('home I/O forwards typed host results and owns browser socket buffers', asy
     assert.equal(call[2].signal.aborted, false);
   }
   io.dispose();
+  assert.equal(app.socketPresent(), false);
   assert.equal(await io.start(), false);
   assert.equal(calls.filter(call => call[0] === 'delete').length, 1);
   assert.equal(environment.localStorage.getItem('cp6_player_id'), null);
 });
 
-test('home I/O stores opaque identity in the selected browser store and reports failure', () => {
-  const { io, app, stores, setState, environment } = fixture();
-  app.persist('local-fixture');
-  assert.equal(stores.local.get('cp6_player_id'), 'local-fixture');
-  setState({ sessionStorage: true });
-  app.persist('session-fixture');
-  assert.equal(stores.session.get('world_rift_player_id'), 'session-fixture');
-  assert.equal(io.snapshot().persistenceFailed, false);
-  environment.sessionStorage.setItem = () => { throw new Error('Unavailable'); };
-  app.persist('unavailable');
-  assert.equal(io.snapshot().persistenceFailed, true);
+test('home I/O leaves server identity persistence to the shared native owner', () => {
+  const { io, app, stores } = fixture();
+  assert.equal(Object.hasOwn(app, 'persist'), false);
+  assert.equal(Object.hasOwn(io.snapshot(), 'persistenceFailed'), false);
+  assert.equal(stores.local.size, 0);
+  assert.equal(stores.session.size, 0);
   io.dispose();
 });
 
@@ -144,7 +164,7 @@ test('home I/O ignores stale socket events after reconnect and disposal', async 
   assert.equal(io.reconnect(), false);
   assert.equal(calls.filter(call => call[0] === 'delete').length, 1);
   assert.doesNotThrow(() => io.snapshot());
-  assert.doesNotThrow(() => app.persist('ignored-after-dispose'));
+  assert.equal(app.socketPresent(), false);
 });
 
 test('home I/O startup is single-flight and does not replace a live socket', async () => {

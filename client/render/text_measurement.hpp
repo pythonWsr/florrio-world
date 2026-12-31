@@ -63,5 +63,6 @@ class TextMeasurer {
 };
 
 FontBounds fallback_font_bounds(float font_size) noexcept;
+float text_outline_padding(float font_size, float outline_ratio) noexcept;
 
 }  // namespace florr::client::render

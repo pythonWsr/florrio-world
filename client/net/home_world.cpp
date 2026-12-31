@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <functional>
 #include <limits>
 
 namespace florr::client::net {
@@ -15,9 +16,13 @@ namespace field = protocol::entity_field;
 namespace header = protocol::entity_header;
 
 constexpr std::uint32_t entity_slot_mask = (1u << 15) - 1;
+constexpr std::uint32_t scene_flags_component = 1;
 constexpr std::uint32_t shop_component = 9;
 constexpr std::uint32_t time_component = 25;
-constexpr double angle_unit = 0x1.922147658a371p-14;
+constexpr std::uint32_t linked_references_component = 27;
+constexpr std::uint32_t transform_map_field = 31;
+constexpr std::uint32_t linked_parent_field = 100;
+constexpr std::uint32_t linked_second_field = 101;
 constexpr std::uint32_t supported_header =
     header::full | header::arriving | header::skip_component_list |
     header::component_bitmask;
@@ -46,7 +51,14 @@ HomeWorldSnapshotStatus view_status(WorldViewDecodeStatus status) noexcept {
 }  // namespace
 
 void HomeWorld::reset(std::uint32_t epoch) noexcept {
+  for (const auto handle : view_handles_) view_observer_.remove(handle);
+  for (const auto& [slot, entity] : entities_) {
+    if (entity.transform) transform_observer_.remove(entity.handle);
+    if (entity.region) region_observer_.remove(entity.handle);
+  }
   entities_.clear();
+  reference_targets_.clear();
+  referencing_.clear();
   view_handles_.clear();
   shop_ = {};
   time_ = {};
@@ -81,8 +93,13 @@ void HomeWorld::erase(std::uint32_t handle) noexcept {
   const auto entry =
       entities_.find(static_cast<std::uint16_t>(handle & entity_slot_mask));
   if (entry == entities_.end() || entry->second.handle != handle) return;
+  detach_references(handle);
+  if (entry->second.transform) transform_observer_.remove(handle);
+  if (entry->second.region) region_observer_.remove(handle);
+  refresh_references(handle, false);
   const auto index = entry->second.view_pool_index;
   if (index) {
+    view_observer_.remove(handle);
     const auto moved = view_handles_.back();
     view_handles_[*index] = moved;
     view_handles_.pop_back();
@@ -100,14 +117,167 @@ void HomeWorld::erase(std::uint32_t handle) noexcept {
   entities_.erase(entry);
 }
 
+std::uint32_t& HomeWorld::ReferenceTargets::at(
+    ReferenceLocation location) noexcept {
+  switch (location.kind) {
+    case ReferenceKind::transform_map: return transform_map;
+    case ReferenceKind::linked_parent: return linked_parent;
+    case ReferenceKind::linked_second: return linked_second;
+    case ReferenceKind::view_follow: return view_follow;
+    case ReferenceKind::view_entry: return view_entries[location.index];
+  }
+  __builtin_trap();
+}
+
+std::uint32_t& HomeWorld::reference_value(
+    HomeWorldEntity& entity, ReferenceLocation location) noexcept {
+  switch (location.kind) {
+    case ReferenceKind::transform_map: return entity.transform->map_handle;
+    case ReferenceKind::linked_parent:
+      return entity.linked_references->parent_handle;
+    case ReferenceKind::linked_second:
+      return entity.linked_references->second_handle;
+    case ReferenceKind::view_follow: return entity.view->follow_handle;
+    case ReferenceKind::view_entry:
+      return entity.view->referenced_entities[location.index];
+  }
+  __builtin_trap();
+}
+
+void HomeWorld::detach_references(std::uint32_t owner) noexcept {
+  const auto found = reference_targets_.find(owner);
+  if (found == reference_targets_.end()) return;
+  for (const auto kind : {ReferenceKind::transform_map,
+                          ReferenceKind::linked_parent,
+                          ReferenceKind::linked_second,
+                          ReferenceKind::view_follow}) {
+    const ReferenceLocation location{owner, kind};
+    detach_reference(found->second.at(location), location);
+  }
+  for (std::size_t index = 0; index < found->second.view_entries.size(); ++index) {
+    detach_reference(found->second.view_entries[index],
+                     {owner, ReferenceKind::view_entry, index});
+  }
+  reference_targets_.erase(found);
+}
+
+std::size_t HomeWorld::ReferenceHash::operator()(
+    const ReferenceLocation& location) const noexcept {
+  const auto owner = std::hash<std::uint32_t>{}(location.owner);
+  const auto kind = static_cast<std::size_t>(location.kind);
+  const auto index = std::hash<std::size_t>{}(location.index);
+  const auto field = kind ^ (index + 0x9e3779b9u + (kind << 6) + (kind >> 2));
+  return owner ^ (field + 0x9e3779b9u + (owner << 6) + (owner >> 2));
+}
+
+void HomeWorld::detach_reference(
+    std::uint32_t target, ReferenceLocation location) noexcept {
+  if (!target) return;
+  const auto found = referencing_.find(target);
+  if (found == referencing_.end()) return;
+  found->second.erase(location);
+  if (found->second.empty()) referencing_.erase(found);
+}
+
+std::uint32_t HomeWorld::assign_reference(
+    ReferenceLocation location, std::uint32_t target) {
+  if (target <= entity_slot_mask) target = 0;
+  auto& previous = reference_targets_.at(location.owner).at(location);
+  if (previous != target) {
+    detach_reference(previous, location);
+    previous = target;
+    if (target) referencing_[target].insert(location);
+  }
+  return resolve(target) ? target : 0;
+}
+
+void HomeWorld::resize_view_references(
+    std::uint32_t owner, std::size_t count) {
+  auto& entries = reference_targets_.at(owner).view_entries;
+  for (std::size_t index = count; index < entries.size(); ++index) {
+    detach_reference(entries[index], {owner, ReferenceKind::view_entry, index});
+  }
+  entries.resize(count);
+}
+
+void HomeWorld::refresh_references(
+    std::uint32_t target, bool live) noexcept {
+  const auto found = referencing_.find(target);
+  if (found == referencing_.end()) return;
+  for (const auto& location : found->second) {
+    auto& entity = entities_.at(static_cast<std::uint16_t>(
+        location.owner & entity_slot_mask));
+    set_reference_value(entity, location, live ? target : 0);
+  }
+}
+
+void HomeWorld::set_reference_value(
+    HomeWorldEntity& entity, ReferenceLocation location,
+    std::uint32_t target) noexcept {
+  reference_value(entity, location) = target;
+  if (location.kind == ReferenceKind::linked_parent && entity.transform)
+    transform_observer_.parent(entity.handle, target);
+}
+
+WorldViewReferenceObserver HomeWorld::reference_observer(
+    EntityDecodeContext& context) noexcept {
+  return {
+      &context,
+      [](void* raw, std::optional<std::size_t> index,
+         std::uint32_t target) noexcept {
+        auto& context = *static_cast<EntityDecodeContext*>(raw);
+        return context.world.assign_reference(
+            {context.owner,
+             index ? ReferenceKind::view_entry : ReferenceKind::view_follow,
+             index.value_or(0)}, target);
+      },
+      [](void* raw, std::size_t count) noexcept {
+        auto& context = *static_cast<EntityDecodeContext*>(raw);
+        context.world.resize_view_references(context.owner, count);
+      }};
+}
+
+WorldViewObserver HomeWorld::update_observer(
+    EntityDecodeContext& context) noexcept {
+  return {
+      &context,
+      [](void* raw, WorldViewField field, const WorldViewState& state,
+         WorldViewUpdateMode mode) noexcept {
+        auto& context = *static_cast<EntityDecodeContext*>(raw);
+        context.world.view_observer_.update(context.owner, field, state, mode);
+      }};
+}
+
+WorldTransformObserver HomeWorld::transform_observer(
+    EntityDecodeContext& context) noexcept {
+  WorldTransformObserver observer{};
+  observer.context = &context;
+  observer.on_change =
+      [](void* raw, WorldTransformField field,
+         const WorldTransformState& state) noexcept {
+        auto& context = *static_cast<EntityDecodeContext*>(raw);
+        context.world.transform_observer_.change(
+            context.owner, field, state);
+      };
+  return observer;
+}
+
 HomeWorldSnapshotStatus HomeWorld::ensure_component(
     HomeWorldEntity& entity, std::uint32_t id) {
   switch (id) {
+    case scene_flags_component:
+      if (!entity.scene_flags) entity.scene_flags.emplace();
+      break;
     case component::radius:
       if (!entity.radius) entity.radius.emplace();
       break;
     case component::transform:
-      if (!entity.transform) entity.transform.emplace();
+      if (!entity.transform) {
+        entity.transform.emplace();
+        reference_targets_.try_emplace(entity.handle);
+        transform_observer_.install(entity.handle, entity.linked_references
+            ? entity.linked_references->parent_handle : 0);
+      }
       break;
     case shop_component:
       if (!entity.has_shop) {
@@ -130,13 +300,23 @@ HomeWorldSnapshotStatus HomeWorld::ensure_component(
       }
       break;
     case component::region:
-      if (!entity.region) entity.region.emplace();
+      if (!entity.region) {
+        entity.region.emplace();
+        region_observer_.install(entity.handle);
+      }
       break;
     case component::view:
       if (!entity.view) {
         entity.view.emplace();
+        reference_targets_.try_emplace(entity.handle);
         entity.view_pool_index = view_handles_.size();
         view_handles_.push_back(entity.handle);
+      }
+      break;
+    case linked_references_component:
+      if (!entity.linked_references) {
+        entity.linked_references.emplace();
+        reference_targets_.try_emplace(entity.handle);
       }
       break;
     default:
@@ -147,6 +327,12 @@ HomeWorldSnapshotStatus HomeWorld::ensure_component(
 
 HomeWorldSnapshotResult HomeWorld::read_full(
     PacketReader& reader, HomeWorldEntity& entity) {
+  if (entity.scene_flags) {
+    entity.scene_flags->first = reader.read_byte();
+    entity.scene_flags->second = reader.read_byte();
+    entity.scene_flags->third = reader.read_byte();
+    if (reader.failed()) return {HomeWorldSnapshotStatus::malformed};
+  }
   if (entity.radius) {
     entity.radius->flags = reader.read_byte();
     entity.radius->value = reader.read_finite_float32();
@@ -154,11 +340,16 @@ HomeWorldSnapshotResult HomeWorld::read_full(
   }
   if (entity.transform) {
     auto& transform = *entity.transform;
-    transform.position.x = reader.read_finite_float32();
-    transform.position.y = reader.read_finite_float32();
-    transform.parent_handle = reader.read_entity_handle();
-    transform.position.angle =
-        static_cast<double>(reader.read_fixed_u16()) * angle_unit;
+    EntityDecodeContext context{*this, entity.handle};
+    const auto observer = transform_observer(context);
+    (void)decode_transform_field(reader, transform.position, field::position_x,
+                                observer);
+    (void)decode_transform_field(reader, transform.position, field::position_y,
+                                observer);
+    transform.map_handle = assign_reference(
+        {entity.handle, ReferenceKind::transform_map}, reader.read_entity_handle());
+    (void)decode_transform_field(reader, transform.position, field::angle,
+                                observer);
     if (reader.failed()) return {HomeWorldSnapshotStatus::malformed};
   }
   if (entity.has_shop) {
@@ -166,11 +357,23 @@ HomeWorldSnapshotResult HomeWorld::read_full(
             shop_component};
   }
   if (entity.region) {
-    return {HomeWorldSnapshotStatus::unsupported_full_component, entity.handle,
-            component::region};
+    auto& region = *entity.region;
+    region.map_handle = reader.read_entity_handle();
+    region.resource_kind =
+        static_cast<std::uint16_t>(reader.read_varuint32());
+    region.seed = reader.read_varuint32();
+    region.flags = reader.read_byte();
+    region_observer_.change(entity.handle, region.map_handle,
+                            region.resource_kind, region.seed);
+    if (reader.failed()) {
+      return {HomeWorldSnapshotStatus::malformed, entity.handle,
+              component::region};
+    }
   }
   if (entity.view) {
-    const auto decoded = decode_view_full(reader, *entity.view);
+    EntityDecodeContext context{*this, entity.handle};
+    const auto decoded = decode_view_full(
+        reader, *entity.view, update_observer(context), reference_observer(context));
     if (!decoded.complete()) {
       return {view_status(decoded.status), entity.handle, component::view,
               decoded.field};
@@ -179,6 +382,15 @@ HomeWorldSnapshotResult HomeWorld::read_full(
   if (entity.has_time) {
     return {HomeWorldSnapshotStatus::unsupported_full_component, entity.handle,
             time_component};
+  }
+  if (entity.linked_references) {
+    auto& linked = *entity.linked_references;
+    const ReferenceLocation parent{entity.handle, ReferenceKind::linked_parent};
+    set_reference_value(entity, parent,
+        assign_reference(parent, reader.read_entity_handle()));
+    linked.second_handle = assign_reference(
+        {entity.handle, ReferenceKind::linked_second}, reader.read_entity_handle());
+    if (reader.failed()) return {HomeWorldSnapshotStatus::malformed};
   }
   return {};
 }
@@ -192,11 +404,17 @@ HomeWorldSnapshotResult HomeWorld::read_sparse(
     id += delta;
     std::uint32_t owner{};
     switch (id) {
+      case 1:
+      case 2:
+      case 3:
+        owner = scene_flags_component;
+        break;
       case field::radius:
         owner = component::radius;
         break;
       case field::position_x:
       case field::position_y:
+      case transform_map_field:
       case field::angle:
         owner = component::transform;
         break;
@@ -222,6 +440,10 @@ HomeWorldSnapshotResult HomeWorld::read_sparse(
       case field::view_flags:
         owner = component::view;
         break;
+      case linked_parent_field:
+      case linked_second_field:
+        owner = linked_references_component;
+        break;
       default:
         return {HomeWorldSnapshotStatus::unknown_field, entity.handle, 0, id};
     }
@@ -230,11 +452,32 @@ HomeWorldSnapshotResult HomeWorld::read_sparse(
       return {installed, entity.handle, owner, id};
     }
     switch (owner) {
+      case scene_flags_component:
+        switch (id) {
+          case 1:
+            entity.scene_flags->first = reader.read_byte();
+            break;
+          case 2:
+            entity.scene_flags->second = reader.read_byte();
+            break;
+          case 3:
+            entity.scene_flags->third = reader.read_byte();
+            break;
+        }
+        break;
       case component::radius:
         entity.radius->value = reader.read_finite_float32();
         break;
       case component::transform:
-        (void)decode_transform_field(reader, entity.transform->position, id);
+        if (id == transform_map_field) {
+          entity.transform->map_handle = assign_reference(
+              {entity.handle, ReferenceKind::transform_map},
+              reader.read_entity_handle());
+        } else {
+          EntityDecodeContext context{*this, entity.handle};
+          (void)decode_transform_field(reader, entity.transform->position, id,
+                                      transform_observer(context));
+        }
         break;
       case shop_component:
         switch (id) {
@@ -261,13 +504,27 @@ HomeWorldSnapshotResult HomeWorld::read_sparse(
         entity.region->resource_kind =
             static_cast<std::uint16_t>(reader.read_varuint32());
         entity.region->seed = reader.read_varuint32();
+        region_observer_.change(entity.handle, entity.region->map_handle,
+                                entity.region->resource_kind,
+                                entity.region->seed);
         break;
       case component::view: {
-        const auto decoded = decode_view_field(reader, *entity.view, id);
+        EntityDecodeContext context{*this, entity.handle};
+        const auto decoded = decode_view_field(
+            reader, *entity.view, id, update_observer(context),
+            reference_observer(context));
         if (!decoded.complete()) {
           return {view_status(decoded.status), entity.handle, owner,
                   decoded.field};
         }
+        break;
+      }
+      case linked_references_component: {
+        const ReferenceLocation location{
+            entity.handle, id == linked_parent_field
+                ? ReferenceKind::linked_parent : ReferenceKind::linked_second};
+        set_reference_value(entity, location,
+            assign_reference(location, reader.read_entity_handle()));
         break;
       }
     }
@@ -336,14 +593,17 @@ HomeWorldSnapshotResult HomeWorld::read_entity_block(PacketReader& reader) {
     const auto slot =
         static_cast<std::uint16_t>(handle & entity_slot_mask);
     auto [entry, inserted] = entities_.try_emplace(slot);
-    if (inserted) entry->second.handle = handle;
+    if (inserted) {
+      entry->second.handle = handle;
+      refresh_references(handle, true);
+    }
     const auto decoded = read_record(reader, entry->second, flags);
     if (!decoded.complete()) return decoded;
   }
 }
 
 HomeWorldSnapshotResult HomeWorld::apply_snapshot(
-    std::span<const std::byte> frame) {
+    std::span<const std::byte> frame, HomeWorldSnapshotObserver observer) {
   PacketReader reader(frame);
   const auto finish = [&](HomeWorldSnapshotResult result,
                           const PacketReader& at,
@@ -375,6 +635,7 @@ HomeWorldSnapshotResult HomeWorld::apply_snapshot(
   tick_ = reader.read_varuint32();
   maximum_tick_ = std::max(maximum_tick_, tick_);
   acknowledgment_ = reader.read_varuint32();
+  observer.header(tick_, acknowledgment_);
   const auto block_length = reader.read_varuint32();
   const auto block_start = reader.cursor();
   const auto bytes = reader.read_bytes(block_length);

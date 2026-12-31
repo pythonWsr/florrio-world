@@ -493,8 +493,9 @@ void CanvasCommands::release_surface(std::uint32_t surface) const noexcept {
 }
 
 void CanvasCommands::append_text_bytes(std::string_view text) const noexcept {
-  if (!text.empty() && text.size() >= 0xffffffffu) __builtin_trap();
-  const auto count = text.size();
+  const auto terminator = text.find('\0');
+  const auto count = terminator == std::string_view::npos ? text.size() : terminator;
+  if (count >= 0xffffffffu) __builtin_trap();
   if (size_ >= bytes_.size() || count > bytes_.size() - size_ - 1u) __builtin_trap();
   if (count != 0) std::memcpy(bytes_.data() + size_, text.data(), count);
   size_ += static_cast<std::uint32_t>(count);

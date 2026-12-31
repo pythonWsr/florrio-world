@@ -46,7 +46,7 @@ bool current_release(const input::PointerTarget& target,
                      const input::InputRegistry& registry) noexcept {
   const auto& pointer = target.pointer;
   return pointer.generation == registry.generation() &&
-         pointer.primary_released;
+         (pointer.primary_released || pointer.released_touches != 0);
 }
 
 }  // namespace

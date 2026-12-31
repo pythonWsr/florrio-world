@@ -29,8 +29,8 @@ export async function readWorld(page) {
       requestAck: u32(root + layout.world.requestAck),
       handle: entity ? u32(entity + layout.entity.handle) : 0,
       transform,
-      parentHandle: transform && u32(transform + layout.transform.parent)
-        ? u32(u32(transform + layout.transform.parent) + layout.entity.handle) : 0,
+      mapHandle: transform && u32(transform + layout.transform.map)
+        ? u32(u32(transform + layout.transform.map) + layout.entity.handle) : 0,
       x: transform ? Module.HEAPF32[(transform + layout.transform.x) >>> 2] : null,
       y: transform ? Module.HEAPF32[(transform + layout.transform.y) >>> 2] : null,
       appearance,

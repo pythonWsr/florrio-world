@@ -49,15 +49,18 @@ void read_guild_invite(
 
 WorldViewDecodeResult read_references(
     PacketReader& reader, std::vector<std::uint32_t>& references,
-    WorldViewUpdateMode mode) noexcept {
+    WorldViewUpdateMode mode, WorldViewReferenceObserver observer) noexcept {
   const auto count = reader.read_varuint32();
   if (count > maximum_view_references) {
     return {WorldViewDecodeStatus::reference_limit, 48};
   }
   references.resize(count);
+  observer.resize(count);
   if (!count) return {};
   if (mode == WorldViewUpdateMode::full) {
-    for (auto& handle : references) handle = reader.read_entity_handle();
+    for (std::size_t index = 0; index < references.size(); ++index) {
+      references[index] = observer.assign(index, reader.read_entity_handle());
+    }
     return {};
   }
 
@@ -69,7 +72,8 @@ WorldViewDecodeResult read_references(
     if (!index || index > references.size()) {
       return {WorldViewDecodeStatus::invalid_reference_index, 48};
     }
-    references[index - 1] = reader.read_entity_handle();
+    references[index - 1] =
+        observer.assign(index - 1, reader.read_entity_handle());
   }
 }
 
@@ -77,9 +81,9 @@ WorldViewDecodeResult read_references(
 
 WorldViewDecodeResult decode_view_full(
     PacketReader& reader, WorldViewState& state,
-    WorldViewObserver observer) noexcept {
+    WorldViewObserver observer, WorldViewReferenceObserver references) noexcept {
   constexpr auto mode = WorldViewUpdateMode::full;
-  state.follow_handle = reader.read_entity_handle();
+  state.follow_handle = references.assign(std::nullopt, reader.read_entity_handle());
   observer.notify(WorldViewField::follow, state, mode);
   read_death_source(reader, state.death_source);
   observer.notify(WorldViewField::death_source, state, mode);
@@ -87,9 +91,9 @@ WorldViewDecodeResult decode_view_full(
   observer.notify(WorldViewField::squad_inviter, state, mode);
   state.camera_x = reader.read_finite_float32();
   observer.notify(WorldViewField::camera_x, state, mode);
-  const auto references =
-      read_references(reader, state.referenced_entities, mode);
-  if (!references.complete()) return references;
+  const auto decoded_references =
+      read_references(reader, state.referenced_entities, mode, references);
+  if (!decoded_references.complete()) return decoded_references;
   observer.notify(WorldViewField::referenced_entities, state, mode);
   read_guild_invite(reader, state.guild_invite);
   observer.notify(WorldViewField::guild_invite, state, mode);
@@ -104,12 +108,13 @@ WorldViewDecodeResult decode_view_full(
 
 WorldViewDecodeResult decode_view_field(
     PacketReader& reader, WorldViewState& state, std::uint32_t field,
-    WorldViewObserver observer) noexcept {
+    WorldViewObserver observer, WorldViewReferenceObserver references) noexcept {
   constexpr auto mode = WorldViewUpdateMode::sparse;
   WorldViewField changed{};
   switch (field) {
     case 44:
-      state.follow_handle = reader.read_entity_handle();
+      state.follow_handle =
+          references.assign(std::nullopt, reader.read_entity_handle());
       changed = WorldViewField::follow;
       break;
     case 45:
@@ -126,7 +131,7 @@ WorldViewDecodeResult decode_view_field(
       break;
     case 48: {
       const auto result =
-          read_references(reader, state.referenced_entities, mode);
+          read_references(reader, state.referenced_entities, mode, references);
       if (!result.complete()) return result;
       changed = WorldViewField::referenced_entities;
       break;
@@ -156,13 +161,14 @@ WorldViewDecodeResult decode_view_field(
 
 WorldViewDecodeResult decode_view_sparse(
     PacketReader& reader, WorldViewState& state,
-    WorldViewObserver observer) noexcept {
+    WorldViewObserver observer, WorldViewReferenceObserver references) noexcept {
   std::uint32_t field = 0;
   for (;;) {
     const auto delta = reader.read_sparse_delta();
     if (!delta) return {};
     field += delta;
-    const auto result = decode_view_field(reader, state, field, observer);
+    const auto result =
+        decode_view_field(reader, state, field, observer, references);
     if (!result.complete()) return result;
   }
 }

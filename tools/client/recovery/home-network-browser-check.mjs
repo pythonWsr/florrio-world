@@ -11,6 +11,7 @@ const { values } = parseArgs({ options: {
   candidate: { type: 'string' },
   native: { type: 'string' },
   out: { type: 'string', default: 'reports/client/home-network' },
+  'native-timeout-ms': { type: 'string', default: '15000' },
 } });
 assert(values.candidate, '--candidate is required');
 const output = path.resolve(root, values.out);
@@ -161,7 +162,7 @@ async function checkAuthorizationBoundaries() {
     if (message.type() !== 'error') return;
     const pathname = new URL(message.location().url || host.url).pathname;
     if (pathname === '/world/accounts/verify' ||
-        pathname.startsWith('/world/discovery/server/')) {
+        pathname.startsWith('/world/discovery/endpoint/')) {
       result.expectedNetworkErrors.push({ path: pathname, text: message.text() });
     } else result.pageErrors.push(message.text());
   });
@@ -180,7 +181,7 @@ async function checkAuthorizationBoundaries() {
     assert.equal(result.rejected.hasAccountData, false);
     assert.equal(await page.evaluate(() => homeSockets.length), 0);
     assert(!result.responses.some(response =>
-      response.path.startsWith('/world/discovery/server/')));
+      response.path.startsWith('/world/discovery/')));
     assert((await readSessions()).every(connection => priorIds.has(connection.id)));
     result.rejectedPixels = await readPixels(page);
     await page.screenshot({ path: path.join(output, 'authorization-rejected.png') });
@@ -196,7 +197,7 @@ async function checkAuthorizationBoundaries() {
       'Guest recovery after authorization rejection');
     const recoveredIds = new Set((await readSessions()).map(connection => connection.id));
     const responseStart = result.responses.length;
-    await page.route('**/world/discovery/server/**', route => route.fulfill({
+    await page.route('**/world/discovery/endpoint/**', route => route.fulfill({
       status: 503, contentType: 'application/json', body: '{}',
     }));
     await page.reload({ waitUntil: 'domcontentloaded' });
@@ -207,7 +208,7 @@ async function checkAuthorizationBoundaries() {
     assert(unavailableResponses.some(response =>
       response.path === '/world/accounts/verify' && response.status === 204));
     assert(unavailableResponses.some(response =>
-      response.path.startsWith('/world/discovery/server/') && response.status === 503));
+      response.path.startsWith('/world/discovery/endpoint/') && response.status === 503));
     assert.equal(result.nativeUnavailable.network.authorization.phase, 7);
     assert.equal(result.nativeUnavailable.profileReady, false);
     assert.equal(result.nativeUnavailable.hasAccountData, false);
@@ -230,7 +231,8 @@ async function checkAuthorizationBoundaries() {
 
 try {
   host = await startHomeServer({ candidate: path.resolve(root, values.candidate),
-    ...(values.native ? { nativeBinary: path.resolve(root, values.native) } : {}) });
+    ...(values.native ? { nativeBinary: path.resolve(root, values.native) } : {}),
+    startupTimeoutMs: Number(values['native-timeout-ms']) });
   browser = await launchBrowser();
   for (const device of [
     { name: 'desktop', viewport: { width: 1280, height: 720 }, deviceScaleFactor: 1 },

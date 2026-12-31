@@ -1,14 +1,11 @@
 #pragma once
 
+#include "browser/local_storage_host.hpp"
 #include "ui/settings_preferences.hpp"
 
 #include <emscripten/val.h>
 
 #include <cstdint>
-#include <optional>
-#include <string>
-#include <string_view>
-
 namespace florr::client::browser {
 
 class SettingsPreferencesHost {
@@ -23,20 +20,13 @@ class SettingsPreferencesHost {
            emscripten::val write, emscripten::val remove,
            emscripten::val schedule);
   void clear() noexcept;
-  bool ready() const noexcept { return !available_.isUndefined(); }
+  bool ready() const noexcept { return storage_.ready(); }
   ui::SettingsPreferenceStorageHost storage_host() noexcept;
+  core::LocalStorageHost local_storage_host() noexcept;
   void schedule_local_save(std::uint32_t delay_ms);
 
  private:
-  bool available();
-  std::optional<std::string> read(ui::SettingsPreferenceKey key);
-  void write(ui::SettingsPreferenceKey key, std::string_view value);
-  void remove(ui::SettingsPreferenceKey key);
-
-  emscripten::val available_{emscripten::val::undefined()};
-  emscripten::val read_{emscripten::val::undefined()};
-  emscripten::val write_{emscripten::val::undefined()};
-  emscripten::val remove_{emscripten::val::undefined()};
+  LocalStorageHost storage_;
   emscripten::val schedule_{emscripten::val::undefined()};
 };
 

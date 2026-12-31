@@ -2,7 +2,10 @@
 #include "ui/changelog_page.hpp"
 
 #include <cassert>
+#include <array>
+#include <cmath>
 #include <cstdint>
+#include <limits>
 #include <string_view>
 
 namespace ui = florr::client::ui;
@@ -18,14 +21,16 @@ struct Host {
   static render::FontBounds bounds(void*, float size) noexcept {
     return {-size * 0.7f, size * 0.2f};
   }
+  static std::uint32_t eviction(void*, std::uint32_t) noexcept { return 0; }
   static double now(void*) noexcept { return 1000.0; }
 
   render::TextMeasurementHost callbacks() noexcept {
     return {.context = this,
             .width = width,
             .font_bounds = bounds,
-            .cache_measurements = true,
-            .native_font_bounds = true};
+            .eviction_index = eviction,
+            .native_font_bounds = true,
+            .cache_measurements = true};
   }
 };
 
@@ -41,12 +46,14 @@ struct Fixture {
       {.width = 1829, .height = 1029},
       0.7f};
   std::uint32_t surface{9};
+  ui::SettingsInputFacts facts{};
+  ui::SettingsInputMode mode{};
 
   void advance() {
     commands.clear();
     registry.dispatch_frame({});
     page.frame(commands, registry, selection, viewport, 16.0, {}, {},
-               ui::UiDevice::desktop, surface);
+               ui::UiDevice::desktop, surface, facts, mode);
   }
 
   void settle() {
@@ -55,17 +62,55 @@ struct Fixture {
 
   void frame_with_wheel(input::Point wheel) {
     commands.clear();
-    registry.dispatch_frame({});
-    page.frame(commands, registry, selection, viewport, 16.0, {}, wheel,
-               ui::UiDevice::desktop, surface);
+    const input::PointerFrame pointer{.position = {140.0f, 140.0f}};
+    registry.dispatch_frame(pointer);
+    page.frame(commands, registry, selection, viewport, 16.0, pointer, wheel,
+               ui::UiDevice::desktop, surface, facts, mode);
   }
 
-  void frame_with_pointer(input::PointerFrame pointer) {
+  void frame_with_pointer(input::PointerFrame pointer, input::Point wheel = {}) {
     commands.clear();
-    page.frame(commands, registry, selection, viewport, 16.0, pointer, {},
-               ui::UiDevice::desktop, surface);
+    page.frame(commands, registry, selection, viewport, 16.0, pointer, wheel,
+               ui::UiDevice::desktop, surface, facts, mode);
+  }
+
+  void touch_frame(std::span<const input::TouchEvent> events = {},
+                   ui::UiDevice device = ui::UiDevice::phone) {
+    commands.clear();
+    registry.dispatch_frame({}, events);
+    page.frame(commands, registry, selection, viewport, 16.0, {}, {}, device,
+               surface, facts, mode);
   }
 };
+
+void reveal_precision_and_gates() {
+  ui::ChangelogPanelMotion motion;
+  assert(!ui::changelog_panel_visible(motion));
+  assert(!ui::changelog_panel_interactive(motion, true));
+  ui::advance_changelog_panel(motion, 16.0f, true);
+  assert(motion.alpha > 0.0f && motion.alpha < 0.9f);
+  const float first = motion.alpha;
+  ui::advance_changelog_panel(motion, -16.0f, true);
+  assert(motion.alpha == first);
+  ui::advance_changelog_panel(motion, 0.0f, true);
+  assert(motion.alpha == first);
+  motion.alpha = std::numeric_limits<float>::denorm_min();
+  assert(ui::changelog_panel_visible(motion));
+  motion.alpha = 0.9f;
+  assert(!ui::changelog_panel_interactive(motion, true));
+  motion.alpha = std::nextafter(0.9f, 1.0f);
+  assert(ui::changelog_panel_interactive(motion, true));
+  assert(!ui::changelog_panel_interactive(motion, false));
+
+  // A closed page remains drawable below the Settings page's cutoff.
+  static Fixture fixture;
+  fixture.settle();
+  fixture.selection.current = ui::home_page;
+  fixture.settle();
+  assert(fixture.page.panel_alpha() > 0.0f);
+  assert(fixture.page.panel_alpha() < 0.00001f);
+  assert(fixture.page.rendered());
+}
 
 void reveal_scroll_layout_and_close() {
   // The page owns wrapped entry lines and four stateful scroll components;
@@ -102,13 +147,200 @@ void reveal_scroll_layout_and_close() {
   };
   assert(fixture.registry.dispatch_pointer(release,
                                            fixture.registry.generation()));
+  assert(fixture.registry.cursor() == input::CursorStyle::pointer);
   fixture.frame_with_pointer(release);
   assert(fixture.selection.current == ui::home_page);
+}
+
+void read_callback_precedes_visibility() {
+  struct Observation {
+    Fixture* fixture{};
+    unsigned calls{};
+    float alpha{};
+  };
+  static Fixture fixture;
+  Observation observation{&fixture};
+  fixture.page.set_callbacks(
+      {&observation, [](void* user) {
+         auto& value = *static_cast<Observation*>(user);
+         ++value.calls;
+         value.alpha = value.fixture->page.panel_alpha();
+       }});
+  fixture.page.frame(fixture.commands, fixture.registry, fixture.selection,
+                     fixture.viewport, 0.0, {}, {}, ui::UiDevice::desktop,
+                     fixture.surface);
+  assert(observation.calls == 1);
+  assert(observation.alpha == 0.0f);
+  assert(!fixture.page.rendered());
+  fixture.advance();
+  assert(observation.calls == 2);
+  assert(observation.alpha > 0.0f);
+  fixture.selection.current = ui::home_page;
+  fixture.advance();
+  assert(observation.calls == 2);
+  fixture.page.set_callbacks({});
+}
+
+void shared_document_binding() {
+  static Fixture fixture;
+  const auto embedded_height = [&] {
+    fixture.advance();
+    return fixture.page.content_height();
+  }();
+  const auto document = florr::client::core::parse_changelog("Shared\n\tBody\n");
+  fixture.page.bind_document(document);
+  fixture.advance();
+  assert(fixture.page.content_height() < embedded_height);
+  const float shared_height = fixture.page.content_height();
+  fixture.frame_with_wheel({0.0f, 1.0f});
+  fixture.page.bind_document(document);
+  fixture.advance();
+  assert(fixture.page.content_height() == shared_height);
+  fixture.page.unbind_document();
+  fixture.advance();
+  assert(fixture.page.content_height() == embedded_height);
+  fixture.page.bind_document(document);
+  fixture.page.set_source("\n# Empty replacement\n");
+  fixture.advance();
+  assert(fixture.page.content_height() < shared_height);
+}
+
+void real_touch_scroll_ownership() {
+  static Fixture fixture;
+  fixture.facts.mobile = true;
+  fixture.viewport = {{844, 390}, {844, 390}, 1.0f};
+  for (unsigned frame = 0; frame < 100; ++frame) fixture.touch_frame();
+  const input::TouchIdentifier first{-9007199254740991LL};
+  const input::TouchIdentifier second{9007199254740991LL};
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::begin, first, {200.0f, 300.0f}}});
+  assert(fixture.registry.active_touch_count() == 1);
+  const auto* owner = fixture.registry.touch_contacts()[0].gesture_target;
+  assert(owner && owner->gesture_target);
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::move, first, {200.0f, 220.0f}}});
+  assert(fixture.page.scroll_offset() > 0.0f);
+
+  // Ownership persists outside the viewport. Another finger pauses the sole
+  // pointer capture; removing it reacquires without a position jump.
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::move, first, {200.0f, 90.0f}}});
+  const float outside = fixture.page.scroll_offset();
+  assert(outside > 0.0f);
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::begin, second, {250.0f, 260.0f}}});
+  assert(fixture.registry.active_touch_count() == 2);
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::end, second, {250.0f, 260.0f}}});
+  assert(fixture.registry.active_touch_count() == 1);
+  assert(fixture.registry.touch_contacts()[0].gesture_target == owner);
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::end, first, {200.0f, 90.0f}}});
+  assert(fixture.registry.active_touch_count() == 0);
+  assert(fixture.selection.current == ui::changelog_page);
+
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::begin, second, {250.0f, 260.0f}}});
+  fixture.page.release(fixture.commands, fixture.registry);
+  assert(fixture.registry.active_touch_count() == 1);
+  assert(!fixture.registry.touch_contacts()[0].gesture_target);
+  assert(!fixture.registry.touch_contacts()[0].click_target);
+  fixture.registry.reset();
+}
+
+void input_mode_is_independent_of_device() {
+  static Fixture fixture;
+  fixture.facts.registered_touch_devices = 1;
+  fixture.mode.desktop_controls = true;
+  fixture.viewport = {{844, 390}, {844, 390}, 1.0f};
+  for (unsigned frame = 0; frame < 100; ++frame) fixture.touch_frame();
+
+  // Mouse content dragging never creates a gesture pointer.
+  for (const auto pointer : std::array{
+           input::PointerFrame{.position = {200, 300}, .primary_down = true,
+                               .primary_pressed = true},
+           input::PointerFrame{.position = {200, 200}, .primary_down = true},
+           input::PointerFrame{.position = {200, 200}, .primary_released = true}}) {
+    fixture.registry.dispatch_frame(pointer);
+    fixture.frame_with_pointer(pointer);
+  }
+  assert(fixture.page.scroll_offset() == 0);
+  fixture.frame_with_wheel({0, 1});
+  assert(fixture.page.scroll_offset() > 0);
+
+  fixture.page.set_source(florr::client::core::changelog_resource("en_US"));
+  fixture.touch_frame();
+  assert(fixture.page.scroll_offset() == 0);
+  fixture.mode.desktop_controls = false;
+  fixture.frame_with_wheel({0, 1});
+  assert(fixture.page.scroll_offset() == 0);
+
+  // Real touch capture also works in a desktop-sized layout and physics mode.
+  fixture.mode.desktop_controls = true;
+  const input::TouchIdentifier id{123456789012345LL};
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::begin, id, {200, 300}}}, ui::UiDevice::desktop);
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::move, id, {200, 200}}}, ui::UiDevice::desktop);
+  assert(fixture.page.scroll_offset() > 0);
+  fixture.touch_frame(std::array{input::TouchEvent{
+      input::TouchPhase::end, id, {200, 200}}}, ui::UiDevice::desktop);
+  fixture.page.release(fixture.commands, fixture.registry);
+}
+
+void wheel_owner_and_release_are_distinct() {
+  static Fixture fixture;
+  fixture.settle();
+  auto wheel_frame = [&](input::PointerFrame pointer) {
+    fixture.registry.dispatch_frame(pointer);
+    fixture.frame_with_pointer(pointer, {0, 1});
+  };
+  wheel_frame({.position = {800, 600}});
+  assert(fixture.page.scroll_offset() == 0);
+  wheel_frame({.position = {140, 140}, .primary_down = true,
+               .primary_pressed = true});
+  assert(fixture.page.scroll_offset() == 0);
+  wheel_frame({.position = {140, 140}, .primary_released = true});
+  assert(fixture.page.scroll_offset() > 0);
+}
+
+void wheel_arbitration_across_overlapping_controllers() {
+  static Fixture fixture;
+  fixture.settle();
+  input::PointerTarget foreground{.id = {100}, .accepts_wheel = true};
+  const input::PointerFrame pointer{.position = {140, 140}};
+  const auto region = input::rectangle(
+      {1, 0, 0, 1, 0, 0}, 100, 100, 100, 100);
+  fixture.registry.register_target(foreground, region);
+  fixture.registry.dispatch_frame(pointer);
+  assert(fixture.registry.wheel_target() == &foreground);
+  fixture.frame_with_pointer(pointer, {0, 1});
+  assert(fixture.page.scroll_offset() == 0);
+
+  // A topmost ordinary control may own the mouse without owning the wheel.
+  foreground.accepts_wheel = false;
+  fixture.registry.register_target(foreground, region);
+  fixture.registry.dispatch_frame(pointer);
+  assert(fixture.registry.selected_target() == foreground.id);
+  assert(fixture.registry.wheel_target() != &foreground);
+  assert(fixture.registry.wheel_target() != nullptr);
+  fixture.frame_with_pointer(pointer, {0, 1});
+  assert(fixture.page.scroll_offset() > 0);
+  fixture.registry.forget_target(foreground);
+  fixture.page.release(fixture.commands, fixture.registry);
+  assert(!fixture.registry.wheel_target());
 }
 
 }  // namespace
 
 int main() {
+  reveal_precision_and_gates();
   reveal_scroll_layout_and_close();
+  read_callback_precedes_visibility();
+  shared_document_binding();
+  real_touch_scroll_ownership();
+  input_mode_is_independent_of_device();
+  wheel_owner_and_release_are_distinct();
+  wheel_arbitration_across_overlapping_controllers();
   return 0;
 }

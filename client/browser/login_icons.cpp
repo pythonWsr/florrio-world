@@ -23,8 +23,8 @@ input::Affine translated(const input::Affine& matrix, float x, float y) noexcept
           zero_y + b + d * 0.0f,
           zero_x + a * 0.0f + c,
           zero_y + b * 0.0f + d,
-          left + a * x + c * y,
-          top + b * x + d * y};
+          left + (a * x + c * y),
+          top + (b * x + d * y)};
 }
 
 }  // namespace

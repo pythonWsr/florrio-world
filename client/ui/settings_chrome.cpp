@@ -1,7 +1,5 @@
 #include "ui/settings_chrome.hpp"
 
-#include "render/vector_icon_path.hpp"
-
 #include <algorithm>
 #include <cmath>
 
@@ -37,7 +35,7 @@ bool released(const ButtonControl& control,
               input::InputGeneration generation) noexcept {
   return control.target.pointer.generation == generation &&
          (control.target.pointer.primary_released ||
-          control.released_touches != 0);
+          control.released_touch_count() != 0);
 }
 
 bool visible(input::Point origin, CheckboxExtent extent,
@@ -48,42 +46,6 @@ bool visible(input::Point origin, CheckboxExtent extent,
            clip->top > origin.y + extent.height ||
            clip->top + clip->height < origin.y);
 }
-
-// Extracted immutable geometry from the original close-control path. Native
-// Canvas executes these curves; the candidate does not implement a stroker.
-constexpr std::array<render::VectorIconPathCommand, 12> close_geometry{{
-    {render::VectorIconPathVerb::move,
-     {-0.3939339816570282f, -0.6060659885406494f}},
-    {render::VectorIconPathVerb::line,
-     {0.6060659885406494f, 0.3939339816570282f}},
-    {render::VectorIconPathVerb::quadratic,
-     {0.6499999165534973f, 0.4378679394721985f,
-      0.6499999165534973f, 0.4999999403953552f}},
-    {render::VectorIconPathVerb::quadratic,
-     {0.6499999165534973f, 0.562131941318512f,
-      0.6060659885406494f, 0.6060659885406494f}},
-    {render::VectorIconPathVerb::quadratic,
-     {0.562131941318512f, 0.6499999165534973f,
-      0.4999999403953552f, 0.6499999165534973f}},
-    {render::VectorIconPathVerb::quadratic,
-     {0.4378679394721985f, 0.6499999165534973f,
-      0.3939339816570282f, 0.6060659885406494f}},
-    {render::VectorIconPathVerb::line,
-     {-0.6060659885406494f, -0.3939339816570282f}},
-    {render::VectorIconPathVerb::quadratic,
-     {-0.6499999165534973f, -0.4378679394721985f,
-      -0.6499999165534973f, -0.4999999403953552f}},
-    {render::VectorIconPathVerb::quadratic,
-     {-0.6499999165534973f, -0.562131941318512f,
-      -0.6060659885406494f, -0.6060659885406494f}},
-    {render::VectorIconPathVerb::quadratic,
-     {-0.562131941318512f, -0.6499999165534973f,
-      -0.4999999403953552f, -0.6499999165534973f}},
-    {render::VectorIconPathVerb::quadratic,
-     {-0.4378679394721985f, -0.6499999165534973f,
-      -0.3939339816570282f, -0.6060659885406494f}},
-    {render::VectorIconPathVerb::close, {}},
-}};
 
 }  // namespace
 
@@ -199,25 +161,6 @@ void SettingsChrome::draw_text(render::CanvasCommands& commands,
   commands.restore(surface);
 }
 
-void SettingsChrome::draw_close_icon(
-    render::CanvasCommands& commands, std::uint32_t surface,
-    input::Affine transform, float side) noexcept {
-  if (!close_path_) {
-    close_path_ = commands.create_path();
-    render::append_vector_icon_path(commands, *close_path_, close_geometry);
-  }
-  transform = translated(transform, {side * 0.5f, side * 0.5f});
-  for (std::size_t index = 0; index < 4; ++index)
-    transform[index] *= side * 0.5f;
-  commands.set_fill_color(surface, 204, 204, 204);
-  commands.set_transform(surface, transform);
-  commands.fill_path(surface, *close_path_, render::FillRule::nonzero);
-  transform[0] = 0.0f - transform[0];
-  transform[1] = 0.0f - transform[1];
-  commands.set_transform(surface, transform);
-  commands.fill_path(surface, *close_path_, render::FillRule::nonzero);
-}
-
 void SettingsChrome::render(
     render::CanvasCommands& commands, input::InputRegistry& registry,
     const SettingsChromeView& view) noexcept {
@@ -241,7 +184,7 @@ void SettingsChrome::render(
                    metrics.close_side, metrics.close_side, 4.0f, 4.0f,
                    {187, 85, 85}, {}, view.interactive, false});
     if (view.interactive && released(close_, generation)) close_requested_ = true;
-    draw_close_icon(commands, view.surface, close_transform, metrics.close_side);
+    close_icon_.draw(commands, view.surface, close_transform, metrics.close_side);
   }
   const CheckboxExtent tabs_cull{
       std::min(metrics.tabs_row.minimum.width,
@@ -298,8 +241,7 @@ void SettingsChrome::release(
     render::CanvasCommands& commands, input::InputRegistry& registry) noexcept {
   registry.forget_target(close_.target);
   for (auto& tab : tabs_) registry.forget_target(tab.target);
-  if (close_path_) commands.release_path(*close_path_);
-  close_path_.reset();
+  close_icon_.release(commands);
 }
 
 bool close_settings_page(std::uint32_t& current_page,

@@ -38,6 +38,10 @@ struct SettingsScrollFrame {
   core::ScalarClock clock{};
 };
 
+bool settings_scroll_direct_interaction(
+    const input::PointerTargetState& pointer,
+    input::InputGeneration generation) noexcept;
+
 // Numerical motion only: this does not register input, clip content, draw
 // scrollbars or resolve pointer ownership.
 void advance_settings_scroll(SettingsScrollMotion& motion,

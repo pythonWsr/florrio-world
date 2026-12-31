@@ -64,8 +64,6 @@ class HomeNicknamePrompt {
   }
   void request_focus(bool value) noexcept { request_focus_ = value; }
   void set_active(bool value) noexcept { active_ = value; }
-  void set_touch_state(std::uint32_t active,
-                       std::uint32_t completed) noexcept;
   void begin_frame() noexcept { rendered_ = false; }
 
   ui::CheckboxSizeRange measure(ui::CheckboxConstraints constraints) noexcept;

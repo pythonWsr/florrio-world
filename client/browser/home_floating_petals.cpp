@@ -10,6 +10,29 @@ namespace {
 
 constexpr float full_turn = 0x1.921fb6p+2f;
 
+struct HomeCircleStyle {
+  std::uint8_t type;
+  float radius;
+  std::array<std::uint8_t, 3> color;
+};
+
+constexpr std::array home_circle_styles{
+    HomeCircleStyle{1, 10.0f, {255, 255, 255}},
+    HomeCircleStyle{2, 7.0f, {255, 255, 255}},
+    HomeCircleStyle{5, 10.0f, {255, 148, 201}},
+    HomeCircleStyle{7, 6.0f, {206, 118, 219}},
+    HomeCircleStyle{10, 7.0f, {206, 118, 219}},
+    HomeCircleStyle{12, 7.0f, {254, 255, 201}},
+};
+
+const HomeCircleStyle* home_circle_style(net::TypeRarity descriptor) noexcept {
+  if (descriptor.rarity >= 10) return nullptr;
+  for (const auto& style : home_circle_styles) {
+    if (descriptor.type == style.type) return &style;
+  }
+  return nullptr;
+}
+
 input::Affine translated(const input::Affine& matrix, float x, float y) noexcept {
   const auto [a, b, c, d, left, top] = matrix;
   const float zero_x = left * 0.0f;
@@ -49,7 +72,9 @@ std::int32_t dimension_plus(std::int32_t dimension,
 
 class HomeCirclePetalRenderer final : public HomeFloatingPetalRenderer {
  public:
-  explicit HomeCirclePetalRenderer(std::array<std::uint8_t, 3> color) noexcept {
+  explicit HomeCirclePetalRenderer(const HomeCircleStyle& style) noexcept
+      : radius_(style.radius) {
+    const auto& color = style.color;
     for (std::size_t index = 0; index < color.size(); ++index) {
       const float channel = static_cast<float>(
           static_cast<double>(color[index]) / 255.0);
@@ -68,16 +93,17 @@ class HomeCirclePetalRenderer final : public HomeFloatingPetalRenderer {
             const HomeFloatingPetalDraw& frame) noexcept override {
     commands.begin_path(surface);
     commands.set_transform(surface, frame.transform);
-    commands.arc(surface, 0.0f, 0.0f, 11.5f, 0.0f, full_turn, false);
+    commands.arc(surface, 0.0f, 0.0f, radius_ + 1.5f, 0.0f, full_turn, false);
     commands.set_fill_color(surface, outer_[0], outer_[1], outer_[2]);
     commands.fill(surface);
     commands.begin_path(surface);
-    commands.arc(surface, 0.0f, 0.0f, 8.5f, 0.0f, full_turn, false);
+    commands.arc(surface, 0.0f, 0.0f, radius_ + -1.5f, 0.0f, full_turn, false);
     commands.set_fill_color(surface, inner_[0], inner_[1], inner_[2]);
     commands.fill(surface);
   }
 
  private:
+  float radius_;
   std::array<std::uint8_t, 3> inner_{};
   std::array<std::uint8_t, 3> outer_{};
 };
@@ -95,16 +121,14 @@ std::unique_ptr<HomeFloatingPetalRenderer> make_basic_home_petal_renderer(
 }
 
 bool has_home_circle_petal_renderer(net::TypeRarity descriptor) noexcept {
-  return (descriptor.type == 1 || descriptor.type == 5) && descriptor.rarity < 10;
+  return home_circle_style(descriptor) != nullptr;
 }
 
 std::unique_ptr<HomeFloatingPetalRenderer> make_home_circle_petal_renderer(
     net::TypeRarity descriptor) {
-  if (!has_home_circle_petal_renderer(descriptor)) return {};
-  const std::array<std::uint8_t, 3> color =
-      descriptor.type == 5 ? std::array<std::uint8_t, 3>{255, 148, 201}
-                           : std::array<std::uint8_t, 3>{255, 255, 255};
-  return std::make_unique<HomeCirclePetalRenderer>(color);
+  const auto* style = home_circle_style(descriptor);
+  if (!style) return {};
+  return std::make_unique<HomeCirclePetalRenderer>(*style);
 }
 
 bool BasicHomeFloatingPetalRendererFactory::supports(

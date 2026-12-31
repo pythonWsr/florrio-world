@@ -5,6 +5,8 @@ import { createHomeIoRuntime } from './home_io_runtime.mjs';
 import { bindHomeNicknameInputRuntime } from './home_nickname_input_runtime.mjs';
 import { bindHomePasskeyRuntime } from './home_passkey_runtime.mjs';
 import { bindHomeSettingsPreferencesRuntime } from './home_settings_preferences_runtime.mjs';
+import { prepareHomeAssets } from './home_assets_runtime.mjs';
+import { createOAuth2BrowserEffects } from './oauth2_browser_effects.mjs';
 
 export async function startHome({
   canvas,
@@ -15,9 +17,12 @@ export async function startHome({
   nicknameInputRuntimeFactory = bindHomeNicknameInputRuntime,
   passkeyRuntimeFactory = bindHomePasskeyRuntime,
   settingsPreferencesRuntimeFactory = bindHomeSettingsPreferencesRuntime,
+  oauth2EffectsFactory = createOAuth2BrowserEffects,
+  assetsReady = prepareHomeAssets,
   environment = globalThis,
 } = {}) {
   if (!canvas) throw new TypeError('A canvas is required');
+  await assetsReady(environment);
   const text = textRuntimeFactory({
     document: environment.document,
     OffscreenCanvas: environment.OffscreenCanvas,
@@ -88,6 +93,21 @@ export async function startHome({
       throw new Error('Homepage URL host rejected');
     }
     settingsPreferences = settingsPreferencesRuntimeFactory({ app, environment });
+    const oauth2 = oauth2EffectsFactory({ environment });
+    if (!app.setOAuth2Host(oauth2.readQuery, oauth2.containsCallbackQuery,
+      oauth2.removeCallbackQuery, oauth2.encodeComponent, oauth2.navigate)) {
+      throw new Error('Homepage OAuth2 host rejected');
+    }
+    if (typeof app.setOAuth2StateHost === 'function' &&
+        typeof environment.crypto?.getRandomValues === 'function') {
+      const randomWord = () => {
+        const value = new Uint32Array(1);
+        environment.crypto.getRandomValues(value);
+        return value[0];
+      };
+      if (!app.setOAuth2StateHost(randomWord))
+        throw new Error('Homepage OAuth2 state host rejected');
+    }
     const previous = clock();
     let held = false;
     let pressed = false;
@@ -98,6 +118,7 @@ export async function startHome({
     let cssWidth = 0;
     let cssHeight = 0;
     let ratio = 0;
+    let appliedCursor;
     const agent = environment.navigator?.userAgent ?? '';
     const mobile = /iPhone|iPad|Android|Mobile|Tablet/.test(agent);
     let fakeLandscape = mobile &&
@@ -112,18 +133,18 @@ export async function startHome({
     });
     passkey = passkeyRuntimeFactory({ app, environment });
 
-    const listen = (target, type, handler) => {
-      target.addEventListener(type, handler);
-      listeners.push(() => target.removeEventListener(type, handler));
+    const listen = (target, type, handler, options) => {
+      target.addEventListener(type, handler, options);
+      listeners.push(() => target.removeEventListener(type, handler, options));
     };
     const device = () => {
       if (/iPad|Tablet/.test(agent)) return runtime.UiDevice.tablet;
       return /iPhone|Android|Mobile/.test(agent)
         ? runtime.UiDevice.phone : runtime.UiDevice.desktop;
     };
-    app.configureBrowser(environment.navigator?.language ?? '',
-      mobile,
-      false, typeof environment.PublicKeyCredential !== 'undefined');
+    const browserLanguage = environment.navigator?.language ?? '';
+    const passkeyCapable = typeof environment.PublicKeyCredential !== 'undefined';
+    app.configureBrowser(browserLanguage, mobile, false, passkeyCapable);
     const updateSurface = () => {
       const nextLandscape = mobile &&
         (environment.innerWidth ?? 0) < (environment.innerHeight ?? 0);
@@ -156,6 +177,20 @@ export async function startHome({
       pointerX = fakeLandscape ? y : x;
       pointerY = fakeLandscape ? bounds.width - x : y;
     };
+    const prevent = event => {
+      if (event?.cancelable !== false) event?.preventDefault?.();
+    };
+    const applyTouchEvent = (event, phase) => {
+      app.registerTouchDevice();
+      const bounds = canvas.getBoundingClientRect();
+      const changed = event.changedTouches ?? [];
+      for (const touch of changed) {
+        app.touch(phase, touch.identifier,
+          ((touch.clientX - bounds.left) | 0) / bounds.width,
+          ((touch.clientY - bounds.top) | 0) / bounds.height);
+      }
+      if (phase !== runtime.TouchPhase.move && changed.length) prevent(event);
+    };
     const dispatchPointer = () => {
       app.pointer(pointerX * ratio, pointerY * ratio,
         held, pressed, released, secondary);
@@ -163,14 +198,22 @@ export async function startHome({
     };
     const blur = () => {
       app.blur();
-      held = false;
-      pressed = released = secondary = false;
-      pointerX = pointerY = -1;
+      if (held) {
+        held = false;
+        released = true;
+      }
     };
-    listen(canvas, 'pointermove', position);
+    listen(canvas, 'pointermove', event => {
+      if (event.pointerType !== 'touch') position(event);
+    });
     listen(canvas, 'pointerdown', event => {
+      if (event.pointerType === 'touch') {
+        prevent(event);
+        return;
+      }
       position(event);
       canvas.focus({ preventScroll: true });
+      prevent(event);
       if (event.button === 0) {
         held = true;
         pressed = true;
@@ -179,6 +222,10 @@ export async function startHome({
       }
     });
     listen(environment, 'pointerup', event => {
+      if (event.pointerType === 'touch') {
+        prevent(event);
+        return;
+      }
       position(event);
       if (event.button === 0) {
         held = false;
@@ -188,21 +235,36 @@ export async function startHome({
     listen(canvas, 'pointerleave', () => {
       if (!held) pointerX = pointerY = -1;
     });
+    listen(canvas, 'touchstart',
+      event => applyTouchEvent(event, runtime.TouchPhase.begin),
+      { passive: false });
+    listen(canvas, 'touchmove',
+      event => applyTouchEvent(event, runtime.TouchPhase.move),
+      { passive: false });
+    listen(canvas, 'touchend',
+      event => applyTouchEvent(event, runtime.TouchPhase.end),
+      { passive: false });
+    listen(canvas, 'touchcancel',
+      event => applyTouchEvent(event, runtime.TouchPhase.end),
+      { passive: false });
     listen(canvas, 'wheel', event => {
       app.wheel(event.deltaX ?? 0, event.deltaY ?? 0);
-    });
+      prevent(event);
+    }, { passive: false });
     const locations = [runtime.KeyLocation.standard, runtime.KeyLocation.left,
       runtime.KeyLocation.right, runtime.KeyLocation.keypad];
     for (const type of ['keydown', 'keyup']) {
       listen(environment, type, event => {
-        app.key(event.keyCode, locations[event.location] ?? locations[0],
-          event.key, type === 'keydown');
+        const consumed = app.key(event.keyCode,
+          locations[event.location] ?? locations[0], event.key, type === 'keydown');
+        if (consumed) prevent(event);
       });
     }
     listen(environment, 'blur', blur);
     if (environment.document) {
       listen(environment.document, 'visibilitychange', () => {
-        if (environment.document.hidden) blur();
+        if (environment.document.visibilityState === 'hidden' ||
+            environment.document.hidden) blur();
       });
     }
     const frame = () => {
@@ -213,6 +275,11 @@ export async function startHome({
         if (updateSurface()) {
           dispatchPointer();
           if (!app.frame(sample)) throw new Error('Homepage frame rejected');
+          const cursor = app.cursor();
+          if (canvas.style && cursor !== appliedCursor) {
+            canvas.style.cursor = cursor;
+            appliedCursor = cursor;
+          }
           io?.pump?.();
         }
         animation = environment.requestAnimationFrame(frame);
