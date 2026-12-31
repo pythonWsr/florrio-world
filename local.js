@@ -5,11 +5,11 @@
 
   // Shared zero-allocation local-space path bounds tracker + unified single-layer
   // Canvas 2D hook dispatcher. In live gameplay (worldActive=1) when no modal UI
-  // panel (Settings/Talents/Guild) is open, heavy shape/path methods (beginPath,
-  // moveTo, lineTo, curves, rect, fill, stroke, fillRect, strokeRect, save,
-  // restore, clip) are restored directly to their native prototype implementations
-  // and arc() is never wrapped at all, giving zero JS overhead under Super/Eternal/
-  // Unique Antennae (+900% FOV).
+  // panel (Settings/Talents/Guild), chat bar, or squad join/merge popup is active,
+  // ALL 19 main Canvas2D methods (14 shape/path methods + fillText, strokeText,
+  // roundRect, drawImage, plus never-wrapped arc) and offscreen text/roundRect
+  // methods are restored directly to their native prototype implementations,
+  // giving zero JS overhead under Super/Eternal/Unique Antennae (+900% FOV).
   const canvasHooks = (() => {
     let minX = Infinity;
     let minY = Infinity;
@@ -22,7 +22,12 @@
     let mainCanvas = null;
     let worldActiveFlag = false;
     let panelHooksUntil = 0;
+    let textHooksUntil = 0;
+    let squadPopupHooksUntil = 0;
     let panelMode = true;
+    let uiTextMode = true;
+    let strokeTextMode = true;
+    let squadTextMode = true;
 
     const trackedOffscreens = new WeakSet();
     const callbacks = {
@@ -155,27 +160,65 @@
 
     const orig = {};
     const panelWrappers = {};
+    const textWrappers = {};
+    const strokeTextWrappers = {};
     const installed = {};
+    const offOrig = {};
+    const offTextWrappers = {};
+    const offStrokeTextWrappers = {};
+    const offInstalled = {};
 
-    const setProtoMethod = (name, fn) => {
-      if (!mainProto || typeof orig[name] !== 'function') return;
-      const prev = installed[name] || orig[name];
-      if (mainProto[name] === prev) {
-        mainProto[name] = fn;
-        installed[name] = fn;
+    const setProtoMethod = (proto, origMap, installedMap, name, fn) => {
+      if (!proto || typeof origMap[name] !== 'function') return;
+      const prev = installedMap[name] || origMap[name];
+      if (proto[name] === prev) {
+        proto[name] = fn;
+        installedMap[name] = fn;
       }
     };
 
-    const syncModes = (wantPanel) => {
+    const hasActiveChatInput = () => {
+      if (typeof document === 'undefined') return false;
+      const ae = document.activeElement;
+      return Boolean(ae && ae.className === 'textInput');
+    };
+
+    const syncModes = (wantPanel, wantText, wantStrokeText, wantSquadText) => {
+      squadTextMode = Boolean(wantSquadText);
       if (!mainProto) return;
       if (wantPanel !== panelMode) {
         panelMode = wantPanel;
         for (const name of Object.keys(panelWrappers)) {
-          setProtoMethod(name, panelMode ? panelWrappers[name] : orig[name]);
+          setProtoMethod(mainProto, orig, installed, name, panelMode ? panelWrappers[name] : orig[name]);
         }
         clearPathState();
         for (let i = 0; i < callbacks.resetPanelState.length; ++i) {
           callbacks.resetPanelState[i]();
+        }
+      }
+      if (wantText !== uiTextMode) {
+        uiTextMode = wantText;
+        for (const name of Object.keys(textWrappers)) {
+          setProtoMethod(mainProto, orig, installed, name, uiTextMode ? textWrappers[name] : orig[name]);
+        }
+        if (offProto) {
+          for (const name of Object.keys(offTextWrappers)) {
+            setProtoMethod(offProto, offOrig, offInstalled, name, uiTextMode ? offTextWrappers[name] : offOrig[name]);
+          }
+        }
+      }
+      if (wantStrokeText !== strokeTextMode) {
+        strokeTextMode = wantStrokeText;
+        for (const name of Object.keys(strokeTextWrappers)) {
+          setProtoMethod(mainProto, orig, installed, name, strokeTextMode ? strokeTextWrappers[name] : orig[name]);
+        }
+        if (offProto) {
+          for (const name of Object.keys(offStrokeTextWrappers)) {
+            setProtoMethod(
+              offProto, offOrig, offInstalled, name,
+              strokeTextMode ? offStrokeTextWrappers[name] : offOrig[name],
+            );
+          }
         }
       }
     };
@@ -185,17 +228,33 @@
       if (target > panelHooksUntil) panelHooksUntil = target;
     };
 
+    const wakeTextHooks = (now, durationMs = 600) => {
+      const target = (Number.isFinite(now) ? now : performance.now()) + durationMs;
+      if (target > textHooksUntil) textHooksUntil = target;
+    };
+
+    const wakeSquadPopupHooks = (now, durationMs = 16000) => {
+      const target = (Number.isFinite(now) ? now : performance.now()) + durationMs;
+      if (target > squadPopupHooksUntil) squadPopupHooksUntil = target;
+    };
+
     const installTextAndClearOnProto = (proto, isMainProto) => {
       if (!proto) return;
+      const origMap = isMainProto ? orig : offOrig;
+      const textMap = isMainProto ? textWrappers : offTextWrappers;
+      const strokeMap = isMainProto ? strokeTextWrappers : offStrokeTextWrappers;
+      const installedMap = isMainProto ? installed : offInstalled;
+
       const origFillText = proto.fillText;
       if (typeof origFillText === 'function') {
-        proto.fillText = function (rawText, x, y, maxW) {
+        origMap.fillText = origFillText;
+        textMap.fillText = function (rawText, x, y, maxW) {
           const argc = arguments.length;
           if (reentrantDepth > 0 || !this.canvas) {
             return argc <= 3 ? origFillText.call(this, rawText, x, y) : origFillText.call(this, rawText, x, y, maxW);
           }
           if (isMainProto && isMainCanvas(this)) {
-            const guildRes = callbacks.guildFillTextMain
+            const guildRes = (panelMode || squadTextMode) && callbacks.guildFillTextMain
               ? callbacks.guildFillTextMain(this, rawText, x, y)
               : null;
             if (guildRes && guildRes.skip) return;
@@ -207,10 +266,10 @@
               : origFillText.call(this, drawText, x, y, maxW);
             if (guildRes && guildRes.post) guildRes.post(this);
             if (callbacks.superCraftFillTextMain) callbacks.superCraftFillTextMain(this, rawText, x, y);
-            if (callbacks.extFillTextMain) callbacks.extFillTextMain(this, rawText, x, y);
+            if (panelMode && callbacks.extFillTextMain) callbacks.extFillTextMain(this, rawText, x, y);
             return res;
           }
-          const guildOff = callbacks.guildFillTextOff
+          const guildOff = (panelMode || squadTextMode) && callbacks.guildFillTextOff
             ? callbacks.guildFillTextOff(this, rawText, x, y, true)
             : null;
           if (guildOff && guildOff.skip) return;
@@ -222,20 +281,23 @@
             : origFillText.call(this, drawText, x, y, maxW);
           if (guildOff && guildOff.post) guildOff.post(this);
           if (callbacks.superCraftFillTextOff) callbacks.superCraftFillTextOff(this, rawText, x, y);
-          if (callbacks.extFillTextOff) callbacks.extFillTextOff(this, rawText, x, y);
+          if (panelMode && callbacks.extFillTextOff) callbacks.extFillTextOff(this, rawText, x, y);
           return res;
         };
+        proto.fillText = textMap.fillText;
+        installedMap.fillText = textMap.fillText;
       }
 
       const origStrokeText = proto.strokeText;
       if (typeof origStrokeText === 'function') {
-        proto.strokeText = function (rawText, x, y, maxW) {
+        origMap.strokeText = origStrokeText;
+        strokeMap.strokeText = function (rawText, x, y, maxW) {
           const argc = arguments.length;
           if (reentrantDepth > 0 || !this.canvas) {
             return argc <= 3 ? origStrokeText.call(this, rawText, x, y) : origStrokeText.call(this, rawText, x, y, maxW);
           }
           if (isMainProto && isMainCanvas(this)) {
-            const guildRes = callbacks.guildStrokeTextMain
+            const guildRes = (panelMode || squadTextMode) && callbacks.guildStrokeTextMain
               ? callbacks.guildStrokeTextMain(this, rawText, x, y)
               : null;
             if (guildRes && guildRes.skip) return;
@@ -246,7 +308,7 @@
               ? origStrokeText.call(this, drawText, x, y)
               : origStrokeText.call(this, drawText, x, y, maxW);
           }
-          const guildOff = callbacks.guildStrokeTextOff
+          const guildOff = (panelMode || squadTextMode) && callbacks.guildStrokeTextOff
             ? callbacks.guildStrokeTextOff(this, rawText, x, y, false)
             : null;
           if (guildOff && guildOff.skip) return;
@@ -257,6 +319,8 @@
             ? origStrokeText.call(this, drawText, x, y)
             : origStrokeText.call(this, drawText, x, y, maxW);
         };
+        proto.strokeText = strokeMap.strokeText;
+        installedMap.strokeText = strokeMap.strokeText;
       }
 
       const origClearRect = proto.clearRect;
@@ -282,7 +346,8 @@
 
       const origRoundRect = proto.roundRect;
       if (typeof origRoundRect === 'function') {
-        proto.roundRect = function (x, y, w, h, radii) {
+        origMap.roundRect = origRoundRect;
+        textMap.roundRect = function (x, y, w, h, radii) {
           if (isMainProto && panelMode && reentrantDepth === 0 && isMainCanvas(this)) {
             if (!pathActive || pathCanvas !== this.canvas) {
               pathCanvas = this.canvas;
@@ -301,6 +366,8 @@
           }
           return res;
         };
+        proto.roundRect = textMap.roundRect;
+        installedMap.roundRect = textMap.roundRect;
       }
     };
 
@@ -464,7 +531,7 @@
       if (offProto) installTextAndClearOnProto(offProto, false);
 
       if (orig.drawImage) {
-        mainProto.drawImage = function (img, a1, a2, a3, a4, a5, a6, a7, a8) {
+        textWrappers.drawImage = function (img, a1, a2, a3, a4, a5, a6, a7, a8) {
           const argc = arguments.length;
           if (reentrantDepth > 0 || !img || !trackedOffscreens.has(img) || !isMainCanvas(this)) {
             return callDrawImage(orig.drawImage, this, argc, img, a1, a2, a3, a4, a5, a6, a7, a8);
@@ -491,7 +558,7 @@
           const drawOrig = () => callDrawImage(orig.drawImage, this, argc, img, a1, a2, a3, a4, a5, a6, a7, a8);
           let res;
           let handledByGuild = false;
-          if (callbacks.guildDrawImageMain) {
+          if ((panelMode || squadTextMode) && callbacks.guildDrawImageMain) {
             const g = callbacks.guildDrawImageMain(this, img, sx, sy, sw, sh, dx, dy, dw, dh, drawOrig);
             if (g && g.handled) {
               handledByGuild = true;
@@ -502,39 +569,60 @@
           if (callbacks.superCraftDrawImageMain) {
             callbacks.superCraftDrawImageMain(this, img, argc, sx, sy, sw, sh, dx, dy, dw, dh);
           }
-          if (callbacks.extDrawImageMain) {
+          if (panelMode && callbacks.extDrawImageMain) {
             callbacks.extDrawImageMain(this, img, sx, sy, sw, sh, dx, dy, dw, dh);
           }
           return res;
         };
+        mainProto.drawImage = textWrappers.drawImage;
+        installed.drawImage = textWrappers.drawImage;
       }
     }
 
-    // Wake panel hooks immediately before the next frame when the user clicks a
-    // UI corner button or presses a panel toggle key, so Frame 1 of opening
-    // Settings / Talents / Guild has full geometry with zero 1-frame delay.
+    // Wake panel or chat text hooks immediately before the next frame ONLY when
+    // clicking actual UI corner/rail strips or pressing UI/chat keys, so center
+    // playfield combat clicks never wake heavy Canvas2D hooks under Antennae.
     if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
       const onUiWakePointer = (event) => {
-        if (!worldActiveFlag || panelMode) return;
+        if (!worldActiveFlag || (panelMode && uiTextMode)) return;
         const c = mainCanvas || document?.getElementById?.('canvas');
         if (!c) return;
         const pt = sharedEventToCanvasPoint(c, event);
         if (!pt) return;
-        // Native UI toggle buttons sit along the left column, top-left bar, or bottom-left bar.
-        if (pt.x <= c.width * 0.45 || pt.y <= c.height * 0.22 || pt.y >= c.height * 0.72) {
+        const leftRail = pt.x <= Math.max(110, c.width * 0.10);
+        const rightEdge = pt.x >= c.width - Math.max(110, c.width * 0.10);
+        const topEdge = pt.y <= Math.max(110, c.height * 0.14);
+        const bottomEdge = pt.y >= c.height - Math.max(110, c.height * 0.15);
+        const bottomLeftPanel = pt.x <= Math.max(180, c.width * 0.16) && bottomEdge;
+        if (!panelMode && (leftRail || bottomLeftPanel || (rightEdge && (topEdge || bottomEdge)))) {
           const now = performance.now();
           wakePanelHooks(now, 500);
-          syncModes(true);
+          syncModes(true, true, true, squadTextMode);
+          return;
+        }
+        const bottomLeftChat = pt.x <= Math.max(420, c.width * 0.36) &&
+          pt.y >= c.height - Math.max(140, c.height * 0.18);
+        if (!uiTextMode && bottomLeftChat) {
+          const now = performance.now();
+          wakeTextHooks(now, 800);
+          syncModes(panelMode, true, strokeTextMode, squadTextMode);
         }
       };
       const onUiWakeKey = (event) => {
-        if (!worldActiveFlag || panelMode) return;
+        if (!worldActiveFlag) return;
         const code = String(event?.code || '');
-        if (code === 'Escape' || code === 'KeyX' || code === 'KeyC' ||
-            code === 'KeyZ' || code === 'KeyT' || code === 'KeyG') {
+        const key = String(event?.key || '');
+        if (!panelMode && (
+            code === 'Escape' || code === 'KeyX' || code === 'KeyC' ||
+            code === 'KeyZ' || code === 'KeyT' || code === 'KeyG' ||
+            code === 'KeyM' || code === 'KeyV' || code === 'KeyP' || code === 'KeyO')) {
           const now = performance.now();
           wakePanelHooks(now, 500);
-          syncModes(true);
+          syncModes(true, true, true, squadTextMode);
+        } else if (!uiTextMode && (code === 'Enter' || key === 'Enter' || event?.keyCode === 13)) {
+          const now = performance.now();
+          wakeTextHooks(now, 800);
+          syncModes(panelMode, true, strokeTextMode, squadTextMode);
         }
       };
       window.addEventListener('pointerdown', onUiWakePointer, { capture: true, passive: true });
@@ -549,14 +637,33 @@
       isMainCanvas,
       markOffscreen(c) { if (c) trackedOffscreens.add(c); },
       isWorldActive() { return worldActiveFlag; },
+      isPanelMode() { return panelMode; },
+      isUiTextMode() { return uiTextMode; },
+      isSquadPopupMode() { return squadTextMode; },
+      isChatActive(now) {
+        const t = Number.isFinite(now) ? now : performance.now();
+        return !worldActiveFlag || t <= textHooksUntil || hasActiveChatInput();
+      },
       wakePanelHooks,
+      wakeTextHooks,
+      wakeSquadPopupHooks,
       syncFrame(worldActive, now) {
         worldActiveFlag = Boolean(worldActive);
         const wantPanel = !worldActiveFlag || now <= panelHooksUntil;
-        syncModes(wantPanel);
+        const wantSquad = !worldActiveFlag || now <= squadPopupHooksUntil;
+        const wantText = wantPanel || wantSquad || now <= textHooksUntil || hasActiveChatInput();
+        const wantStrokeText = wantPanel || wantSquad;
+        syncModes(wantPanel, wantText, wantStrokeText, wantSquad);
       },
       getStats() {
-        return { panelMode, minimapMode: false, worldActive: worldActiveFlag };
+        return {
+          panelMode,
+          uiTextMode,
+          strokeTextMode,
+          squadTextMode,
+          minimapMode: false,
+          worldActive: worldActiveFlag,
+        };
       },
     };
   })();
@@ -902,13 +1009,15 @@
     let lastSyncedChatCount = -1;
     let lastSyncedChatTailPtr = -1;
     let lastSyncedChatEnabled = null;
-    syncSuperCraftChatEntries = () => {
+    let seenChatPtrs = new Set();
+    syncSuperCraftChatEntries = (now) => {
       const bytes = runtime.HEAPU8;
       const words = runtime.HEAPU32;
       if (!bytes || !words || bytes.length < 5818040 + 1632 * 100) return;
       const count = bytes[5818032];
       if (count === 0 || count > 100) {
         hiddenChatEntries.clear();
+        seenChatPtrs.clear();
         lastSyncedChatCount = count;
         lastSyncedChatTailPtr = -1;
         lastSyncedChatEnabled = superCraftEnabled;
@@ -916,14 +1025,16 @@
       }
       const tailEntry = 5818040 + (count - 1) * 1632;
       const tailPtr = words[(tailEntry + 12) >>> 2];
-      if (count === lastSyncedChatCount && tailPtr === lastSyncedChatTailPtr &&
-          superCraftEnabled === lastSyncedChatEnabled) {
+      const chatChanged = count !== lastSyncedChatCount || tailPtr !== lastSyncedChatTailPtr;
+      if (!chatChanged && superCraftEnabled === lastSyncedChatEnabled) {
         return;
       }
       lastSyncedChatCount = count;
       lastSyncedChatTailPtr = tailPtr;
       lastSyncedChatEnabled = superCraftEnabled;
       const livePtrs = new Set();
+      let wokeSquadPopup = false;
+      const recentStart = Math.max(0, count - 6);
       for (let i = 0; i < count; ++i) {
         const entry = 5818040 + i * 1632;
         const linesPtr = words[(entry + 12) >>> 2];
@@ -931,6 +1042,17 @@
         livePtrs.add(linesPtr);
         const lineCountAddr = (entry + 4) >>> 2;
         const lineCount = words[lineCountAddr];
+        if (chatChanged && !wokeSquadPopup && i >= recentStart && lineCount > 0 && !seenChatPtrs.has(linesPtr)) {
+          const squadTexts = readSquadNoticeEntryText(bytes, words, entry, lineCount);
+          if (squadTexts) {
+            const parsed = parseSquadNoticeText(squadTexts.spacedText) ||
+              parseSquadNoticeText(squadTexts.rawText);
+            if (parsed && (parsed.kind === 'join' || parsed.kind === 'merge')) {
+              canvasHooks.wakeSquadPopupHooks(Number.isFinite(now) ? now : performance.now(), 16000);
+              wokeSquadPopup = true;
+            }
+          }
+        }
         if (hiddenChatEntries.has(linesPtr)) {
           if (superCraftEnabled || (count === 100 && i === 0)) {
             words[lineCountAddr] = hiddenChatEntries.get(linesPtr);
@@ -944,6 +1066,7 @@
           words[lineCountAddr] = 0;
         }
       }
+      seenChatPtrs = livePtrs;
       for (const ptr of hiddenChatEntries.keys()) {
         if (!livePtrs.has(ptr)) hiddenChatEntries.delete(ptr);
       }
@@ -1472,6 +1595,8 @@
       if (!canvas || canvas.id !== 'canvas') return;
       if (textBox.cy < 0 || textBox.left > canvas.width * 0.95) return;
       const now = performance.now();
+      chatBarActiveUntil = Math.max(chatBarActiveUntil, now + 600);
+      canvasHooks.wakeTextHooks(now, 600);
       const pillRect = findEnclosingPill(textBox, scale, now, blitRect);
       const cy = pillRect ? (pillRect.top + pillRect.bottom) / 2 : textBox.cy;
       const left = pillRect ? pillRect.left : textBox.left;
@@ -1639,7 +1764,8 @@
     canvasHooks.callbacks.superCraftRoundRect = (ctx, x, y, w, h, radii, isMain) => {
       if (reentrant) return;
       if (isMain) {
-        if (canvasHooks.isWorldActive() && performance.now() > chatBarActiveUntil) return;
+        const now = performance.now();
+        if (canvasHooks.isWorldActive() && now > chatBarActiveUntil && !canvasHooks.isChatActive(now)) return;
       } else if (ctx.canvas.width > 640 || ctx.canvas.height > 200) {
         return;
       }
@@ -1767,6 +1893,7 @@
     );
 
     const handleMove = (event) => {
+      if (!activePillRect && !cursorForced) return;
       const pt = eventToCanvasPoint(event);
       if (!pt) {
         pointerOnCanvas = false;
@@ -1786,6 +1913,7 @@
     };
 
     const handlePress = (event) => {
+      if (!activePillRect) return;
       const pt = eventToCanvasPoint(event);
       if (!pt) return;
       const now = performance.now();
@@ -2868,6 +2996,8 @@
         }
       }
 
+      if (!canvasHooks.isPanelMode()) return null;
+
       if (isFill && leaveButtonLabels.has(trimmed)) {
         const now = performance.now();
         canvasHooks.wakePanelHooks(now);
@@ -3310,6 +3440,7 @@
     };
 
     const handleMove = (event) => {
+      if (!canvasHooks.isPanelMode() && !prevBtnRect && !nextBtnRect && officerBtnRects.length === 0) return;
       const pt = eventToPoint(event);
       if (!pt) {
         pointerOnCanvas = false;
@@ -3321,6 +3452,7 @@
     };
 
     const handlePress = (event) => {
+      if (!prevBtnRect && !nextBtnRect && officerBtnRects.length === 0) return;
       const pt = eventToPoint(event);
       if (!pt) return;
       const touch = event.type === 'touchstart' || event.type === 'touchend' || event.pointerType === 'touch';
@@ -3365,21 +3497,28 @@
       if (typeof event.preventDefault === 'function') event.preventDefault();
       if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
       target.value = '';
+      try {
+        if (typeof Event === 'function' && typeof target.dispatchEvent === 'function') {
+          target.dispatchEvent(new Event('input', { bubbles: true }));
+        }
+      } catch {}
       void requestGuildCommand(trimmed);
-      // Wait for client.wasm's next animation frame to poll the empty DOM value,
+      // Wait two animation frames so client.wasm polls the cleared DOM input even at low FPS,
       // then submit Enter on the empty input so native chat closes cleanly
       // without ever dispatching Escape (which toggles the Settings menu).
       if (typeof requestAnimationFrame === 'function') {
         requestAnimationFrame(() => {
-          setTimeout(() => {
-            if (!target.isConnected || target.value !== '') return;
-            if (typeof document !== 'undefined' && document.activeElement !== target) return;
-            try {
-              const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
-              target.dispatchEvent(new KeyboardEvent('keydown', init));
-              target.dispatchEvent(new KeyboardEvent('keyup', init));
-            } catch {}
-          }, 0);
+          requestAnimationFrame(() => {
+            setTimeout(() => {
+              if (!target.isConnected || target.value !== '') return;
+              if (typeof document !== 'undefined' && document.activeElement !== target) return;
+              try {
+                const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+                target.dispatchEvent(new KeyboardEvent('keydown', init));
+                target.dispatchEvent(new KeyboardEvent('keyup', init));
+              } catch {}
+            }, 0);
+          });
         });
       }
     };
@@ -4699,14 +4838,14 @@
       }
     };
     canvasHooks.callbacks.extFillTextMain = (ctx, text, x, y) => {
-      if (reentrant) return;
-      if (Number.isFinite(ctx.globalAlpha) && ctx.globalAlpha <= 0.05) return;
+      if (reentrant || !canvasHooks.isPanelMode()) return;
       const trimmed = fastTrim(text);
       if (!trimmed) return;
       if (!hideOtherByText.has(trimmed) && !equipDropsByText.has(trimmed) &&
           !talentTitleToLang.has(trimmed)) {
         return;
       }
+      if (Number.isFinite(ctx.globalAlpha) && ctx.globalAlpha <= 0.05) return;
       const fontSize = parseFontSize(ctx.font);
       const box = measureBox(ctx, trimmed, x, y, fontSize);
       handleLabelObserved(ctx, trimmed, box, fontSize * box.scaleY, performance.now());
@@ -4749,17 +4888,24 @@
       }
     });
     canvasHooks.callbacks.extDrawImageMain = (ctx, source, sx, sy, sw, sh, dx, dy, dw, dh) => {
-      if (reentrant) return;
+      if (reentrant || !canvasHooks.isPanelMode()) return;
       const list = offscreenTags.get(source);
       if (!list || list.length === 0) return;
-      const m = getMatrix(ctx);
-      const rx = dw / sw;
-      const ry = dh / sh;
-      const scaleY = Math.max(0.01, Math.hypot(m.c, m.d));
-      const now = performance.now();
+      let m = null;
+      let rx = 0;
+      let ry = 0;
+      let scaleY = 1;
+      let now = 0;
       for (let i = 0; i < list.length; ++i) {
         const item = list[i];
         if (item.cx < sx - 4 || item.cx > sx + sw + 4 || item.cy < sy - 4 || item.cy > sy + sh + 4) continue;
+        if (m === null) {
+          m = getMatrix(ctx);
+          rx = dw / sw;
+          ry = dh / sh;
+          scaleY = Math.max(0.01, Math.hypot(m.c, m.d));
+          now = performance.now();
+        }
         const p0 = transformPt(m, dx + (item.left - sx) * rx, dy + (item.top - sy) * ry);
         const p1 = transformPt(m, dx + (item.right - sx) * rx, dy + (item.bottom - sy) * ry);
         const box = {
@@ -4871,6 +5017,9 @@
 
     const onMove = (event) => {
       if (dispatchingSynthetic) return;
+      if (!canvasHooks.isPanelMode() && !pressedInOverlay && !wasInOverlay && !cursorForced && longPressSlot < 0) {
+        return;
+      }
       const pt = eventPoint(event);
       if (!pt) {
         pointerOnCanvas = false;
@@ -4917,6 +5066,7 @@
 
     const onPress = (event) => {
       if (dispatchingSynthetic) return;
+      if (!canvasHooks.isPanelMode() && !pressedInOverlay && longPressSlot < 0) return;
       const pt = eventPoint(event);
       if (!pt) return;
       const now = performance.now();
@@ -6021,11 +6171,11 @@
     const now = performance.now();
     const worldActive = runtime.HEAPU8 && runtime.HEAPU8.length > 5440332 ? runtime.HEAPU8[5440332] : 0;
     syncSplitMinimapDots(worldActive, now, false);
+    syncSuperCraftChatEntries(now);
     canvasHooks.syncFrame(worldActive, now);
     syncPassiveMimics();
     syncShopPricing();
     syncGuildSlashCommands();
-    syncSuperCraftChatEntries();
     return preMainLoop?.apply(this, args);
   };
   const log = [];
