@@ -1704,8 +1704,8 @@
     {
       "path": "client.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 133742,
-      "sha256": "309c7de63084c5b55673f1fd20ec6b609db4122d1af3f4162b389f4afde76580"
+      "bytes": 132877,
+      "sha256": "c5fb52d18d1e0238b6564a6f8579862b8a36cbddbf48ed38197cf84fd71a0a75"
     },
     {
       "path": "client.wasm",
@@ -1740,8 +1740,8 @@
     {
       "path": "local.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 259168,
-      "sha256": "04bb2b38fdd8d3a9e508fb1d93404593cda08d8c9b2d7ad01e1d061d730c54b9"
+      "bytes": 271784,
+      "sha256": "f468e5cae8d58f2efa99e70eeee96f55d077c0e5a644d833a7aefc5eee30568a"
     },
     {
       "path": "manifest.json",

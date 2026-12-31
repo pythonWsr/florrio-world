@@ -636,6 +636,17 @@
       orig,
       isMainCanvas,
       markOffscreen(c) { if (c) trackedOffscreens.add(c); },
+      notifyOffscreenCleared(ctx) {
+        const c = ctx?.canvas;
+        if (!c) return;
+        trackedOffscreens.delete(c);
+        if (reentrantDepth > 0) return;
+        const w = Number(c.width) || 0;
+        const h = Number(c.height) || 0;
+        for (let i = 0; i < callbacks.clearOff.length; ++i) {
+          callbacks.clearOff[i](ctx, 0, 0, w, h);
+        }
+      },
       isWorldActive() { return worldActiveFlag; },
       isPanelMode() { return panelMode; },
       isUiTextMode() { return uiTextMode; },
@@ -6365,6 +6376,356 @@
     observe({ kind: 'socket', original: value, mapped: mapped.href });
     return mapped.href;
   }
+  // GPU-resident 2D canvas pools for client.js case 0/1 (short-lived offscreen
+  // text/sprite canvases) and case 75/76 (temporary opacity layers). Reusing
+  // existing GPU-backed surfaces avoids per-frame DOM creation + D3D11/Skia
+  // texture allocation/upload/teardown while preserving pixel-identical output.
+  const canvasPool = (() => {
+    const LAYER_BUCKET = 64;
+    const LAYER_MAX_DIM = 1024;
+    const LAYER_MAX_COUNT = 16;
+    const LAYER_MAX_PIXELS = 8 * 1024 * 1024;
+
+    const OFFSCREEN_MAX_DIM = 512;
+    const OFFSCREEN_MAX_COUNT = 96;
+    const OFFSCREEN_MAX_PIXELS = 8 * 1024 * 1024;
+
+    const layerBuckets = new Map();
+    const layerLru = new Set();
+    const layerMeta = new WeakMap();
+    let layerTotalPixels = 0;
+
+    const offBuckets = new Map();
+    const offLru = new Set();
+    const offMeta = new WeakMap();
+    let offTotalPixels = 0;
+
+    const stats = {
+      layerHits: 0,
+      layerMisses: 0,
+      layerEvictions: 0,
+      offscreenHits: 0,
+      offscreenMisses: 0,
+      offscreenEvictions: 0,
+    };
+
+    const freeCanvas = (canvas) => {
+      if (!canvas) return;
+      canvas.width = 0;
+      canvas.height = 0;
+    };
+
+    const isLost = (ctx) => typeof ctx.isContextLost === 'function' && ctx.isContextLost();
+
+    const resetContext = (ctx, clearW, clearH) => {
+      canvasHooks.path.enterReentrant();
+      try {
+        if (typeof ctx.reset === 'function') {
+          ctx.reset();
+          return;
+        }
+        if (typeof ctx.setTransform === 'function') ctx.setTransform(1, 0, 0, 1, 0, 0);
+        ctx.globalAlpha = 1;
+        ctx.globalCompositeOperation = 'source-over';
+        if ('direction' in ctx) ctx.direction = 'inherit';
+        ctx.fillStyle = '#000000';
+        ctx.strokeStyle = '#000000';
+        ctx.lineWidth = 1;
+        ctx.lineCap = 'butt';
+        ctx.lineJoin = 'miter';
+        ctx.miterLimit = 10;
+        ctx.font = '10px sans-serif';
+        ctx.textAlign = 'start';
+        ctx.textBaseline = 'alphabetic';
+        if (typeof ctx.setLineDash === 'function') ctx.setLineDash([]);
+        ctx.lineDashOffset = 0;
+        ctx.imageSmoothingEnabled = true;
+        if (typeof ctx.beginPath === 'function') ctx.beginPath();
+        if (typeof ctx.clearRect === 'function' && clearW > 0 && clearH > 0) {
+          ctx.clearRect(0, 0, clearW, clearH);
+        }
+      } finally {
+        canvasHooks.path.leaveReentrant();
+      }
+    };
+
+    const evictLayerEntry = (entry) => {
+      layerLru.delete(entry);
+      layerTotalPixels -= entry.meta.pixels;
+      entry.meta.inPool = false;
+      const bucket = layerBuckets.get(entry.meta.key);
+      if (bucket) {
+        const idx = bucket.indexOf(entry);
+        if (idx !== -1) bucket.splice(idx, 1);
+        if (bucket.length === 0) layerBuckets.delete(entry.meta.key);
+      }
+      freeCanvas(entry.ctx.canvas);
+      ++stats.layerEvictions;
+    };
+
+    const evictOffscreenEntry = (entry) => {
+      offLru.delete(entry);
+      offTotalPixels -= entry.pixels;
+      entry.meta.inPool = false;
+      const bucket = offBuckets.get(entry.key);
+      if (bucket) {
+        const idx = bucket.indexOf(entry);
+        if (idx !== -1) bucket.splice(idx, 1);
+        if (bucket.length === 0) offBuckets.delete(entry.key);
+      }
+      freeCanvas(entry.ctx.canvas);
+      ++stats.offscreenEvictions;
+    };
+
+    const acquireCanvas = (width, height, flags) => {
+      const w = width | 0;
+      const h = height | 0;
+      const f = flags | 0;
+      const isOffscreen = Boolean(f & 4);
+      const flags3 = f & 3;
+      if (!isOffscreen && w > 0 && h > 0 && w <= OFFSCREEN_MAX_DIM && h <= OFFSCREEN_MAX_DIM) {
+        const key = `${w}x${h}:${flags3}`;
+        const bucket = offBuckets.get(key);
+        while (bucket && bucket.length > 0) {
+          const entry = bucket.pop();
+          if (bucket.length === 0) offBuckets.delete(key);
+          offLru.delete(entry);
+          offTotalPixels -= entry.pixels;
+          entry.meta.inPool = false;
+          const ctx = entry.ctx;
+          if (!ctx || isLost(ctx) || !ctx.canvas || ctx.canvas.width !== w || ctx.canvas.height !== h) {
+            freeCanvas(ctx?.canvas);
+            continue;
+          }
+          ++stats.offscreenHits;
+          return ctx;
+        }
+      }
+      let canvas;
+      if (isOffscreen) {
+        canvas = new OffscreenCanvas(w, h);
+      } else {
+        canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+      }
+      const ctx = canvas.getContext('2d', {
+        storage: (f & 1) ? 'discardable' : 'persistent',
+        alpha: Boolean(f & 2),
+        willReadFrequently: false,
+      });
+      if (ctx) {
+        offMeta.set(ctx, { flags: flags3, isOffscreen, inPool: false });
+        if (!isOffscreen) ++stats.offscreenMisses;
+      }
+      return ctx;
+    };
+
+    const releaseCanvas = (ctx) => {
+      if (!ctx) return;
+      const canvas = ctx.canvas;
+      if (canvas) {
+        canvas.oncontextlost = null;
+        canvas.oncontextrestored = null;
+      }
+      canvasHooks.notifyOffscreenCleared(ctx);
+      const meta = offMeta.get(ctx);
+      const w = canvas ? (canvas.width | 0) : 0;
+      const h = canvas ? (canvas.height | 0) : 0;
+      const pixels = w * h;
+      if (!meta || meta.isOffscreen || meta.inPool || isLost(ctx) ||
+          w <= 0 || h <= 0 || w > OFFSCREEN_MAX_DIM || h > OFFSCREEN_MAX_DIM ||
+          pixels > OFFSCREEN_MAX_PIXELS) {
+        freeCanvas(canvas);
+        return;
+      }
+      resetContext(ctx, w, h);
+      while ((offLru.size >= OFFSCREEN_MAX_COUNT ||
+              offTotalPixels + pixels > OFFSCREEN_MAX_PIXELS) &&
+             offLru.size > 0) {
+        const oldest = offLru.values().next().value;
+        evictOffscreenEntry(oldest);
+      }
+      const key = `${w}x${h}:${meta.flags}`;
+      meta.inPool = true;
+      let bucket = offBuckets.get(key);
+      if (!bucket) {
+        bucket = [];
+        offBuckets.set(key, bucket);
+      }
+      const entry = { ctx, meta, key, pixels };
+      bucket.push(entry);
+      offLru.add(entry);
+      offTotalPixels += pixels;
+    };
+
+    const beginLayer = (parentCtx, xc, yc, reqW, reqH) => {
+      const rw = reqW | 0;
+      const rh = reqH | 0;
+      const poolable = rw > 0 && rh > 0 && rw <= LAYER_MAX_DIM && rh <= LAYER_MAX_DIM;
+      let ctx = null;
+      if (poolable) {
+        const bw = Math.max(LAYER_BUCKET, (rw + LAYER_BUCKET - 1) & ~(LAYER_BUCKET - 1));
+        const bh = Math.max(LAYER_BUCKET, (rh + LAYER_BUCKET - 1) & ~(LAYER_BUCKET - 1));
+        const key = `${bw}x${bh}`;
+        const bucket = layerBuckets.get(key);
+        while (bucket && bucket.length > 0) {
+          const entry = bucket.pop();
+          if (bucket.length === 0) layerBuckets.delete(key);
+          layerLru.delete(entry);
+          layerTotalPixels -= entry.meta.pixels;
+          entry.meta.inPool = false;
+          const candidate = entry.ctx;
+          if (!candidate || isLost(candidate) || !candidate.canvas ||
+              candidate.canvas.width !== bw || candidate.canvas.height !== bh) {
+            freeCanvas(candidate?.canvas);
+            continue;
+          }
+          ctx = candidate;
+          ++stats.layerHits;
+          break;
+        }
+        if (!ctx) {
+          const canvas = document.createElement('canvas');
+          canvas.width = bw;
+          canvas.height = bh;
+          ctx = canvas.getContext('2d', { alpha: true, willReadFrequently: false });
+          if (ctx) {
+            layerMeta.set(ctx, { bw, bh, pooled: true, inPool: false, key, pixels: bw * bh });
+            ++stats.layerMisses;
+          }
+        }
+      } else {
+        const canvas = document.createElement('canvas');
+        canvas.width = rw > 0 ? rw : 0;
+        canvas.height = rh > 0 ? rh : 0;
+        ctx = canvas.getContext('2d', { alpha: true, willReadFrequently: false });
+        if (ctx) {
+          layerMeta.set(ctx, { bw: canvas.width, bh: canvas.height, pooled: false, inPool: false, key: '', pixels: 0 });
+        }
+      }
+
+      canvasHooks.path.enterReentrant();
+      try {
+        if (typeof ctx.save === 'function') ctx.save();
+        if (rw > 0 && rh > 0 && (ctx.canvas.width !== rw || ctx.canvas.height !== rh)) {
+          if (typeof ctx.beginPath === 'function') ctx.beginPath();
+          if (typeof ctx.rect === 'function') ctx.rect(0, 0, rw, rh);
+          if (typeof ctx.clip === 'function') ctx.clip();
+          if (typeof ctx.beginPath === 'function') ctx.beginPath();
+        }
+      } finally {
+        canvasHooks.path.leaveReentrant();
+      }
+
+      ctx.direction = parentCtx.direction;
+      ctx.fillStyle = parentCtx.fillStyle;
+      ctx.strokeStyle = parentCtx.strokeStyle;
+      ctx.lineWidth = parentCtx.lineWidth;
+      ctx.lineCap = parentCtx.lineCap;
+      ctx.lineJoin = parentCtx.lineJoin;
+      ctx.miterLimit = parentCtx.miterLimit;
+      ctx.font = parentCtx.font;
+      ctx.textAlign = parentCtx.textAlign;
+      if (typeof parentCtx.getLineDash === 'function' && typeof ctx.setLineDash === 'function') {
+        ctx.setLineDash(parentCtx.getLineDash());
+      }
+      ctx.lineDashOffset = parentCtx.lineDashOffset;
+      ctx.imageSmoothingEnabled = parentCtx.imageSmoothingEnabled;
+      const m = parentCtx.getTransform();
+      ctx.setTransform(m.a, m.b, m.c, m.d, m.e - xc, m.f - yc);
+      ctx.cp6LayerParent = parentCtx;
+      ctx.cp6LayerX = xc;
+      ctx.cp6LayerY = yc;
+      ctx.cp6LayerW = rw;
+      ctx.cp6LayerH = rh;
+      return ctx;
+    };
+
+    const endLayer = (layerCtx) => {
+      if (!layerCtx) return null;
+      const parent = layerCtx.cp6LayerParent;
+      const lx = layerCtx.cp6LayerX;
+      const ly = layerCtx.cp6LayerY;
+      const lw = layerCtx.cp6LayerW | 0;
+      const lh = layerCtx.cp6LayerH | 0;
+      layerCtx.cp6LayerParent = null;
+      if (parent) {
+        parent.save();
+        parent.setTransform(1, 0, 0, 1, 0, 0);
+        if (lw > 0 && lh > 0) {
+          parent.drawImage(layerCtx.canvas, 0, 0, lw, lh, lx, ly, lw, lh);
+        }
+        parent.restore();
+      }
+      canvasHooks.notifyOffscreenCleared(layerCtx);
+      const meta = layerMeta.get(layerCtx);
+      if (!meta || !meta.pooled || meta.inPool || isLost(layerCtx) ||
+          !layerCtx.canvas || layerCtx.canvas.width !== meta.bw || layerCtx.canvas.height !== meta.bh) {
+        freeCanvas(layerCtx.canvas);
+        return parent;
+      }
+      if (typeof layerCtx.reset === 'function') {
+        canvasHooks.path.enterReentrant();
+        try {
+          layerCtx.reset();
+        } finally {
+          canvasHooks.path.leaveReentrant();
+        }
+      } else {
+        canvasHooks.path.enterReentrant();
+        try {
+          if (typeof layerCtx.restore === 'function') layerCtx.restore();
+        } finally {
+          canvasHooks.path.leaveReentrant();
+        }
+        resetContext(layerCtx, lw > 0 ? lw : meta.bw, lh > 0 ? lh : meta.bh);
+      }
+      while ((layerLru.size >= LAYER_MAX_COUNT ||
+              layerTotalPixels + meta.pixels > LAYER_MAX_PIXELS) &&
+             layerLru.size > 0) {
+        const oldest = layerLru.values().next().value;
+        evictLayerEntry(oldest);
+      }
+      meta.inPool = true;
+      let bucket = layerBuckets.get(meta.key);
+      if (!bucket) {
+        bucket = [];
+        layerBuckets.set(meta.key, bucket);
+      }
+      const entry = { ctx: layerCtx, meta };
+      bucket.push(entry);
+      layerLru.add(entry);
+      layerTotalPixels += meta.pixels;
+      return parent;
+    };
+
+    const getStats = () => ({
+      layerHits: stats.layerHits,
+      layerMisses: stats.layerMisses,
+      layerPooled: layerLru.size,
+      layerPixels: layerTotalPixels,
+      layerEvictions: stats.layerEvictions,
+      offscreenHits: stats.offscreenHits,
+      offscreenMisses: stats.offscreenMisses,
+      offscreenPooled: offLru.size,
+      offscreenPixels: offTotalPixels,
+      offscreenEvictions: stats.offscreenEvictions,
+    });
+
+    return { acquireCanvas, releaseCanvas, beginLayer, endLayer, getStats };
+  })();
+
   Object.defineProperty(window, '__worldNetworkLog', { value: log });
-  Object.defineProperty(window, '__worldLocal', { value: Object.freeze({ http, socket }) });
+  Object.defineProperty(window, '__worldLocal', {
+    value: Object.freeze({
+      http,
+      socket,
+      acquireCanvas: canvasPool.acquireCanvas,
+      releaseCanvas: canvasPool.releaseCanvas,
+      beginLayer: canvasPool.beginLayer,
+      endLayer: canvasPool.endLayer,
+      getCanvasPoolStats: canvasPool.getStats,
+    }),
+  });
 })();
