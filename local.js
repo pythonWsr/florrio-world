@@ -5,11 +5,11 @@
 
   // Shared zero-allocation local-space path bounds tracker + unified single-layer
   // Canvas 2D hook dispatcher. In live gameplay (worldActive=1) when no modal UI
-  // panel (Settings/Talents/Guild) is open and no split teammate is missing a
-  // minimap dot, heavy shape/path methods (beginPath, moveTo, lineTo, curves,
-  // rect, arc, fill, stroke, fillRect, strokeRect, save, restore, clip) are
-  // restored directly to their native prototype implementations for zero JS
-  // overhead even under Eternal/Unique Antennae (+900% FOV).
+  // panel (Settings/Talents/Guild) is open, heavy shape/path methods (beginPath,
+  // moveTo, lineTo, curves, rect, fill, stroke, fillRect, strokeRect, save,
+  // restore, clip) are restored directly to their native prototype implementations
+  // and arc() is never wrapped at all, giving zero JS overhead under Super/Eternal/
+  // Unique Antennae (+900% FOV).
   const canvasHooks = (() => {
     let minX = Infinity;
     let minY = Infinity;
@@ -23,7 +23,6 @@
     let worldActiveFlag = false;
     let panelHooksUntil = 0;
     let panelMode = true;
-    let minimapMode = true;
 
     const trackedOffscreens = new WeakSet();
     const callbacks = {
@@ -38,8 +37,6 @@
       extSave: null,
       extRestore: null,
       extClip: null,
-      minimapArc: null,
-      minimapFill: null,
       superCraftRoundRect: null,
       guildStrokeTextMain: null,
       guildStrokeTextOff: null,
@@ -159,10 +156,6 @@
     const orig = {};
     const panelWrappers = {};
     const installed = {};
-    let arcWrapper = null;
-    let fillPanelOnly = null;
-    let fillMinimapOnly = null;
-    let fillBoth = null;
 
     const setProtoMethod = (name, fn) => {
       if (!mainProto || typeof orig[name] !== 'function') return;
@@ -173,7 +166,7 @@
       }
     };
 
-    const syncModes = (wantPanel, wantMinimap) => {
+    const syncModes = (wantPanel) => {
       if (!mainProto) return;
       if (wantPanel !== panelMode) {
         panelMode = wantPanel;
@@ -183,20 +176,6 @@
         clearPathState();
         for (let i = 0; i < callbacks.resetPanelState.length; ++i) {
           callbacks.resetPanelState[i]();
-        }
-      }
-      if (wantMinimap !== minimapMode) {
-        minimapMode = wantMinimap;
-        if (arcWrapper) {
-          setProtoMethod('arc', minimapMode ? arcWrapper : orig.arc);
-        }
-      }
-      if (typeof orig.fill === 'function') {
-        const targetFill = panelMode
-          ? (minimapMode ? fillBoth : fillPanelOnly)
-          : (minimapMode ? fillMinimapOnly : orig.fill);
-        if (installed.fill !== targetFill) {
-          setProtoMethod('fill', targetFill);
         }
       }
     };
@@ -328,7 +307,7 @@
     if (mainProto) {
       const names = [
         'beginPath', 'moveTo', 'lineTo', 'quadraticCurveTo', 'bezierCurveTo', 'arcTo',
-        'rect', 'arc', 'save', 'restore', 'clip', 'fillRect', 'strokeRect', 'fill',
+        'rect', 'save', 'restore', 'clip', 'fillRect', 'strokeRect', 'fill',
         'stroke', 'drawImage',
       ];
       for (const name of names) {
@@ -457,14 +436,6 @@
           return res;
         };
       }
-      if (orig.arc) {
-        arcWrapper = function (x, y, r, s, e, ccw) {
-          if (reentrantDepth === 0 && isMainCanvas(this) && callbacks.minimapArc) {
-            callbacks.minimapArc(this, x, y, r);
-          }
-          return orig.arc.call(this, x, y, r, s, e, ccw);
-        };
-      }
       if (orig.fill) {
         const dispatchPanelFill = (ctx) => {
           if (!hasPath(ctx.canvas)) return;
@@ -472,7 +443,7 @@
           if (callbacks.guildFill) callbacks.guildFill(ctx, style);
           if (callbacks.extFill) callbacks.extFill(ctx, style);
         };
-        fillPanelOnly = function (a, b) {
+        panelWrappers.fill = function (a, b) {
           const argc = arguments.length;
           const res = argc === 0 ? orig.fill.call(this) : argc === 1 ? orig.fill.call(this, a) : orig.fill.call(this, a, b);
           if (reentrantDepth === 0 && (argc === 0 || typeof a === 'string') && isMainCanvas(this)) {
@@ -480,38 +451,13 @@
           }
           return res;
         };
-        fillMinimapOnly = function (a, b) {
-          const argc = arguments.length;
-          const res = argc === 0 ? orig.fill.call(this) : argc === 1 ? orig.fill.call(this, a) : orig.fill.call(this, a, b);
-          if (reentrantDepth === 0 && argc === 0 && callbacks.minimapFill && isMainCanvas(this)) {
-            callbacks.minimapFill(this);
-          }
-          return res;
-        };
-        fillBoth = function (a, b) {
-          const argc = arguments.length;
-          const res = argc === 0 ? orig.fill.call(this) : argc === 1 ? orig.fill.call(this, a) : orig.fill.call(this, a, b);
-          if (reentrantDepth === 0 && isMainCanvas(this)) {
-            if (argc === 0 || typeof a === 'string') dispatchPanelFill(this);
-            if (argc === 0 && callbacks.minimapFill) callbacks.minimapFill(this);
-          }
-          return res;
-        };
       }
 
-      // Install panel + minimap wrappers initially so synchronous unit tests
-      // that never invoke preMainLoop work identically out of the box.
+      // Install panel wrappers initially so synchronous unit tests that never
+      // invoke preMainLoop work identically out of the box.
       for (const name of Object.keys(panelWrappers)) {
         mainProto[name] = panelWrappers[name];
         installed[name] = panelWrappers[name];
-      }
-      if (arcWrapper) {
-        mainProto.arc = arcWrapper;
-        installed.arc = arcWrapper;
-      }
-      if (fillBoth) {
-        mainProto.fill = fillBoth;
-        installed.fill = fillBoth;
       }
 
       installTextAndClearOnProto(mainProto, true);
@@ -578,7 +524,7 @@
         if (pt.x <= c.width * 0.45 || pt.y <= c.height * 0.22 || pt.y >= c.height * 0.72) {
           const now = performance.now();
           wakePanelHooks(now, 500);
-          syncModes(true, minimapMode);
+          syncModes(true);
         }
       };
       const onUiWakeKey = (event) => {
@@ -588,7 +534,7 @@
             code === 'KeyZ' || code === 'KeyT' || code === 'KeyG') {
           const now = performance.now();
           wakePanelHooks(now, 500);
-          syncModes(true, minimapMode);
+          syncModes(true);
         }
       };
       window.addEventListener('pointerdown', onUiWakePointer, { capture: true, passive: true });
@@ -604,13 +550,13 @@
       markOffscreen(c) { if (c) trackedOffscreens.add(c); },
       isWorldActive() { return worldActiveFlag; },
       wakePanelHooks,
-      syncFrame(worldActive, now, wantMinimap) {
+      syncFrame(worldActive, now) {
         worldActiveFlag = Boolean(worldActive);
         const wantPanel = !worldActiveFlag || now <= panelHooksUntil;
-        syncModes(wantPanel, Boolean(wantMinimap));
+        syncModes(wantPanel);
       },
       getStats() {
-        return { panelMode, minimapMode, worldActive: worldActiveFlag };
+        return { panelMode, minimapMode: false, worldActive: worldActiveFlag };
       },
     };
   })();
@@ -1961,7 +1907,7 @@
       'Rời',
     ]);
     const guildSlashCommandRe =
-      /^\/(officer|officers|promote|demote|gkick|guild-page|guild-leave|gleave|guild-merge|gmerge|guild-merge-accept|gmerge-accept|guild-merge-decline|gmerge-decline|guild-merge-cancel|gmerge-cancel|guild-unmerge|gunmerge)(?:\s|$)/i;
+      /^\/(officer|officers|promote|demote|gkick|guild-page|guild-leave|gleave|guild-merge|gmerge|guild-merge-accept|gmerge-accept|guild-merge-decline|gmerge-decline|guild-merge-cancel|gmerge-cancel|guild-unmerge|gunmerge|guild-squad|gsquad)(?:\s|$)/i;
 
     const matchMembersHeader = (text) => {
       for (let i = 0; i < memberHeaderPatterns.length; ++i) {
@@ -3131,8 +3077,10 @@
       const isSquadInvitedBy = isFill && !isSquadTitle && len >= 6 && isInvitedByStart(trimmed.charCodeAt(0)) &&
         matchSquadInvitedBy(trimmed) !== null;
       const isSquadJoinBtn = isFill && !isSquadTitle && !isSquadInvitedBy && squadJoinBtnToLang.has(trimmed);
-      const lower = (guildState.inGuild || isFill) ? trimmed.toLowerCase() : '';
-      const isRowName = guildState.inGuild && knownRowNameSet.has(lower);
+      const lower = (guildState.inGuild && knownRowNameSet.size > 0 && len <= 40)
+        ? trimmed.toLowerCase()
+        : '';
+      const isRowName = lower.length > 0 && knownRowNameSet.has(lower);
       const isSquadPopupText = (isSquadTitle || isSquadInvitedBy || isSquadJoinBtn) &&
         ctx.canvas.width <= 640 && ctx.canvas.height <= 120;
       const isPreloadShortLabel = isFill && !guildStateLoaded && !canvasHooks.isWorldActive() &&
@@ -3417,11 +3365,23 @@
       if (typeof event.preventDefault === 'function') event.preventDefault();
       if (typeof event.stopImmediatePropagation === 'function') event.stopImmediatePropagation();
       target.value = '';
-      if (typeof target.blur === 'function') target.blur();
-      try {
-        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 27, which: 27, bubbles: true }));
-      } catch {}
       void requestGuildCommand(trimmed);
+      // Wait for client.wasm's next animation frame to poll the empty DOM value,
+      // then submit Enter on the empty input so native chat closes cleanly
+      // without ever dispatching Escape (which toggles the Settings menu).
+      if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => {
+          setTimeout(() => {
+            if (!target.isConnected || target.value !== '') return;
+            if (typeof document !== 'undefined' && document.activeElement !== target) return;
+            try {
+              const init = { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true };
+              target.dispatchEvent(new KeyboardEvent('keydown', init));
+              target.dispatchEvent(new KeyboardEvent('keyup', init));
+            } catch {}
+          }, 0);
+        });
+      }
     };
 
     if (typeof window.addEventListener === 'function') {
@@ -5703,6 +5663,13 @@
         en: '/gkick <name> - Kick a guild member',
         zh: '/gkick <昵称> - 踢出本公会成员',
       },
+      {
+        slot: 21, // was wipe-achievements
+        name: 'guild-squad',
+        initials: 'gs',
+        en: '/guild-squad <open|only|whitelist|allow|remove|status> - Guild squad rules',
+        zh: '/guild-squad <open|only|whitelist|allow|remove|status> - 公会单向/白名单组队设置',
+      },
     ];
     let appliedBuffer = null;
     let appliedLocale = '';
@@ -5778,15 +5745,11 @@
 
   // Build 52618cae. Native f2242 only stores one flower handle per guild/squad member,
   // so a split teammate's minimap dot is cut in half (skin 9 left semicircle) with no
-  // sibling half(ves). Precompute missing sibling dots once per frame in preMainLoop
-  // (decoding only split players, never world mobs) and keep arc()/fill() completely
-  // unpatched at native Blink speed whenever no teammate has missing sibling dots.
+  // sibling half(ves). Instead of wrapping CanvasRenderingContext2D.prototype.arc/fill
+  // (which kills FPS under Super Antennae), periodically scan split players (~6.7Hz)
+  // and write missing sibling entity handles into the WASM scratch buffer read natively
+  // by our patched f2242 -> f870 path.
   function installSplitTeammateMinimapSync() {
-    if (typeof CanvasRenderingContext2D === 'undefined') return () => false;
-    const origArc = canvasHooks.orig.arc;
-    const origFill = canvasHooks.orig.fill;
-    if (typeof origArc !== 'function' || typeof origFill !== 'function') return () => false;
-
     const WORLD_ACTIVE_ADDR = 5440332;
     const ECS_BASE = 5440344;
     const PLAYER_COUNT_ADDR = ECS_BASE + 84;
@@ -5800,17 +5763,12 @@
     const SQUAD_COUNT_ADDR = ECS_BASE + 1096;
     const SQUAD_DATA_ADDR = ECS_BASE + 1104;
     const ENTITY_CHUNKS_ADDR = ECS_BASE + 1504;
-    const GUILD_COLOR = '#1fdbde';
-    const SQUAD_COLOR = '#ff94c9';
+    const MAX_DOTS = 30;
+    const SYNC_INTERVAL_MS = 150;
     const decoder = typeof TextDecoder === 'function' ? new TextDecoder() : null;
 
-    let lastArcCtx = null;
-    let lastArcX = 0;
-    let lastArcY = 0;
-    let lastArcR = 0;
-    let reentrant = false;
-    let cacheBuilt = false;
-    let cachedDots = [];
+    let lastSyncAt = -Infinity;
+    let lastWorldActive = 0;
 
     const readNativeString = (bytes, words, ptr) => {
       if (!ptr || ptr + 12 > bytes.length) return '';
@@ -5879,19 +5837,45 @@
       return selfEntities;
     };
 
-    const refreshCache = (worldActive) => {
-      cacheBuilt = true;
-      cachedDots = [];
-      if (!worldActive) return false;
-      const { HEAPU8: bytes, HEAPU32: words, HEAPF32: floats, HEAPF64: doubles } = runtime;
-      if (!bytes || !words || !floats || !doubles ||
-          bytes.length <= ENTITY_CHUNKS_ADDR + 256 || !bytes[WORLD_ACTIVE_ADDR]) {
-        return false;
+    const writeBuffer = (bytes, words, entries) => {
+      const buf = window.__worldSplitMinimapBuf | 0;
+      if (!buf || buf + 256 > bytes.length) return 0;
+      const count = Math.min(MAX_DOTS, entries.length);
+      words[buf >>> 2] = count;
+      for (let i = 0; i < count; ++i) {
+        const base = buf + 4 + i * 8;
+        words[base >>> 2] = entries[i].handle >>> 0;
+        bytes[base + 4] = entries[i].isSquad ? 1 : 0;
       }
+      return count;
+    };
+
+    const syncDots = (worldActive, now = performance.now(), force = false) => {
+      const { HEAPU8: bytes, HEAPU32: words, HEAPF32: floats, HEAPF64: doubles } = runtime;
+      if (!bytes || !words || !floats || !doubles || bytes.length <= ENTITY_CHUNKS_ADDR + 256) {
+        return 0;
+      }
+      const active = worldActive && bytes[WORLD_ACTIVE_ADDR] ? 1 : 0;
+      if (!active) {
+        if (lastWorldActive || force) {
+          lastWorldActive = 0;
+          lastSyncAt = now;
+          writeBuffer(bytes, words, []);
+        }
+        return 0;
+      }
+      if (!force && lastWorldActive && now - lastSyncAt < SYNC_INTERVAL_MS) {
+        return -1;
+      }
+      lastWorldActive = 1;
+      lastSyncAt = now;
+
+      const buf = window.__worldSplitMinimapBuf | 0;
+      if (!buf || buf + 256 > bytes.length) return 0;
 
       const hasSquad = words[SQUAD_COUNT_ADDR >>> 2] !== 0;
       const hasGuild = words[GUILD_COUNT_ADDR >>> 2] !== 0;
-      if (!hasSquad && !hasGuild) return false;
+      if (!hasSquad && !hasGuild) return writeBuffer(bytes, words, []);
 
       const candidates = [];
       const squadNative = new Set();
@@ -5911,7 +5895,7 @@
             if (!playerComp || playerComp + 20 > bytes.length) continue;
             const skin = bytes[playerComp + 16];
             if (skin >= 9 && skin <= 13) {
-              candidates.push({ entity, skin, color: SQUAD_COLOR, fallbackName: '', nativeEntities: squadNative });
+              candidates.push({ entity, skin, isSquad: true, fallbackName: '', nativeEntities: squadNative });
             }
           }
         }
@@ -5933,7 +5917,7 @@
               candidates.push({
                 entity,
                 skin,
-                color: GUILD_COLOR,
+                isSquad: false,
                 fallbackName: readNativeString(bytes, words, guild + 32 + i * 12),
                 nativeEntities: guildNative,
               });
@@ -5942,22 +5926,21 @@
         }
       }
 
-      if (candidates.length === 0) return false;
+      if (candidates.length === 0) return writeBuffer(bytes, words, []);
 
       const selfEntities = collectSelfEntities(bytes, words);
       const playerCount = words[PLAYER_COUNT_ADDR >>> 2];
       const playerData = words[PLAYER_DATA_ADDR >>> 2];
       const nameCount = words[NAME_COUNT_ADDR >>> 2];
       const nameData = words[NAME_DATA_ADDR >>> 2];
-      if (!playerCount || !playerData || !nameCount || !nameData) return false;
+      if (!playerCount || !playerData || !nameCount || !nameData) return writeBuffer(bytes, words, []);
 
-      // Only collect & decode names for split player entities (skin 9..13), never world mobs.
       const splitPlayers = [];
       const wantedEntities = new Set();
       for (let i = 0; i < candidates.length; ++i) {
         if (!selfEntities.has(candidates[i].entity)) wantedEntities.add(candidates[i].entity);
       }
-      if (wantedEntities.size === 0) return false;
+      if (wantedEntities.size === 0) return writeBuffer(bytes, words, []);
 
       for (let i = 0; i < playerCount; ++i) {
         const playerComp = words[(playerData + i * 4) >>> 2];
@@ -5969,7 +5952,7 @@
         wantedEntities.add(ent);
         splitPlayers.push({ ent, skin });
       }
-      if (splitPlayers.length <= 1) return false;
+      if (splitPlayers.length <= 1) return writeBuffer(bytes, words, []);
 
       const entityNames = new Map();
       for (let i = 0; i < nameCount; ++i) {
@@ -5980,6 +5963,8 @@
         entityNames.set(ent, readNativeString(bytes, words, comp + 12));
       }
 
+      // Deduplicate by entity handle, preferring squad pink over guild cyan.
+      const chosenByHandle = new Map();
       for (let c = 0; c < candidates.length; ++c) {
         const cand = candidates[c];
         if (selfEntities.has(cand.entity)) continue;
@@ -6007,129 +5992,36 @@
           if (entityNames.get(sp.ent) !== matchedName) continue;
           const spPos = readEntityPos(bytes, words, floats, doubles, sp.ent);
           if (!spPos) continue;
+          const handle = words[(sp.ent + 28) >>> 2];
+          if (!handle || handle < 32768) continue;
           const distSq = (spPos.x - pos.x) * (spPos.x - pos.x) + (spPos.y - pos.y) * (spPos.y - pos.y);
           const prev = bestBySkin.get(sp.skin);
           if (!prev || distSq < prev.distSq) {
-            bestBySkin.set(sp.skin, { x: spPos.x, y: spPos.y, skin: sp.skin, distSq });
+            bestBySkin.set(sp.skin, { handle, distSq });
           }
         }
-        if (bestBySkin.size > 0) {
-          cachedDots.push({
-            x: pos.x,
-            y: pos.y,
-            color: cand.color,
-            siblings: [...bestBySkin.values()],
-          });
-        }
-      }
-      return cachedDots.length > 0;
-    };
-
-    const drawMinimapDot = (ctx, x, y, r, skin, color) => {
-      let start = 0;
-      let end = Math.PI * 2;
-      if (skin === 9) {
-        start = Math.PI * 0.5;
-        end = Math.PI * 1.5;
-      } else if (skin === 10) {
-        start = -Math.PI * 0.5;
-        end = Math.PI * 0.5;
-      }
-      const prevStyle = ctx.fillStyle;
-      ctx.beginPath();
-      origArc.call(ctx, x, y, r * 1.2, start, end, false);
-      ctx.fillStyle = '#000000';
-      origFill.call(ctx);
-      ctx.beginPath();
-      origArc.call(ctx, x, y, r, start, end, false);
-      ctx.fillStyle = color;
-      origFill.call(ctx);
-      ctx.fillStyle = prevStyle;
-    };
-
-    const normalizeDotColor = (style) => {
-      if (typeof style !== 'string') return '';
-      if (style === GUILD_COLOR) return GUILD_COLOR;
-      if (style === SQUAD_COLOR) return SQUAD_COLOR;
-      const s = style.trim().toLowerCase();
-      if (s === GUILD_COLOR || s === 'rgb(31, 219, 222)' || s === 'rgb(31,219,222)') return GUILD_COLOR;
-      if (s === SQUAD_COLOR || s === 'rgb(255, 148, 201)' || s === 'rgb(255,148,201)') return SQUAD_COLOR;
-      return '';
-    };
-
-    const renderMatchedSiblings = (ctx, siblings, r, color) => {
-      reentrant = true;
-      sharedCanvasPath.enterReentrant();
-      try {
-        for (let i = 0; i < siblings.length; ++i) {
-          const s = siblings[i];
-          drawMinimapDot(ctx, s.x, s.y, r, s.skin, color);
-        }
-      } finally {
-        reentrant = false;
-        sharedCanvasPath.leaveReentrant();
-      }
-    };
-
-    canvasHooks.callbacks.minimapArc = (ctx, x, y, radius) => {
-      if (reentrant) return;
-      lastArcCtx = ctx;
-      lastArcX = x;
-      lastArcY = y;
-      lastArcR = radius;
-    };
-
-    canvasHooks.callbacks.minimapFill = (ctx) => {
-      if (reentrant || ctx !== lastArcCtx) return;
-      const x = lastArcX;
-      const y = lastArcY;
-      const r = lastArcR;
-      lastArcCtx = null;
-      if (!(r > 0) || !Number.isFinite(r)) return;
-
-      if (!cacheBuilt) {
-        // Synchronous unit-test fallback before first preMainLoop(): only read
-        // fillStyle on demand, then populate cache once from live WASM memory.
-        const color = normalizeDotColor(ctx.fillStyle);
-        if (!color) return;
-        const worldActive = runtime?.HEAPU8?.[WORLD_ACTIVE_ADDR] || 0;
-        if (!refreshCache(worldActive)) return;
-        cacheBuilt = false;
-        for (let i = 0; i < cachedDots.length; ++i) {
-          const entry = cachedDots[i];
-          if (entry.color === color &&
-              Math.abs(entry.x - x) <= 1.5 && Math.abs(entry.y - y) <= 1.5) {
-            renderMatchedSiblings(ctx, entry.siblings, r, color);
-            return;
+        for (const item of bestBySkin.values()) {
+          const prev = chosenByHandle.get(item.handle);
+          if (!prev || (!prev.isSquad && cand.isSquad)) {
+            chosenByHandle.set(item.handle, { handle: item.handle, isSquad: cand.isSquad });
           }
         }
-        return;
       }
-
-      // Live gameplay fast path: check exact coordinates against 1-4 cached
-      // split teammates BEFORE reading ctx.fillStyle (zero DOM gets on world circles!).
-      for (let i = 0; i < cachedDots.length; ++i) {
-        const entry = cachedDots[i];
-        if (Math.abs(entry.x - x) <= 1.5 && Math.abs(entry.y - y) <= 1.5) {
-          if (normalizeDotColor(ctx.fillStyle) === entry.color) {
-            renderMatchedSiblings(ctx, entry.siblings, r, entry.color);
-          }
-          return;
-        }
-      }
+      return writeBuffer(bytes, words, [...chosenByHandle.values()]);
     };
 
-    return refreshCache;
+    return syncDots;
   }
-  const refreshSplitMinimapCache = installSplitTeammateMinimapSync();
+  const syncSplitMinimapDots = installSplitTeammateMinimapSync();
 
   const preMainLoop = runtime.preMainLoop;
   runtime.preMainLoop = function (...args) {
     // f665/f3618 read this native Skip flag; f1535 clears it on account reset.
     runtime.HEAPU8[4663825] = 1;
+    const now = performance.now();
     const worldActive = runtime.HEAPU8 && runtime.HEAPU8.length > 5440332 ? runtime.HEAPU8[5440332] : 0;
-    const wantMinimap = refreshSplitMinimapCache(worldActive);
-    canvasHooks.syncFrame(worldActive, performance.now(), wantMinimap);
+    syncSplitMinimapDots(worldActive, now, false);
+    canvasHooks.syncFrame(worldActive, now);
     syncPassiveMimics();
     syncShopPricing();
     syncGuildSlashCommands();
@@ -6138,7 +6030,8 @@
   };
   const log = [];
   let pendingDiscovery,
-    attempts = 0;
+    attempts = 0,
+    hadGameSocket = false;
   function discoveryStatus(value) {
     const status = window.document?.getElementById('local-network-status');
     if (!status) return;
@@ -6165,7 +6058,10 @@
     if (route && !route.includes('/endpoint/latency/')) {
       attempts = pendingDiscovery === route ? attempts + 1 : 1;
       pendingDiscovery = route;
-      if (attempts >= 2) discoveryStatus('Local world connection unavailable. Retrying discovery…');
+      if (attempts >= 2) {
+        discoveryStatus('Local world connection unavailable. Retrying discovery…');
+        window.__worldCheckClientVersion?.('reconnect');
+      }
     }
     observe({ kind: 'http', original: value, mapped: result });
     return result;
@@ -6195,6 +6091,8 @@
     }
     const mapped = new URL('/world/socket/' + encodeURIComponent(id), local);
     if (id !== 'world-latency') {
+      if (hadGameSocket) window.__worldCheckClientVersion?.('reconnect');
+      hadGameSocket = true;
       pendingDiscovery = undefined;
       attempts = 0;
       discoveryStatus('');

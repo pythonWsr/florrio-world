@@ -3,15 +3,25 @@ export const rarities = [
   'Mythic', 'Ultra', 'Super', 'Eternal', 'Unique',
 ];
 let assets = new Set();
+let assetHashes = new Map();
 let mapNames = {};
 
 export const mapName = (id) => mapNames[id] || id;
 
 export async function loadGameIcons() {
-  const response = await fetch(new URL('./assets/catalog/manifest.json', import.meta.url));
+  const manifestUrl = window.__worldAssetUrl
+    ? window.__worldAssetUrl('/assets/catalog/manifest.json')
+    : new URL('./assets/catalog/manifest.json', import.meta.url);
+  const response = await fetch(manifestUrl);
   if (!response.ok) throw new Error('游戏贴图加载失败，请刷新重试。');
   const manifest = await response.json();
   assets = new Set(manifest.files.map((file) => file.path));
+  assetHashes = new Map(
+    manifest.files.map((file) => [
+      file.path,
+      typeof file.sha256 === 'string' && file.sha256 ? file.sha256.slice(0, 12) : '',
+    ]),
+  );
   mapNames = manifest.mapNames || {};
 }
 
@@ -28,7 +38,10 @@ export function gameIcon(group, item, definition, { interactive = true } = {}) {
   node.setAttribute('aria-label', node.title);
   const layer = (file, className) => {
     const image = document.createElement('img');
-    image.src = new URL('./assets/catalog/' + file, import.meta.url).href;
+    const url = new URL('./assets/catalog/' + file, import.meta.url);
+    const hash = assetHashes.get(file);
+    if (hash) url.searchParams.set('v', hash);
+    image.src = url.href;
     image.alt = '';
     image.draggable = false;
     image.className = className;
