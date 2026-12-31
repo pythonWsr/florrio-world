@@ -1740,8 +1740,8 @@
     {
       "path": "local.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 255104,
-      "sha256": "704845203d89e91f1825002a444324faf8f3c9f7daadca66e723811199a18fa7"
+      "bytes": 259168,
+      "sha256": "04bb2b38fdd8d3a9e508fb1d93404593cda08d8c9b2d7ad01e1d061d730c54b9"
     },
     {
       "path": "manifest.json",

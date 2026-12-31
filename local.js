@@ -2092,7 +2092,10 @@
     let lastFetchAt = 0;
     let fetchInFlight = false;
     let pagePostInFlight = false;
+    let pendingGuildPage = null;
     let officerPostInFlight = false;
+    let guildMutationSeq = 0;
+    let lastGuildHeaderSeenAt = -Infinity;
 
     const applyGuildState = (data) => {
       if (!data || typeof data !== 'object') return;
@@ -2148,7 +2151,8 @@
     };
 
     async function refreshGuildState(force = false) {
-      if (fetchInFlight || typeof window.fetch !== 'function') return;
+      if (fetchInFlight || pagePostInFlight || pendingGuildPage !== null || officerPostInFlight ||
+          typeof window.fetch !== 'function') return;
       const now = performance.now();
       if (!force && now - lastFetchAt < 1500) return;
       const token = readToken();
@@ -2156,6 +2160,7 @@
         window.__worldGuildOfficerCanLeave = false;
         return;
       }
+      const seq = guildMutationSeq;
       lastFetchAt = now;
       fetchInFlight = true;
       try {
@@ -2165,7 +2170,12 @@
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
         });
-        if (resp.ok) applyGuildState(await resp.json());
+        if (resp.ok) {
+          const data = await resp.json();
+          if (seq === guildMutationSeq && !pagePostInFlight && pendingGuildPage === null && !officerPostInFlight) {
+            applyGuildState(data);
+          }
+        }
       } catch {}
       finally {
         fetchInFlight = false;
@@ -2177,24 +2187,27 @@
       const now = performance.now();
       const justWoke = now - lastLeavePredicateAt > 500;
       lastLeavePredicateAt = now;
-      const panelVisible = lastGuildHeader !== null && now - lastGuildHeader.time <= 500;
+      const panelVisible = now - lastGuildHeaderSeenAt <= 500;
       if (force || !guildStateLoaded || justWoke || panelVisible) {
         void refreshGuildState(Boolean(force || justWoke));
       }
     };
 
-    let pendingGuildPage = null;
-    async function requestGuildPage(targetPage) {
+    async function requestGuildPage(targetPage, fromQueue = false) {
       if (typeof window.fetch !== 'function') return;
       const token = readToken();
       if (!token) return;
       const clamped = Math.max(0, Math.min(guildState.pageCount - 1, targetPage));
-      if (clamped === guildState.page && pendingGuildPage === null) return;
+      if (!fromQueue && clamped === guildState.page && pendingGuildPage === null) return;
+      ++guildMutationSeq;
+      lastFetchAt = performance.now();
       if (pagePostInFlight) {
         pendingGuildPage = clamped;
+        guildState = { ...guildState, page: clamped };
         return;
       }
       pagePostInFlight = true;
+      const seq = guildMutationSeq;
       const prevPage = guildState.page;
       guildState = { ...guildState, page: clamped };
       try {
@@ -2210,19 +2223,28 @@
           referrerPolicy: 'no-referrer',
         });
         if (resp.ok) {
-          applyGuildState(await resp.json());
-        } else {
+          const data = await resp.json();
+          if (pendingGuildPage !== null) {
+            applyGuildState({ ...data, page: pendingGuildPage });
+          } else if (seq === guildMutationSeq) {
+            applyGuildState(data);
+          }
+        } else if (seq === guildMutationSeq && pendingGuildPage === null) {
           guildState = { ...guildState, page: prevPage };
         }
       } catch {
-        guildState = { ...guildState, page: prevPage };
+        if (seq === guildMutationSeq && pendingGuildPage === null) {
+          guildState = { ...guildState, page: prevPage };
+        }
       } finally {
         pagePostInFlight = false;
         lastFetchAt = performance.now();
         if (pendingGuildPage !== null) {
           const nextPage = pendingGuildPage;
           pendingGuildPage = null;
-          if (nextPage !== guildState.page) void requestGuildPage(nextPage);
+          if (nextPage !== clamped) {
+            void requestGuildPage(nextPage, true);
+          }
         }
       }
     }
@@ -2231,7 +2253,10 @@
       if (officerPostInFlight || typeof window.fetch !== 'function' || !targetName) return;
       const token = readToken();
       if (!token) return;
+      ++guildMutationSeq;
+      lastFetchAt = performance.now();
       officerPostInFlight = true;
+      const seq = guildMutationSeq;
       const shown = displayName || targetName;
       const lower = shown.toLowerCase();
       const prevOfficers = [...guildState.officerNames];
@@ -2261,8 +2286,11 @@
           referrerPolicy: 'no-referrer',
         });
         if (resp.ok) {
-          applyGuildState(await resp.json());
-        } else {
+          const data = await resp.json();
+          if (seq === guildMutationSeq && !pagePostInFlight && pendingGuildPage === null) {
+            applyGuildState(data);
+          }
+        } else if (seq === guildMutationSeq) {
           applyGuildState({
             ...guildState,
             officerNames: prevOfficers,
@@ -2270,11 +2298,13 @@
           });
         }
       } catch {
-        applyGuildState({
-          ...guildState,
-          officerNames: prevOfficers,
-          officerCount: prevCount,
-        });
+        if (seq === guildMutationSeq) {
+          applyGuildState({
+            ...guildState,
+            officerNames: prevOfficers,
+            officerCount: prevCount,
+          });
+        }
       } finally {
         officerPostInFlight = false;
         lastFetchAt = performance.now();
@@ -2285,6 +2315,9 @@
       if (typeof window.fetch !== 'function' || !command) return;
       const token = readToken();
       if (!token) return;
+      ++guildMutationSeq;
+      const seq = guildMutationSeq;
+      lastFetchAt = performance.now();
       try {
         const resp = await window.fetch('/world/accounts/guild-ui', {
           method: 'POST',
@@ -2297,7 +2330,12 @@
           credentials: 'omit',
           referrerPolicy: 'no-referrer',
         });
-        if (resp.ok) applyGuildState(await resp.json());
+        if (resp.ok) {
+          const data = await resp.json();
+          if (seq === guildMutationSeq && !pagePostInFlight && pendingGuildPage === null) {
+            applyGuildState(data);
+          }
+        }
       } catch {}
     }
 
@@ -2554,11 +2592,14 @@
         ? lastKickBtn.lineWidth
         : Math.max(4, 6.5 * u);
       let minRowStep = Infinity;
+      let prevCy = NaN;
       for (let i = 0; i < frameMemberRows.length; ++i) {
-        for (let j = i + 1; j < frameMemberRows.length; ++j) {
-          const dy = Math.abs(frameMemberRows[j].cy - frameMemberRows[i].cy);
+        const cy = frameMemberRows[i].cy;
+        if (Number.isFinite(prevCy)) {
+          const dy = Math.abs(cy - prevCy);
           if (dy > 8 * u && dy < minRowStep) minRowStep = dy;
         }
+        prevCy = cy;
       }
       const maxRowBtnH = Number.isFinite(minRowStep)
         ? Math.max(14, minRowStep - 4 * u)
@@ -2976,7 +3017,9 @@
           const now = performance.now();
           canvasHooks.wakePanelHooks(now);
           activeGuildLang = headerMatch.lang;
-          void refreshGuildState(!lastGuildHeader || now - lastGuildHeader.time > 500);
+          const panelJustOpened = now - lastGuildHeaderSeenAt > 500;
+          lastGuildHeaderSeenAt = now;
+          void refreshGuildState(panelJustOpened);
           if (guildState.inGuild && guildState.totalMembers > 0) {
             const fontSize = parseFontSize(ctx.font);
             const box = measureBox(ctx, trimmed, x, y, fontSize);
@@ -3029,8 +3072,19 @@
       if (isFill && lastGuildHeader !== null) {
         const lower = trimmed.toLowerCase();
         if (knownRowNameSet.has(lower)) {
-          ensureBox();
-          recordMainMemberRow(trimmed, box, now);
+          // Fast-reject scrolled-out Guild rows before invoking expensive ctx.measureText().
+          let skipOffscreenRow = false;
+          if (lastScrollBox !== null) {
+            const m = getMatrix(ctx);
+            const approxY = m.b * x + m.d * y + m.f;
+            if (approxY < lastScrollBox.top - 32 || approxY > lastScrollBox.bottom + 32) {
+              skipOffscreenRow = true;
+            }
+          }
+          if (!skipOffscreenRow) {
+            ensureBox();
+            recordMainMemberRow(trimmed, box, now);
+          }
         } else if (lastScrollBox !== null && kickButtonLabels.has(trimmed)) {
           ensureBox();
           if (now - lastScrollBox.time <= 80 && box.cx > lastScrollBox.left + lastScrollBox.width * 0.52) {
@@ -3262,7 +3316,16 @@
               offscreenTexts.set(drawCtx.canvas, list);
             }
             canvasHooks.markOffscreen(drawCtx.canvas);
-            if (isSmallCache || isSquadPopupText) list.length = 0;
+            if (isSmallCache || isSquadPopupText) {
+              list.length = 0;
+            } else if (headerMatch) {
+              for (let i = list.length - 1; i >= 0; --i) {
+                if (list[i].kind === 'members-header' &&
+                    Math.abs(list[i].cx - box.cx) <= 12 && Math.abs(list[i].cy - box.cy) <= 12) {
+                  list.splice(i, 1);
+                }
+              }
+            }
             list.push({
               kind: headerMatch
                 ? 'members-header'
@@ -3309,6 +3372,16 @@
       if (w >= ctx.canvas.width * 0.9 && h >= ctx.canvas.height * 0.9) {
         offscreenTexts.delete(ctx.canvas);
         offscreenRowNames.delete(ctx.canvas);
+        return;
+      }
+      const list = offscreenTexts.get(ctx.canvas);
+      if (list && list.length > 0) {
+        for (let i = list.length - 1; i >= 0; --i) {
+          const e = list[i];
+          if (e.cx >= x - 2 && e.cx <= x + w + 2 && e.cy >= y - 2 && e.cy <= y + h + 2) {
+            list.splice(i, 1);
+          }
+        }
       }
     });
 
@@ -3317,16 +3390,32 @@
       const entries = offscreenTexts.get(source);
       if (!entries || entries.length === 0) return null;
 
-      const matched = [];
-      for (let i = 0; i < entries.length; ++i) {
-        const e = entries[i];
+      let singleMatch = null;
+      let matched = null;
+      if (entries.length === 1) {
+        const e = entries[0];
         if (e.cx >= sx - 4 && e.cx <= sx + sw + 4 && e.cy >= sy - 4 && e.cy <= sy + sh + 4) {
-          matched.push(e);
+          singleMatch = e;
+        } else {
+          return null;
         }
+      } else {
+        for (let i = 0; i < entries.length; ++i) {
+          const e = entries[i];
+          if (e.cx >= sx - 4 && e.cx <= sx + sw + 4 && e.cy >= sy - 4 && e.cy <= sy + sh + 4) {
+            if (singleMatch === null && matched === null) {
+              singleMatch = e;
+            } else {
+              if (matched === null) matched = [singleMatch];
+              matched.push(e);
+              singleMatch = null;
+            }
+          }
+        }
+        if (singleMatch === null && matched === null) return null;
       }
-      if (matched.length === 0) return null;
-      if (matched.length === 1 && matched[0].kind === 'text' &&
-          (!guildState.inGuild || !lastGuildHeader || !knownRowNameSet.has(matched[0].lower))) {
+      if (singleMatch !== null && singleMatch.kind === 'text' &&
+          (!guildState.inGuild || !lastGuildHeader || !knownRowNameSet.has(singleMatch.lower))) {
         return null;
       }
 
@@ -3344,8 +3433,8 @@
         return { left, top, right, bottom, width: right - left, height: bottom - top, cx: (left + right) / 2, cy: (top + bottom) / 2 };
       };
 
-      if (matched.length === 1) {
-        const entry = matched[0];
+      if (singleMatch !== null) {
+        const entry = singleMatch;
         const box = mapBox(entry);
         if (entry.kind === 'text') {
           if (guildState.inGuild && knownRowNameSet.has(entry.lower)) {
@@ -3366,7 +3455,9 @@
         if (entry.kind === 'members-header') {
           canvasHooks.wakePanelHooks(now);
           activeGuildLang = entry.headerMatch.lang;
-          void refreshGuildState(!lastGuildHeader || now - lastGuildHeader.time > 500);
+          const panelJustOpened = now - lastGuildHeaderSeenAt > 500;
+          lastGuildHeaderSeenAt = now;
+          void refreshGuildState(panelJustOpened);
           if (guildState.inGuild && guildState.totalMembers > 0) {
             const replacement = entry.headerMatch.format(guildState.totalMembers, guildState.maxMembers);
             const drawn = drawStyledReplacement(
@@ -3474,7 +3565,8 @@
         lastPointerDownAt = now;
         shouldTrigger = now - lastPressAt > 25;
       } else if (event.type === 'touchstart' || event.type === 'mousedown') {
-        shouldTrigger = now - lastPointerDownAt > 80 && now - lastPressAt > 25;
+        const ptrWindow = typeof window.PointerEvent === 'function' ? 500 : 80;
+        shouldTrigger = now - lastPointerDownAt > ptrWindow && now - lastPressAt > 25;
       }
       if (shouldTrigger) {
         lastPressAt = now;
@@ -5817,8 +5909,8 @@
         slot: 21, // was wipe-achievements
         name: 'guild-squad',
         initials: 'gs',
-        en: '/guild-squad <open|only|whitelist|allow|remove|status> - Guild squad rules',
-        zh: '/guild-squad <open|only|whitelist|allow|remove|status> - 公会单向/白名单组队设置',
+        en: '/guild-squad [all|subs|for <g>] <open|only|allow|block|unblock|status> - Guild squad rules',
+        zh: '/guild-squad [all|subs|for <公会>] <open|only|allow|block|unblock|status> - 公会组队黑白名单/批量设置',
       },
     ];
     let appliedBuffer = null;
@@ -6113,13 +6205,35 @@
         entityNames.set(ent, readNativeString(bytes, words, comp + 12));
       }
 
+      // Index split players by name (O(N)) so 100-member guild alliances never run O(N^2) scans.
+      const splitByName = new Map();
+      for (let i = 0; i < splitPlayers.length; ++i) {
+        const sp = splitPlayers[i];
+        const nm = entityNames.get(sp.ent);
+        if (!nm) continue;
+        let bucket = splitByName.get(nm);
+        if (!bucket) {
+          bucket = [];
+          splitByName.set(nm, bucket);
+        }
+        bucket.push(sp);
+      }
+
+      const stripSubTag = (raw) => {
+        if (!raw || !raw.endsWith(')')) return raw;
+        const idx = raw.lastIndexOf(' (');
+        return idx > 0 ? raw.slice(0, idx) : raw;
+      };
+
       // Deduplicate by entity handle, preferring squad pink over guild cyan.
       const chosenByHandle = new Map();
       for (let c = 0; c < candidates.length; ++c) {
         const cand = candidates[c];
         if (selfEntities.has(cand.entity)) continue;
-        const matchedName = entityNames.get(cand.entity) || cand.fallbackName;
+        const matchedName = entityNames.get(cand.entity) || stripSubTag(cand.fallbackName);
         if (!matchedName) continue;
+        const bucket = splitByName.get(matchedName);
+        if (!bucket || bucket.length <= 1) continue;
         const pos = readEntityPos(bytes, words, floats, doubles, cand.entity);
         if (!pos) continue;
 
@@ -6127,19 +6241,18 @@
         const minSkin = isTwoPart ? 9 : 11;
         const maxSkin = isTwoPart ? 10 : 13;
         const drawnSkins = new Set([cand.skin]);
-        for (const nativeEnt of cand.nativeEntities) {
-          if (nativeEnt === cand.entity || selfEntities.has(nativeEnt)) continue;
-          if (entityNames.get(nativeEnt) !== matchedName) continue;
-          const pc = words[(nativeEnt + 68) >>> 2];
-          if (pc && pc + 20 <= bytes.length) drawnSkins.add(bytes[pc + 16]);
+        for (let i = 0; i < bucket.length; ++i) {
+          const sp = bucket[i];
+          if (sp.ent !== cand.entity && cand.nativeEntities.has(sp.ent)) {
+            drawnSkins.add(sp.skin);
+          }
         }
 
         const bestBySkin = new Map();
-        for (let i = 0; i < splitPlayers.length; ++i) {
-          const sp = splitPlayers[i];
+        for (let i = 0; i < bucket.length; ++i) {
+          const sp = bucket[i];
           if (sp.ent === cand.entity || cand.nativeEntities.has(sp.ent)) continue;
           if (sp.skin < minSkin || sp.skin > maxSkin || drawnSkins.has(sp.skin)) continue;
-          if (entityNames.get(sp.ent) !== matchedName) continue;
           const spPos = readEntityPos(bytes, words, floats, doubles, sp.ent);
           if (!spPos) continue;
           const handle = words[(sp.ent + 28) >>> 2];
