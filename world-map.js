@@ -2,7 +2,10 @@ const tileMask = 0x0fffffff;
 const overviewSize = 16;
 
 async function readJson(url) {
-  const response = await fetch(new URL(url.replace(/^\//, ''), import.meta.url));
+  const target = window.__worldAssetUrl
+    ? window.__worldAssetUrl(url)
+    : new URL(url.replace(/^\//, ''), import.meta.url);
+  const response = await fetch(target);
   if (!response.ok) throw new Error('无法加载地图资源。');
   return response.json();
 }
@@ -16,7 +19,9 @@ async function readLayer(layer) {
 async function loadTile(file) {
   const image = new Image();
   image.crossOrigin = 'anonymous';
-  image.src = new URL('./static/tiles/' + file, import.meta.url).href;
+  image.src = window.__worldAssetUrl
+    ? window.__worldAssetUrl('/static/tiles/' + file)
+    : new URL('./static/tiles/' + file, import.meta.url).href;
   window.__worldCdnWatch?.(image);
   await image.decode();
   const tile = document.createElement('canvas');
@@ -88,7 +93,7 @@ export async function loadTerrain(map) {
   };
 }
 
-export function createWorldMap(canvas, { drawOverlay, onSelect }) {
+export function createWorldMap(canvas, { drawOverlay, onSelect, onHover }) {
   const $ = (id) => document.getElementById(id);
   const context = canvas.getContext('2d');
   const view = { x: 0, y: 0, scale: 1, fit: 1, width: 1, height: 1 };
@@ -185,7 +190,14 @@ export function createWorldMap(canvas, { drawOverlay, onSelect }) {
     drag = { start: position, moved: pointers.size > 1 };
   });
   canvas.addEventListener('pointermove', (event) => {
-    if (!pointers.has(event.pointerId)) return;
+    if (!pointers.has(event.pointerId)) {
+      if (map && onHover && pointers.size === 0) {
+        const position = local(event);
+        const candidate = worldAt(position.x, position.y);
+        onHover(inside(candidate) ? candidate : null, position);
+      }
+      return;
+    }
     const previous = pointers.get(event.pointerId);
     const position = local(event);
     if (pointers.size === 2) {
@@ -203,14 +215,18 @@ export function createWorldMap(canvas, { drawOverlay, onSelect }) {
     }
     pointers.set(event.pointerId, position);
     canvas.classList.toggle('dragging', drag.moved);
+    if (drag.moved) onHover?.(null, null);
     redraw();
+  });
+  canvas.addEventListener('pointerleave', () => {
+    onHover?.(null, null);
   });
   function release(event) {
     if (!pointers.has(event.pointerId)) return;
     if (event.type === 'pointerup' && !drag.moved) {
       const position = local(event);
       const candidate = worldAt(position.x, position.y);
-      if (inside(candidate)) onSelect?.(candidate);
+      if (inside(candidate)) onSelect?.(candidate, event);
     }
     pointers.delete(event.pointerId);
     if (!pointers.size) drag = null;

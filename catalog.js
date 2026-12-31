@@ -76,7 +76,404 @@
     return { start, instructions };
   }
 
-  function instrument(bytes) {
+  // Build 52618cae: change only the original XP and TP computations. Rebuild
+  // the code section below so both shorter constants and extra instructions fit.
+  function applyProgression(bodies, imported, { levelCap = 200, tpMultiplier = 1 }) {
+    if (!Number.isInteger(levelCap) || levelCap < 1 || levelCap > 320 ||
+        !Number.isInteger(tpMultiplier) || tpMultiplier < 1 || tpMultiplier > Math.floor(0xffffffff / 639))
+      fail('invalid progression policy');
+    if (levelCap === 200 && tpMultiplier === 1) return;
+    const constant = (value) => [0x41, ...leb(value, true)];
+    const scale = [...constant(tpMultiplier), 0x6c]; // i32.mul
+    function rewrite(fn, edit) {
+      const body = bodies[fn - imported], ops = code(body).instructions;
+      const changes = [];
+      const replace = (match, count, bytes) => {
+        const targets = ops.filter(match);
+        if (targets.length !== count) fail(`unrecognized progression code in f${fn}`);
+        for (const { at, end } of targets) changes.push({ at, end, bytes });
+      };
+      edit(replace);
+      let start = 0;
+      const parts = [];
+      for (const { at, end, bytes } of changes.sort((a, b) => a.at - b.at)) {
+        parts.push(body.subarray(start, at), bytes);
+        start = end;
+      }
+      bodies[fn - imported] = concat(...parts, body.subarray(start));
+    }
+    const compared = (value, comparison) => (op, i, ops) =>
+      op.op === 0x41 && op.args[0] === value && ops[i + 1]?.op === comparison;
+    if (levelCap !== 200) {
+      rewrite(2544, (replace) => {
+        replace(compared(199, 0x4b), 1, constant(levelCap - 1)); // already capped
+        replace(compared(200, 0x47), 2, constant(levelCap)); // promotion loops
+        // Decreasing XP resets to level one before an unconditional first iteration.
+        if (levelCap === 1) replace((op, i, ops) => op.op === 0x03 &&
+          ops[i - 1]?.op === 0x21 && ops[i - 1].args[0] === 5, 1, [0x0f, 0x03, 0x40]);
+      });
+    }
+    if (tpMultiplier !== 1) {
+      // f906 computes the level grant before adding bonuses and subtracting spent TP.
+      rewrite(906, (replace) => {
+        replace((op, i, ops) => op.op === 0x6b && ops[i - 1]?.op === 0x41 &&
+          ops[i - 1].args[0] === 1 && ops[i + 1]?.op === 0x05, 1, [0x6b, ...scale]);
+      });
+    }
+    // HUD and profile XP bars each format the difference between two level grants.
+    for (const [fn, rewardOffset] of [[869, 608], [5152, 160]]) {
+      rewrite(fn, (replace) => {
+        if (levelCap !== 200) replace(compared(199, 0x4d), 2, constant(levelCap - 1));
+        if (tpMultiplier !== 1) replace((op, i, ops) => op.op === 0x6b &&
+          ops[i + 1]?.op === 0x36 && ops[i + 1].args[1] === rewardOffset, 1, [0x6b, ...scale]);
+      });
+    }
+  }
+
+  // Build 52618cae: f2162 decides whether the native Guild Leave button (and its
+  // native confirmation modal's Leave button) is enabled. Officers are projected
+  // as leader so the native Kick UI appears, so OR f2162's leader member-count
+  // check with bridge selector 0x70000030 (true only for non-leader officers).
+  function applyOfficerGuildLeave(bodies, imported, dispatcher) {
+    const body = bodies[2162 - imported];
+    if (!body) fail('missing guild leave predicate f2162');
+    const ops = code(body).instructions;
+    const targets = ops.filter((op, i) =>
+      op.op === 0x49 &&
+      ops[i - 1]?.op === 0x41 && ops[i - 1].args[0] === 2 &&
+      ops[i - 2]?.op === 0x28 &&
+      ops[i - 3]?.op === 0x41 && ops[i - 3].args[0] === 6223616);
+    if (targets.length !== 1) fail('unrecognized guild leave predicate in f2162');
+    const { at, end } = targets[0];
+    const patch = concat(
+      [0x49],
+      [0x41, ...leb(0x70000030, true)],
+      [0x41, 0],
+      [0x41, 0],
+      [0x10, ...leb(dispatcher)],
+      [0x72],
+    );
+    bodies[2162 - imported] = concat(body.subarray(0, at), patch, body.subarray(end));
+  }
+
+  // Build 52618cae: f3807 draws each Guild member row's Kick button. The server
+  // sets bit 64 (0x40) in guild+2444+rowIndex when the viewer cannot kick that
+  // row (self, affiliated/parent guild member, or officer vs leader/officer).
+  // Replace the initial `enabled = 1` with `$canKickGuildRow(rowIndex)` and
+  // jump straight to the disabled button path when it returns 0.
+  function applyGuildKickDisable(bodies, functions, imported, ensureType) {
+    const body = bodies[3807 - imported];
+    if (!body) fail('missing guild row renderer f3807');
+    const ops = code(body).instructions;
+    const matches = [];
+    for (let i = 0; i + 7 < ops.length; ++i) {
+      if (
+        ops[i].op === 0x41 && ops[i].args[0] === 1 &&
+        ops[i + 1].op === 0x21 && ops[i + 1].args[0] === 18 &&
+        ops[i + 2].op === 0x20 && ops[i + 2].args[0] === 9 &&
+        ops[i + 3].op === 0x28 && ops[i + 3].args[1] === 1552 &&
+        ops[i + 4].op === 0x41 && ops[i + 4].args[0] === 5438104 &&
+        ops[i + 5].op === 0x28 && ops[i + 5].args[1] === 0 &&
+        ops[i + 6].op === 0x47 &&
+        ops[i + 7].op === 0x0d && ops[i + 7].args[0] === 4
+      ) {
+        matches.push(i);
+      }
+    }
+    if (matches.length !== 1) fail('unrecognized guild kick predicate in f3807');
+    const idx = matches[0];
+    const canKickFn = imported + functions.length;
+    functions.push(ensureType([0x7f], [0x7f]));
+    // (param $row i32) (result i32) (local $guild i32)
+    bodies.push(concat(
+      [1, 1, 0x7f],
+      [0x41, ...leb(5440332, true), 0x2d, 0, 0, 0x45, 0x04, 0x40, 0x41, 1, 0x0f, 0x0b],
+      [0x41, ...leb(5440336, true), 0x28, 2, ...leb(1036), 0x45, 0x04, 0x40, 0x41, 1, 0x0f, 0x0b],
+      [0x41, ...leb(5440336, true), 0x28, 2, ...leb(1044), 0x22, 1, 0x45, 0x04, 0x40, 0x41, 1, 0x0f, 0x0b],
+      [0x20, 1, 0x28, 2, 0, 0x22, 1, 0x45, 0x04, 0x40, 0x41, 1, 0x0f, 0x0b],
+      [0x20, 0, 0x41, ...leb(100, true), 0x4f, 0x04, 0x40, 0x41, 1, 0x0f, 0x0b],
+      [0x20, 1, 0x20, 0, 0x6a, 0x2d, 0, ...leb(2444), 0x41, ...leb(64, true), 0x71, 0x45, 0x0b],
+    ));
+    const patch = concat(
+      [0x20, 9, 0x28, 2, ...leb(1740)],
+      [0x10, ...leb(canKickFn)],
+      [0x22, 18, 0x45, 0x0d, 4],
+    );
+    bodies[3807 - imported] = concat(
+      body.subarray(0, ops[idx].at),
+      patch,
+      body.subarray(ops[idx + 1].end),
+    );
+  }
+
+  // Build 52618cae: Affiliated main/sub-guild members carry tags "MAIN" and
+  // "MAIN/SUB". Patch all 4 literal guild-tag equality checks (f1247, f2421 x2,
+  // f2418) to compare root tags up to the first '/' so affiliated members get
+  // native guild cyan chevrons, names, and indicators.
+  function applyAllianceGuildNameColor(bodies, functions, imported, ensureType) {
+    // Helper 1: $sameAllianceTag(ptrA, lenA, ptrB, lenB) -> i32
+    const sameTagFn = imported + functions.length;
+    functions.push(ensureType([0x7f, 0x7f, 0x7f, 0x7f], [0x7f]));
+    // locals: 4=i, 5=rootA, 6=rootB
+    bodies.push(concat(
+      [1, 3, 0x7f],
+      // rootA = index of '/' or lenA
+      [0x41, 0, 0x21, 4, 0x02, 0x40, 0x03, 0x40],
+      [0x20, 4, 0x20, 1, 0x4f, 0x0d, 1],
+      [0x20, 0, 0x20, 4, 0x6a, 0x2d, 0, 0, 0x41, 47, 0x46, 0x0d, 1],
+      [0x20, 4, 0x41, 1, 0x6a, 0x21, 4, 0x0c, 0],
+      [0x0b, 0x0b],
+      [0x20, 4, 0x22, 5, 0x45, 0x04, 0x40, 0x41, 0, 0x0f, 0x0b],
+      // rootB = index of '/' or lenB
+      [0x41, 0, 0x21, 4, 0x02, 0x40, 0x03, 0x40],
+      [0x20, 4, 0x20, 3, 0x4f, 0x0d, 1],
+      [0x20, 2, 0x20, 4, 0x6a, 0x2d, 0, 0, 0x41, 47, 0x46, 0x0d, 1],
+      [0x20, 4, 0x41, 1, 0x6a, 0x21, 4, 0x0c, 0],
+      [0x0b, 0x0b],
+      [0x20, 4, 0x22, 6, 0x20, 5, 0x47, 0x04, 0x40, 0x41, 0, 0x0f, 0x0b],
+      // Compare bytes [0..rootA)
+      [0x41, 0, 0x21, 4, 0x02, 0x40, 0x03, 0x40],
+      [0x20, 4, 0x20, 5, 0x4f, 0x0d, 1],
+      [0x20, 0, 0x20, 4, 0x6a, 0x2d, 0, 0, 0x20, 2, 0x20, 4, 0x6a, 0x2d, 0, 0, 0x47, 0x04, 0x40, 0x41, 0, 0x0f, 0x0b],
+      [0x20, 4, 0x41, 1, 0x6a, 0x21, 4, 0x0c, 0],
+      [0x0b, 0x0b],
+      [0x41, 1, 0x0b],
+    ));
+
+    // Helper 2: $sameAllianceStdAndSlice(stdStrA, ptrB, lenB) -> i32
+    const sameStdSliceFn = imported + functions.length;
+    functions.push(ensureType([0x7f, 0x7f, 0x7f], [0x7f]));
+    // local: 3=flagA
+    bodies.push(concat(
+      [1, 1, 0x7f],
+      [0x20, 0, 0x2d, 0, 11, 0x21, 3],
+      [0x20, 0, 0x28, 2, 0, 0x20, 0, 0x20, 3, 0x41, ...leb(128, true), 0x71, 0x1b],
+      [0x20, 0, 0x28, 2, 4, 0x20, 3, 0x20, 3, 0x41, ...leb(128, true), 0x71, 0x1b],
+      [0x20, 1, 0x20, 2, 0x10, ...leb(sameTagFn), 0x0b],
+    ));
+
+    // Helper 3: $sameAllianceStdString(stdStrA, stdStrB) -> i32
+    const sameStdFn = imported + functions.length;
+    functions.push(ensureType([0x7f, 0x7f], [0x7f]));
+    // locals: 2=flagA, 3=flagB
+    bodies.push(concat(
+      [1, 2, 0x7f],
+      [0x20, 0, 0x2d, 0, 11, 0x21, 2],
+      [0x20, 0, 0x28, 2, 0, 0x20, 0, 0x20, 2, 0x41, ...leb(128, true), 0x71, 0x1b],
+      [0x20, 0, 0x28, 2, 4, 0x20, 2, 0x20, 2, 0x41, ...leb(128, true), 0x71, 0x1b],
+      [0x20, 1, 0x2d, 0, 11, 0x21, 3],
+      [0x20, 1, 0x28, 2, 0, 0x20, 1, 0x20, 3, 0x41, ...leb(128, true), 0x71, 0x1b],
+      [0x20, 1, 0x28, 2, 4, 0x20, 3, 0x20, 3, 0x41, ...leb(128, true), 0x71, 0x1b],
+      [0x10, ...leb(sameTagFn), 0x0b],
+    ));
+
+    // Site 1: f1247 appearance+81 (below-flower guild name cyan flag)
+    {
+      const body = bodies[1247 - imported];
+      if (!body) fail('missing f1247');
+      const ops = code(body).instructions;
+      const starts = [];
+      for (let i = 0; i + 50 < ops.length; ++i) {
+        if (
+          ops[i].op === 0x20 && ops[i].args[0] === 0 &&
+          ops[i + 1].op === 0x20 && ops[i + 1].args[0] === 2 &&
+          ops[i + 2].op === 0x41 && ops[i + 2].args[0] === 5172 &&
+          ops[i + 6].op === 0x2d && ops[i + 6].args[1] === 5179 &&
+          ops[i + 50].op === 0x0b &&
+          ops[i + 51]?.op === 0x3a && ops[i + 51].args[1] === 81
+        ) {
+          starts.push(i);
+        }
+      }
+      if (starts.length !== 1) fail('unrecognized guild tag check in f1247');
+      const s = starts[0];
+      const patch = concat(
+        [0x20, 2, 0x41, ...leb(5168, true), 0x6a],
+        [0x20, 0, 0x28, 2, 48],
+        [0x20, 0, 0x28, 2, 52],
+        [0x10, ...leb(sameStdSliceFn)],
+      );
+      bodies[1247 - imported] = concat(
+        body.subarray(0, ops[s + 1].at),
+        patch,
+        body.subarray(ops[s + 50].end),
+      );
+    }
+
+    // Sites 2 & 3: f2421 (pointer indicator + overhead V chevron/name cyan color)
+    {
+      const body = bodies[2421 - imported];
+      if (!body) fail('missing f2421');
+      const ops = code(body).instructions;
+      const site1 = [];
+      const site2 = [];
+      for (let i = 0; i + 100 < ops.length; ++i) {
+        if (
+          ops[i].op === 0x41 && ops[i].args[0] === 0 &&
+          ops[i + 1].op === 0x20 && ops[i + 1].args[0] === 9 &&
+          ops[i + 2].op === 0x28 && ops[i + 2].args[1] === 28 &&
+          ops[i + 17].op === 0x41 && ops[i + 17].args[0] === 5172 &&
+          ops[i + 21].op === 0x2d && ops[i + 21].args[1] === 5179 &&
+          ops[i + 96].op === 0x0b &&
+          ops[i + 97].op === 0x41 && ops[i + 97].args[0] === 222
+        ) {
+          site1.push(i);
+        }
+        if (
+          ops[i].op === 0x20 && ops[i].args[0] === 12 &&
+          ops[i + 1].op === 0x28 && ops[i + 1].args[1] === 28 &&
+          ops[i + 17].op === 0x41 && ops[i + 17].args[0] === 5172 &&
+          ops[i + 21].op === 0x2d && ops[i + 21].args[1] === 5179 &&
+          ops[i + 90].op === 0x0b &&
+          ops[i + 91].op === 0x20 && ops[i + 91].args[0] === 7 &&
+          ops[i + 92].op === 0x41 && ops[i + 92].args[0] === 442970
+        ) {
+          site2.push(i);
+        }
+      }
+      if (site1.length !== 1 || site2.length !== 1) fail('unrecognized guild tag checks in f2421');
+      const s1 = site1[0], s2 = site2[0];
+      const patch1 = concat(
+        [0x20, 9, 0x41, 24, 0x6a],
+        [0x20, 8, 0x41, ...leb(5168, true), 0x6a],
+        [0x10, ...leb(sameStdFn)],
+        [0x45, 0x0d, 0],
+      );
+      const patch2 = concat(
+        [0x20, 12, 0x41, 24, 0x6a],
+        [0x20, 15, 0x41, ...leb(5168, true), 0x6a],
+        [0x10, ...leb(sameStdFn)],
+        [0x45, 0x0d, 0],
+      );
+      const edits = [
+        { at: ops[s1].at, end: ops[s1 + 96].end, bytes: patch1 },
+        { at: ops[s2].at, end: ops[s2 + 90].end, bytes: patch2 },
+      ].sort((a, b) => a.at - b.at);
+      bodies[2421 - imported] = concat(
+        body.subarray(0, edits[0].at),
+        edits[0].bytes,
+        body.subarray(edits[0].end, edits[1].at),
+        edits[1].bytes,
+        body.subarray(edits[1].end),
+      );
+    }
+
+    // Site 4: f2418 (guild tag match badge/UI)
+    {
+      const body = bodies[2418 - imported];
+      if (!body) fail('missing f2418');
+      const ops = code(body).instructions;
+      const matches = [];
+      for (let i = 0; i + 70 < ops.length; ++i) {
+        if (
+          ops[i].op === 0x20 && ops[i].args[0] === 3 &&
+          ops[i + 1].op === 0x20 && ops[i + 1].args[0] === 7 &&
+          ops[i + 2].op === 0x41 && ops[i + 2].args[0] === 5172 &&
+          ops[i + 6].op === 0x2d && ops[i + 6].args[1] === 5179 &&
+          ops[i + 66].op === 0x0d && ops[i + 66].args[0] === 1 &&
+          ops[i + 67].op === 0x0b &&
+          ops[i + 68].op === 0x20 && ops[i + 68].args[0] === 8
+        ) {
+          matches.push(i);
+        }
+      }
+      if (matches.length !== 1) fail('unrecognized guild tag check in f2418');
+      const s = matches[0];
+      const patch = concat(
+        [0x20, 13, 0x41, 44, 0x6a],
+        [0x20, 7, 0x41, ...leb(5168, true), 0x6a],
+        [0x10, ...leb(sameStdFn)],
+        [0x45, 0x0d, 1],
+      );
+      bodies[2418 - imported] = concat(
+        body.subarray(0, ops[s].at),
+        patch,
+        body.subarray(ops[s + 66].end),
+      );
+    }
+  }
+
+  // Build 52618cae: Native f2242 renders guild & squad minimap dots via f870
+  // but only stores one entity handle per member. Append a mutable i32 global
+  // pointing to a 256-byte scratch buffer ({u32 count; {u32 handle, u8 isSquad}[30]})
+  // populated by local.js, and invoke native f870 inside f2242 so split sibling
+  // minimap dots render at native C++/Wasm speed with zero JS arc()/fill() hooks.
+  function applySplitTeammateMinimapDots(bodies, functions, imported, ensureType, exports, sections) {
+    const body = bodies[2242 - imported];
+    if (!body) fail('missing minimap renderer f2242');
+    const ops = code(body).instructions;
+    const matches = [];
+    for (let i = 0; i + 16 < ops.length; ++i) {
+      if (
+        ops[i].op === 0x41 && ops[i].args[0] === 442971 &&
+        ops[i + 3].op === 0x20 && ops[i + 3].args[0] === 5 &&
+        ops[i + 4].op === 0x41 && ops[i + 4].args[0] === 984 &&
+        ops[i + 11].op === 0x10 && ops[i + 11].args[0] === 870 &&
+        ops[i + 12].op === 0x0b &&
+        ops[i + 13].op === 0x20 && ops[i + 13].args[0] === 101 &&
+        ops[i + 14].op === 0x44 &&
+        ops[i + 15].op === 0x64 &&
+        ops[i + 16].op === 0x04
+      ) {
+        matches.push(i + 12);
+      }
+    }
+    if (matches.length !== 1) fail('unrecognized minimap dot site in f2242');
+    const endOp = ops[matches[0]];
+
+    // Append 1 mutable i32 global (initialized to 0) to Section 6.
+    const sec6 = sections.get(6);
+    if (!sec6) fail('missing Wasm global section');
+    const gCursor = { at: 0 };
+    const globalCount = read(sec6, gCursor);
+    const splitBufGlobal = globalCount;
+    sections.set(6, concat(leb(globalCount + 1), sec6.subarray(gCursor.at), [0x7f, 0x01, 0x41, 0x00, 0x0b]));
+
+    // Export setter: __world_set_split_dots_buf(ptr: i32) -> ()
+    const setterFn = imported + functions.length;
+    functions.push(ensureType([0x7f], []));
+    bodies.push(concat([0], [0x20, 0, 0x24, ...leb(splitBufGlobal), 0x0b]));
+    exports.push({ name: '__world_set_split_dots_buf', kind: 0, index: setterFn });
+
+    // Helper: $drawExtraSplitDots(ctx: i32) -> ()
+    // locals: 1=buf, 2=count, 3=i, 4=handle, 5=entity, 6=tx, 7=pc
+    const drawFn = imported + functions.length;
+    functions.push(ensureType([0x7f], []));
+    bodies.push(concat(
+      [1, 7, 0x7f],
+      [0x23, ...leb(splitBufGlobal), 0x22, 1, 0x45, 0x04, 0x40, 0x0f, 0x0b],
+      [0x20, 1, 0x28, 2, 0, 0x22, 2, 0x45, 0x04, 0x40, 0x0f, 0x0b],
+      [0x20, 2, 0x41, 30, 0x4b, 0x04, 0x40, 0x41, 30, 0x21, 2, 0x0b],
+      [0x41, 0, 0x21, 3, 0x02, 0x40, 0x03, 0x40],
+      [0x20, 3, 0x20, 2, 0x4f, 0x0d, 1],
+      // handle = *(u32*)(buf + 4 + i * 8)
+      [0x20, 1, 0x20, 3, 0x41, 3, 0x74, 0x6a, 0x28, 2, 4, 0x22, 4],
+      [0x41, ...leb(32768, true), 0x4f, 0x04, 0x40],
+      // chunk = *(u32*)(5441848 + ((handle >>> 7) & 252))
+      [0x20, 4, 0x41, 7, 0x76, 0x41, ...leb(252, true), 0x71, 0x28, 2, ...leb(5441848), 0x22, 5, 0x04, 0x40],
+      // entity = chunk + (handle & 511) * 408
+      [0x20, 5, 0x20, 4, 0x41, ...leb(511, true), 0x71, 0x41, ...leb(408, true), 0x6c, 0x6a, 0x22, 5],
+      // ((*(u32*)(entity + 28)) ^ handle) <= 32767
+      [0x28, 2, 28, 0x20, 4, 0x73, 0x41, ...leb(32767, true), 0x4d, 0x04, 0x40],
+      // tx = *(u32*)(entity + 84)
+      [0x20, 5, 0x28, 2, ...leb(84), 0x22, 6, 0x04, 0x40],
+      // pc = *(u32*)(entity + 68)
+      [0x20, 5, 0x28, 2, ...leb(68), 0x22, 7, 0x04, 0x40],
+      // f870(ctx, tx, *(u8*)(pc + 16), isSquad ? 442971 : 442968)
+      [0x20, 0, 0x20, 6, 0x20, 7, 0x2d, 0, 16],
+      [0x41, ...leb(442971, true), 0x41, ...leb(442968, true)],
+      [0x20, 1, 0x20, 3, 0x41, 3, 0x74, 0x6a, 0x2d, 0, 8, 0x1b],
+      [0x10, ...leb(870)],
+      [0x0b, 0x0b, 0x0b, 0x0b, 0x0b],
+      [0x20, 3, 0x41, 1, 0x6a, 0x21, 3, 0x0c, 0],
+      [0x0b, 0x0b, 0x0b],
+    ));
+
+    const hook = concat([0x20, 5, 0x41, ...leb(984, true), 0x6a, 0x10, ...leb(drawFn)]);
+    bodies[2242 - imported] = concat(body.subarray(0, endOp.end), hook, body.subarray(endOp.end));
+  }
+
+  function instrument(bytes, policy) {
     const cursor = { at: 8 }, sections = new Map();
     if (bytes.length < 8 || new DataView(bytes.buffer, bytes.byteOffset, 8).getUint32(0, true) !== 0x6d736100)
       fail('invalid Wasm header');
@@ -99,13 +496,26 @@
     });
     const exports = vector(sections.get(7), (b, c) => ({ name: name(b, c), kind: b[c.at++], index: read(b, c) }));
     const bodies = vector(sections.get(10), (b, c) => { const size = read(b, c), at = c.at; c.at += size; return b.subarray(at, c.at); });
+    applyProgression(bodies, imports.length, policy);
     const type = (params, results) => {
       const n = types.findIndex((t) => same(t.params, params) && same(t.results, results));
       if (n < 0) fail('missing function signature');
       return n;
     };
+    let typesModified = false;
+    const ensureType = (params, results) => {
+      const n = types.findIndex((t) => same(t.params, params) && same(t.results, results));
+      if (n >= 0) return n;
+      types.push({ params, results });
+      typesModified = true;
+      return types.length - 1;
+    };
     const dispatcher = imports.findIndex((entry) => entry.module === 'a' && entry.field === 'a');
     if (dispatcher < 0 || imports[dispatcher].type !== type([0x7f, 0x7f, 0x7f], [0x7f])) fail('missing native dispatch bridge');
+    applyOfficerGuildLeave(bodies, imports.length, dispatcher);
+    applyGuildKickDisable(bodies, functions, imports.length, ensureType);
+    applyAllianceGuildNameColor(bodies, functions, imports.length, ensureType);
+    applySplitTeammateMinimapDots(bodies, functions, imports.length, ensureType, exports, sections);
     const call = (index) => [0x10, ...leb(index)];
     const constant = (value) => [0x41, ...leb(value, true)];
     const get = (n) => [0x20, ...leb(n)];
@@ -156,6 +566,15 @@
       if (ref !== 0x70 || flags > 1) fail('unsupported native table');
       return concat([ref, 1], leb(min), leb(Math.max(max, min + 2048)));
     });
+    if (typesModified) {
+      sections.set(
+        1,
+        concat(
+          leb(types.length),
+          ...types.map((t) => concat([0x60], leb(t.params.length), t.params, leb(t.results.length), t.results)),
+        ),
+      );
+    }
     sections.set(4, concat(leb(table.length), ...table));
     sections.set(3, concat(leb(functions.length), ...functions.map((n) => leb(n))));
     sections.set(7, concat(leb(exports.length), ...exports.map((e) => concat(string(e.name), [e.kind], leb(e.index)))));
@@ -324,6 +743,14 @@
       }
       const scratch = native.Qf(16);
       if (!scratch) fail('native argument allocation failed');
+      if (typeof native.__world_set_split_dots_buf === 'function') {
+        const splitBuf = native.Qf(256);
+        if (splitBuf) {
+          view().setUint32(splitBuf, 0, true);
+          native.__world_set_split_dots_buf(splitBuf);
+          window.__worldSplitMinimapBuf = splitBuf;
+        }
+      }
       for (const [kind, entries] of [[1, catalog.petals], [2, catalog.mobs]]) {
         for (const entry of entries) {
           const before = originalDefinitions.get(`${kind}:${entry.id}`);
@@ -462,9 +889,13 @@
     }
     return {
       prepare(wasm, imports) {
-        analysis = instrument(wasm);
+        analysis = instrument(wasm, policy);
         const original = imports.a.a;
         const wrapped = { ...imports, a: { ...imports.a, a: (selector, a, b) => {
+          if (selector === 0x70000030) {
+            window.__worldRefreshGuildState?.();
+            return window.__worldGuildOfficerCanLeave ? 1 : 0;
+          }
           if (selector >= 0x70000000 && selector <= 0x7000002f) return callback(selector, a, b) ?? original(selector, a, b);
           return original(selector, a, b);
         } } };

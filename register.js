@@ -10,9 +10,18 @@
   const submit = document.getElementById('submit');
   const error = document.getElementById('form-error');
   const result = document.getElementById('result');
+  const captchaField = document.getElementById('captcha-field');
+  const captchaImage = document.getElementById('captcha-image');
+  const captchaAnswer = document.getElementById('captcha-answer');
+  const captchaRefresh = document.getElementById('captcha-refresh');
+  const captchaStatus = document.getElementById('captcha-status');
   const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
   let mode = 'register';
   let pending = false;
+  let captchaId = '';
+  let captchaRequest;
+  let captchaTimer;
+  let captchaVersion = 0;
   const actions = {
     register: { route: 'register', submit: '注册账号', pending: '正在注册…' },
     login: { route: 'token', submit: '登录', pending: '正在登录…' },
@@ -28,8 +37,77 @@
     'invalid-credentials': '用户名或密码错误。',
     'too-many-requests': '请求较多，请稍后重试。',
     'account-unavailable': '账号服务暂时不可用，请稍后重试。',
+    'captcha-required': '请填写图形验证码。',
+    'invalid-captcha': '验证码错误或已失效，请重新填写。',
   };
 
+  function captchaControls() {
+    captchaAnswer.disabled = pending || mode !== 'register' || !captchaId;
+    captchaRefresh.disabled = pending || Boolean(captchaRequest) || Boolean(captchaTimer);
+    submit.disabled = pending || (mode === 'register' && !captchaId);
+  }
+  function clearCaptcha() {
+    captchaVersion++;
+    captchaRequest?.abort();
+    captchaRequest = undefined;
+    clearTimeout(captchaTimer);
+    captchaTimer = undefined;
+    captchaId = captchaAnswer.value = '';
+    captchaImage.hidden = true;
+    captchaImage.removeAttribute('src');
+    captchaStatus.textContent = '';
+  }
+  async function loadCaptcha() {
+    clearCaptcha();
+    if (mode !== 'register') return;
+    const version = captchaVersion;
+    captchaStatus.textContent = '正在加载验证码…';
+    const controller = new AbortController();
+    captchaRequest = controller;
+    captchaControls();
+    try {
+      const response = await fetch('/world/accounts/captcha', {
+        cache: 'no-store',
+        credentials: 'omit',
+        signal: controller.signal,
+      });
+      const challenge = await response.json();
+      if (version !== captchaVersion) return;
+      if (!response.ok) {
+        captchaStatus.textContent = errors[challenge.error] || '验证码加载失败，请刷新重试。';
+        if (response.status === 429 && Number.isInteger(challenge.retryAfter)) {
+          captchaTimer = setTimeout(() => {
+            captchaTimer = undefined;
+            void loadCaptcha();
+          }, Math.min(300, Math.max(1, challenge.retryAfter)) * 1000);
+        }
+        return;
+      }
+      if (!/^[0-9a-f]{64}$/.test(challenge.id) ||
+          !challenge.image?.startsWith('data:image/bmp;base64,')) {
+        throw new Error('验证码加载失败，请刷新重试。');
+      }
+      captchaId = challenge.id;
+      captchaImage.src = challenge.image;
+      captchaImage.hidden = false;
+      captchaStatus.textContent = '';
+    } catch (failure) {
+      if (version !== captchaVersion) return;
+      captchaStatus.textContent = '验证码加载失败，请刷新重试。';
+    } finally {
+      if (version === captchaVersion) {
+        captchaRequest = undefined;
+        captchaControls();
+      }
+    }
+  }
+  captchaRefresh.addEventListener('click', () => void loadCaptcha());
+  captchaAnswer.addEventListener('input', reset);
+  captchaImage.addEventListener('error', () => {
+    captchaId = '';
+    captchaStatus.textContent = '验证码加载失败，请刷新重试。';
+    captchaControls();
+  });
   function reset() {
     result.hidden = true;
     error.hidden = true;
@@ -61,6 +139,10 @@
     password.autocomplete = mode === 'login' ? 'current-password' : 'new-password';
     password.value = '';
     submit.textContent = actions[mode].submit;
+    captchaField.hidden = mode !== 'register';
+    if (mode === 'register') void loadCaptcha();
+    else clearCaptcha();
+    captchaControls();
   }
   for (const tab of tabs) {
     tab.addEventListener('click', () => setMode(tab.dataset.mode));
@@ -106,10 +188,16 @@
     const body = { password: password.value };
     if (!nameField.hidden) body.username = username.value;
     if (!tokenField.hidden) body.token = token.value.trim();
+    if (mode === 'register') {
+      if (!captchaId) return;
+      body.captchaId = captchaId;
+      body.captchaAnswer = captchaAnswer.value.trim();
+    }
     pending = true;
     for (const field of [token, useLocal, username, password, submit]) field.disabled = true;
     for (const tab of tabs) tab.disabled = true;
     submit.textContent = actions[mode].pending;
+    captchaControls();
     try {
       const response = await fetch(`/world/accounts/${actions[mode].route}`, {
         method: 'POST',
@@ -148,6 +236,7 @@
       error.textContent =
         failure instanceof TypeError ? '连接失败，请检查网络后重试。' : failure.message;
       error.hidden = false;
+      if (mode === 'register') void loadCaptcha();
     } finally {
       pending = false;
       username.disabled = nameField.hidden;
@@ -155,6 +244,7 @@
       useLocal.disabled = password.disabled = submit.disabled = false;
       for (const tab of tabs) tab.disabled = false;
       submit.textContent = actions[mode].submit;
+      captchaControls();
     }
   });
   document.getElementById('login-after-reset').addEventListener('click', () => {
@@ -163,4 +253,5 @@
     username.value = name;
     password.focus();
   });
+  setMode('register');
 })();
