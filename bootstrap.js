@@ -2,9 +2,7 @@
 (() => {
   'use strict';
   const assetUrl = (name) =>
-    window.__worldAssetUrl
-      ? window.__worldAssetUrl(name)
-      : (window.__worldCdn ? new URL(name, window.__worldCdn).href : '/' + name);
+    window.__worldCdn ? new URL(name, window.__worldCdn).href : '/' + name;
   const loading = createLoadingProgress();
 
   function installRiftRewards(policy) {

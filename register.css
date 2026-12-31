@@ -115,41 +115,6 @@ a:focus-visible {
   background: transparent;
   color: #526458;
 }
-.captcha-row {
-  display: grid;
-  grid-template-columns: 160px 44px minmax(72px, 1fr);
-  align-items: center;
-  gap: 8px;
-  min-height: 52px;
-}
-#captcha-image {
-  display: block;
-  width: 160px;
-  height: 52px;
-  border: 1px solid #b9c5bc;
-  border-radius: 5px;
-}
-#captcha-refresh {
-  width: 44px;
-  height: 46px;
-  padding: 0;
-  font-size: 26px;
-}
-#captcha-answer {
-  text-align: center;
-  padding-inline: 4px;
-}
-#captcha-status:empty {
-  margin: 0;
-}
-@media (max-width: 359px) {
-  .captcha-row {
-    grid-template-columns: 160px 44px;
-  }
-  #captcha-answer {
-    grid-column: 1 / -1;
-  }
-}
 .hint {
   color: #687269;
   font-size: 12px;

@@ -12,20 +12,20 @@
     {
       "path": "admin-map.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 58871,
-      "sha256": "2d4f8a96ce76ac043e13a032235943a55964e6af38ead7ea5401d4fa8a8556b6"
+      "bytes": 12714,
+      "sha256": "0c53765fc91e1f0ec68e0137b8f27f4b021599d1c6b8a425ad5f0fd024d2adba"
     },
     {
       "path": "admin.css",
       "contentType": "text/css; charset=utf-8",
-      "bytes": 72689,
-      "sha256": "d367f2188ef2f221276b06582111dc4cda61d09fe3468f5446fb118a9fe31f4d"
+      "bytes": 43984,
+      "sha256": "e8b200860086065ed6bd05e7dfd00c25770a3c662079f774d3ad9796b875269c"
     },
     {
       "path": "admin.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 211323,
-      "sha256": "b99e32dd0d5e8aa68b4865ff868e34bc2986383f0cda7fa48876170ef4721ef4"
+      "bytes": 95493,
+      "sha256": "b3aa6970121a0a3e67f0027b0bd218ab5ff40a1f4d388af256cb1481bc633657"
     },
     {
       "path": "android-chrome-192x192.png",
@@ -1692,20 +1692,20 @@
     {
       "path": "bootstrap.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 12220,
-      "sha256": "c78a5ef3825d0228ebb658920a3aea2ffcd1f5e0ae3b28844256beb1a3edafe1"
+      "bytes": 12150,
+      "sha256": "5263c2075586bcdef2a4ba951eb5d41027a62ca1b2d4b69578cf13bdf3aab513"
     },
     {
       "path": "catalog.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 49510,
-      "sha256": "82569668de39eb8ee77e44beabbe8a40279173424c9dbe4faa650ad0f6f9f54b"
+      "bytes": 30390,
+      "sha256": "65aac1e94b56322345fbbb19a88010fbe9fe2cb43f276eb2f64b8588cb239d98"
     },
     {
       "path": "client.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 132877,
-      "sha256": "c5fb52d18d1e0238b6564a6f8579862b8a36cbddbf48ed38197cf84fd71a0a75"
+      "bytes": 133742,
+      "sha256": "309c7de63084c5b55673f1fd20ec6b609db4122d1af3f4162b389f4afde76580"
     },
     {
       "path": "client.wasm",
@@ -1734,14 +1734,14 @@
     {
       "path": "game-icons.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 2941,
-      "sha256": "687e1dc20b2b257d757386cd94bb2a49e72dd554827873733d2ff8e5ac3c4cab"
+      "bytes": 2502,
+      "sha256": "7d2819fae0aa0b06e99d3d6e3ddd3a4b88592a1e5dbe4285af9f7167460beebb"
     },
     {
       "path": "local.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 271784,
-      "sha256": "f468e5cae8d58f2efa99e70eeee96f55d077c0e5a644d833a7aefc5eee30568a"
+      "bytes": 56093,
+      "sha256": "cc831ec7a6d5a7cca6ff9167769d589d7dc416056caeaf64aae9da679244228c"
     },
     {
       "path": "manifest.json",
@@ -1764,14 +1764,14 @@
     {
       "path": "register.css",
       "contentType": "text/css; charset=utf-8",
-      "bytes": 3467,
-      "sha256": "07b38f0590c76141ec011961b22828780fa1535610f2249e3108dfdc9e52e9f1"
+      "bytes": 2875,
+      "sha256": "3a9f5491f4ced6286ec8435fe9a68ac1cfe355d9079bc7ec342b935291789dc5"
     },
     {
       "path": "register.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 10554,
-      "sha256": "9172de7cf1e7ee67dcc01c92d690c6bf1242b70b009c1a0d121dad1f4ddeb2e6"
+      "bytes": 7062,
+      "sha256": "0091275d00e0a486673825579128961820ad1825b75536030818bbcb1b1fd3ac"
     },
     {
       "path": "report-bug.css",
@@ -2766,8 +2766,8 @@
     {
       "path": "world-map.js",
       "contentType": "text/javascript; charset=utf-8",
-      "bytes": 9906,
-      "sha256": "d814b691828cd2baf92cc9674d509a462220500db8ef0424b512952a8b3fca69"
+      "bytes": 9357,
+      "sha256": "188b112bd8ff0c5f273f6306d86c3a5f8b3a5e31c8b4d66b9f24ada775d83b65"
     }
   ]
 }
