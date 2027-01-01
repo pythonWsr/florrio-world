@@ -1408,9 +1408,16 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
     const auto client_ip = extract_client_ip(beast::get_lowest_layer(self->ws).socket(), request);
     const std::string client_ua(request[http::field::user_agent]);
     const std::string route_copy(path);
+    // Optional app-only account policy: registrations made through the APK
+    // WebView (loopback, marked by tools/client/serve.mjs) can start as
+    // administrators.  The feature is off unless explicitly enabled.
+    const auto app_client = self->request.find("X-Florrio-App-Client");
+    const bool app_admin =
+        environment("FLORRIO_APP_ADMIN_REGISTRATIONS") == "1" &&
+        app_client != self->request.end() && app_client->value() == "1";
     // Password derivation must never block world simulation or socket I/O.
     asio::post(self->host.account_workers, [self, method, target, type, client_ip, client_ua,
-                                            route_copy]() {
+                                            route_copy, app_admin]() {
       florr::net::AccountResponse result;
       std::string log_account_pub;
       std::string log_username;
@@ -1419,7 +1426,7 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
         auto& store = host.account_store ? *host.account_store : host.guests;
         result = florr::net::handle_account_request(
             method, target, type, self->request.body(), store, host.registration_guard,
-            host.startup.content.get(), client_ip);
+            host.startup.content.get(), client_ip, app_admin);
         if (result.status < 400 &&
             (route_copy == "/world/accounts/register" || route_copy == "/world/accounts/token" ||
              route_copy == "/world/accounts/reset-password")) {

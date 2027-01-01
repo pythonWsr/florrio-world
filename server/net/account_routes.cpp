@@ -17,7 +17,7 @@ AccountResponse handle_account_request(std::string_view method, std::string_view
                                        std::string_view content_type, std::string_view body,
                                        store::Guests& guests, RegistrationGuard& guard,
                                        const world::WorldCatalog* catalog,
-                                       std::string_view client_ip) {
+                                       std::string_view client_ip, bool app_admin) {
   if (!is_account_route(target)) {
     return error(404, "unknown-route");
   }
@@ -101,7 +101,7 @@ AccountResponse handle_account_request(std::string_view method, std::string_view
         return error(400, "captcha-required");
       if (auto failure = guard.consume(id->as_string(), answer->as_string()))
         return *failure;
-      account = guests.register_account(name->as_string(), password->as_string());
+      account = guests.register_account(name->as_string(), password->as_string(), app_admin);
     } else {
       if (auto blocked = guard.check_login_allowed(client_ip, name->as_string())) {
         return *blocked;

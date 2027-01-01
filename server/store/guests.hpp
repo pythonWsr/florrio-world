@@ -671,7 +671,8 @@ class Guests {
                           const core::ShopRules& rules, double now);
   EconomyResult buy_shop_petal(const std::string& token, const std::string& key,
                                const ShopOffer& offer, const core::ShopRules& rules, double now);
-  AccountResult register_account(const std::string& name, const std::string& password);
+  AccountResult register_account(const std::string& name, const std::string& password,
+                                 bool admin = false);
   AccountResult reset_password(const std::string& token, const std::string& password,
                                const std::string& name = {});
   [[nodiscard]] AccountResult account_token(const std::string& name,

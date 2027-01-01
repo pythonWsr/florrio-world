@@ -1,0 +1,117 @@
+plugins {
+    id 'com.android.application'
+}
+
+def signingStorePath = System.getenv('FLORRIO_KEYSTORE_PATH')
+def signingStorePassword = System.getenv('FLORRIO_KEYSTORE_PASSWORD')
+def signingKeyAlias = System.getenv('FLORRIO_KEY_ALIAS')
+def signingKeyPassword = System.getenv('FLORRIO_KEY_PASSWORD')
+def hasReleaseSigning = signingStorePath != null &&
+        signingStorePassword != null &&
+        signingKeyAlias != null &&
+        signingKeyPassword != null &&
+        file(signingStorePath).exists()
+
+if (!hasReleaseSigning) {
+    logger.warn('FLORRIO_KEYSTORE_* is not configured; builds will use the local debug keystore.')
+}
+
+def apkChannel = (project.findProperty('florrio.apkChannel') ?: 'main').toString().trim()
+if (!(apkChannel in ['main', 'online'])) {
+    throw new GradleException("Unsupported florrio.apkChannel: ${apkChannel}")
+}
+def apkApplicationId = apkChannel == 'online' ? 'cn.acombcom.online' : 'cn.acombcom.florr'
+
+def buildStamp = (project.findProperty('florrioBuildStamp') ?: '').toString().trim()
+if (!buildStamp) {
+    buildStamp = new Date().format('yyyyMMddHH', TimeZone.getTimeZone('Asia/Shanghai'))
+}
+if (!(buildStamp ==~ /\d{10}/)) {
+    throw new GradleException("florrioBuildStamp must be YYYYMMDDHH, got: ${buildStamp}")
+}
+
+android {
+    namespace 'cn.acombcom.florr'
+    compileSdk 34
+    buildToolsVersion '34.0.0'
+
+    defaultConfig {
+        applicationId apkApplicationId
+        minSdk 24
+        targetSdk 34
+        versionCode Integer.parseInt(buildStamp)
+        versionName "0.1.${buildStamp}"
+        manifestPlaceholders = [appLabel: 'Florrio World']
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    flavorDimensions 'mode'
+    productFlavors {
+        plain {
+            dimension 'mode'
+            buildConfigField 'boolean', 'KEEP_ALIVE', 'false'
+            buildConfigField 'boolean', 'SERVER_ONLY', 'false'
+            manifestPlaceholders = [appLabel: 'Florrio World']
+        }
+        keepalive {
+            dimension 'mode'
+            buildConfigField 'boolean', 'KEEP_ALIVE', 'true'
+            buildConfigField 'boolean', 'SERVER_ONLY', 'false'
+            manifestPlaceholders = [appLabel: 'Florrio World 保活']
+        }
+        shell {
+            dimension 'mode'
+            buildConfigField 'boolean', 'KEEP_ALIVE', 'true'
+            buildConfigField 'boolean', 'SERVER_ONLY', 'true'
+            manifestPlaceholders = [appLabel: 'Florrio World 代理壳（VPN）']
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(signingStorePath)
+                storePassword signingStorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+        release {
+            debuggable false
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // The jniLibs tree is produced by tools/android-apk/prepare-runtime.py.
+            // Do not let AGP strip or rewrite the staged ELF files.
+            keepDebugSymbols.add('**/*.so')
+        }
+    }
+}

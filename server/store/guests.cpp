@@ -243,7 +243,8 @@ Guest Guests::identify(const std::string& token, bool allow_create) {
   return guest;
 }
 
-AccountResult Guests::register_account(const std::string& value, const std::string& password) {
+AccountResult Guests::register_account(const std::string& value, const std::string& password,
+                                       bool admin) {
   if (memory_) return {false, {}, {}, "unavailable-in-rift"};
   if (!valid_nickname(value)) {
     return {false, {}, {}, "invalid-name"};
@@ -262,7 +263,7 @@ AccountResult Guests::register_account(const std::string& value, const std::stri
     if (taken.step() == SQLITE_ROW) {
       return {false, {}, {}, "name-taken"};
     }
-    run(db_, "INSERT INTO guests(token) VALUES(?1)", token);
+    run(db_, "INSERT INTO guests(token,is_admin) VALUES(?1,?2)", token, admin ? 1 : 0);
     run(db_, "INSERT INTO profiles(account,name,version,experience) VALUES(?1,?2,1,?3)", token,
         value, initial_experience(db_, progression().level_cap));
     run(db_,

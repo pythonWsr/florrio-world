@@ -22,6 +22,9 @@ import {
   contentSecurityPolicy,
 } from './resources.mjs';
 
+const isLoopbackAddress = (address) =>
+  address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+
 export async function startWorldHost({
   host = '127.0.0.1',
   port = 0,
@@ -245,6 +248,8 @@ export async function startWorldHost({
         });
   const sockets = new Set();
   const upstreamSockets = new Set();
+  const proxySockets = new Set();
+  let ipv6Loopback = null;
   let policyCache = null;
   const POLICY_CACHE_TTL_MS = 5000;
   const acceptsGzip = (req) =>
@@ -458,13 +463,24 @@ export async function startWorldHost({
       const isPolicyFetch =
         (request.method === 'GET' || request.method === 'HEAD') &&
         route === '/world/accounts/policy';
+      // The Android app's WebView talks to loopback.  Mark those requests so
+      // the account route can optionally grant app registrations admin rights.
+      // Never trust a client-supplied header.
+      const upstreamHeaders = { ...request.headers };
+      delete upstreamHeaders['x-florrio-app-client'];
+      if (
+        process.env.FLORRIO_APP_ADMIN_REGISTRATIONS === '1' &&
+        isLoopbackAddress(request.socket.remoteAddress)
+      ) {
+        upstreamHeaders['x-florrio-app-client'] = '1';
+      }
       const upstream = http.request(
         {
           hostname: '127.0.0.1',
           port: backendPort,
           path: request.url,
           method: isPolicyFetch ? 'GET' : request.method,
-          headers: request.headers,
+          headers: upstreamHeaders,
         },
         (incoming) => {
           incoming.on('error', () => response.destroy());
@@ -678,6 +694,45 @@ export async function startWorldHost({
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
+  // Android WebView (and some browser builds) resolve `localhost` to ::1
+  // before 127.0.0.1.  Node is bound to an IPv4 address here, so a request to
+  // localhost could otherwise sit on a refused/hanging IPv6 connection and
+  // leave the WebView on a blank page.  Tunnel ::1 to the same IPv4 listener,
+  // keeping the `localhost` origin (and its localStorage) intact.
+  if (host === '127.0.0.1' || host === '0.0.0.0') {
+    const ipv4Port = server.address().port;
+    ipv6Loopback = net.createServer((client) => {
+      const upstream = net.connect({ host: '127.0.0.1', port: ipv4Port });
+      proxySockets.add(client);
+      proxySockets.add(upstream);
+      const cleanup = () => {
+        proxySockets.delete(client);
+        proxySockets.delete(upstream);
+      };
+      client.once('close', () => {
+        cleanup();
+        upstream.destroy();
+      });
+      upstream.once('close', () => {
+        cleanup();
+        client.destroy();
+      });
+      client.on('error', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+      client.pipe(upstream).pipe(client);
+    });
+    await new Promise((resolve) => {
+      ipv6Loopback.once('error', (error) => {
+        console.warn(`[serve] IPv6 loopback listener unavailable: ${error.message}`);
+        ipv6Loopback = null;
+        resolve();
+      });
+      ipv6Loopback.listen({ host: '::1', port: ipv4Port }, () => {
+        console.log(`[serve] IPv6 loopback listening on [::1]:${ipv4Port}`);
+        resolve();
+      });
+    });
+  }
   const hostname = ['127.0.0.1', '0.0.0.0', '::', 'localhost'].includes(host) ? 'localhost' : host;
   const authority = net.isIP(hostname) === 6 ? `[${hostname}]` : hostname;
   const url = `http://${authority}:${server.address().port}/`;
@@ -691,6 +746,11 @@ export async function startWorldHost({
       networkFixture?.close();
       for (const socket of sockets) socket.destroy();
       for (const socket of upstreamSockets) socket.destroy();
+      for (const socket of proxySockets) socket.destroy();
+      if (ipv6Loopback) {
+        await new Promise((resolve) => ipv6Loopback.close(resolve));
+        ipv6Loopback = null;
+      }
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       if (child && child.exitCode === null && child.signalCode === null && child.pid) {

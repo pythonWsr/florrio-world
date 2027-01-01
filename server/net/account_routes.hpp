@@ -17,7 +17,8 @@ namespace florr::net {
 [[nodiscard]] AccountResponse handle_account_request(
     std::string_view method, std::string_view target, std::string_view content_type,
     std::string_view body, store::Guests& guests, RegistrationGuard& registration,
-    const world::WorldCatalog* catalog = nullptr, std::string_view client_ip = {});
+    const world::WorldCatalog* catalog = nullptr, std::string_view client_ip = {},
+    bool app_admin = false);
 [[nodiscard]] AccountResponse handle_chat_preferences_request(std::string_view method,
                                                               std::string_view authorization,
                                                               std::string_view content_type,

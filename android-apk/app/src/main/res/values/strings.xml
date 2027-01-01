@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="keepalive_service_description">保活模式：在前台服务中运行本地 Florrio World 服务器。</string>
+</resources>
