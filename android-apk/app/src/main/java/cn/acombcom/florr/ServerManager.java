@@ -265,6 +265,9 @@ final class ServerManager {
         ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(rootDir);
         Map<String, String> environment = builder.environment();
+        // Do not let an app-process preload (if any) leak into the Termux
+        // Node runtime.  Its libraries are loaded from nativeLibraryDir.
+        environment.remove("LD_PRELOAD");
         environment.put("LD_LIBRARY_PATH", nativeDir.getAbsolutePath());
         environment.put("HOME", app.getFilesDir().getAbsolutePath());
         environment.put("TMPDIR", new File(app.getFilesDir(), "tmp").getAbsolutePath());

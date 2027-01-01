@@ -30,6 +30,7 @@ public class MainActivity extends Activity {
     private TextView statusView;
     private volatile boolean destroyed;
     private Thread startupThread;
+    private volatile boolean fallbackServerStarted;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -177,6 +178,7 @@ public class MainActivity extends Activity {
             Log.e(TAG, "Could not start the keep-alive service", error);
             // Fall back to starting the server in this process so that the
             // game still launches on ROMs that reject foreground services.
+            fallbackServerStarted = true;
             new Thread(() -> ServerManager.ensureStarted(getApplicationContext()),
                     "florrio-fallback-start").start();
         }
@@ -203,7 +205,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         destroyed = true;
-        if (!BuildConfig.KEEP_ALIVE) {
+        if (!BuildConfig.KEEP_ALIVE || fallbackServerStarted) {
             ServerManager.stop();
         }
         if (webView != null) {
