@@ -283,6 +283,14 @@ final class ServerManager {
             environment.put("SSL_CERT_FILE", certificates.getAbsolutePath());
             environment.put("SSL_CERT_DIR", certificates.getParentFile().getAbsolutePath());
         }
+        // Node's OpenSSL was built with Termux's /data/data/com.termux prefix
+        // as the default config directory.  That path is not readable from
+        // this app, and OpenSSL treats a failed default config load as fatal
+        // (Node exits 13).  Point it at the bundle copied from the APK.
+        File opensslConfig = new File(rootDir, "etc/tls/openssl.cnf");
+        if (opensslConfig.isFile()) {
+            environment.put("OPENSSL_CONF", opensslConfig.getAbsolutePath());
+        }
         builder.redirectErrorStream(true);
 
         Process launched = builder.start();

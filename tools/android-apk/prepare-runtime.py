@@ -776,9 +776,14 @@ def copy_runtime_assets(assets_dir: Path, prefix: Path) -> None:
         if source.is_file():
             copy_file(source, runtime / name)
 
-    # Node was built with Termux's OpenSSL defaults, whose compiled-in CA path
-    # does not exist inside this app.  Ship the CA bundle and point
-    # SSL_CERT_FILE at it from ServerManager.
+    # Node was built with Termux's OpenSSL defaults, whose compiled-in config
+    # and CA paths do not exist inside this app.  Ship both files and point
+    # OPENSSL_CONF / SSL_CERT_FILE at them from ServerManager.  Without
+    # OPENSSL_CONF, OpenSSL tries to open the Termux path and Node exits with
+    # "OpenSSL configuration error" (exit code 13).
+    openssl_config = prefix / "etc" / "tls" / "openssl.cnf"
+    if openssl_config.is_file():
+        copy_file(openssl_config, runtime / "etc" / "tls" / "openssl.cnf")
     certificates = prefix / "etc" / "tls" / "cert.pem"
     if certificates.is_file():
         copy_file(certificates, runtime / "etc" / "tls" / "cert.pem")

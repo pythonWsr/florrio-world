@@ -176,6 +176,9 @@ adb logcat -s FlorrioWorld
   `libcrypto.so.4` → `libcrypto4.so`），并通过 `patchelf` 改写所有 `DT_NEEDED` 与 `$ORIGIN` rpath。
 - NDK 的 sysroot 里有 `libc++_shared.so`，但 Android 系统里没有它；脚本会从 Termux 的 `libc++`
   包把它打进 jniLibs（否则 Node/ICU 启动会报 `library "libc++_shared.so" not found`）。
+- Node 的 OpenSSL 默认配置路径编译成了 Termux 的 `/data/data/com.termux/files/usr/etc/tls/openssl.cnf`。
+  APK 会携带一份并设置 `OPENSSL_CONF`，否则应用无权读取 Termux 的目录，Node 会直接
+  `OpenSSL configuration error` 并以 13 退出。
 - `world_host` 用 Termux 的 `openssl3` 头文件和库构建（OpenSSL 3.6.x）；Node.js 自身需要 OpenSSL 4 的库，
   两套库会在 APK 里并存为不同文件名。
 - WebView 的 Passkey / WebAuthn 支持取决于系统 WebView；如果原客户端某功能依赖 Passkey，手机上可能不完整。
