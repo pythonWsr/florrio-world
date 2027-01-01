@@ -105,9 +105,11 @@ public class KeepAliveService extends Service {
         }
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
-                "Florrio World 后台运行",
+                BuildConfig.SERVER_ONLY ? "Florrio World 代理壳后台运行" : "Florrio World 后台运行",
                 NotificationManager.IMPORTANCE_LOW);
-        channel.setDescription("保持本地 Florrio World 游戏服务器在后台运行");
+        channel.setDescription(BuildConfig.SERVER_ONLY
+                ? "保持独立的 Florrio World 代理壳服务器在后台运行"
+                : "保持本地 Florrio World 游戏服务器在后台运行");
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);
     }
@@ -136,8 +138,11 @@ public class KeepAliveService extends Service {
             builder = new Notification.Builder(this);
         }
         builder.setSmallIcon(R.drawable.ic_stat_florrio)
-                .setContentTitle("Florrio World")
-                .setContentText("本地游戏服务器正在后台运行")
+                .setContentTitle(BuildConfig.SERVER_ONLY
+                        ? "Florrio World 代理壳" : "Florrio World")
+                .setContentText(BuildConfig.SERVER_ONLY
+                        ? "代理壳服务器正在后台运行（端口 8490）"
+                        : "本地游戏服务器正在后台运行")
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setShowWhen(false)

@@ -135,10 +135,10 @@ jobs:
             } >> "${GITHUB_ENV}"
             echo "Signing with the repository's stable keystore."
           else
-            echo "::warning title=Signing::FLORRIO_KEYSTORE_* secrets are not configured; both APKs will use the runner's debug keystore."
+            echo "::warning title=Signing::FLORRIO_KEYSTORE_* secrets are not configured; all APKs will use the runner's debug keystore."
           fi
 
-      - name: Build both APKs
+      - name: Build all APKs
         working-directory: android-apk
         shell: bash
         run: gradle assembleDebug --no-daemon --stacktrace
@@ -152,21 +152,28 @@ jobs:
              dist/florrio-world-plain-debug.apk
           cp android-apk/app/build/outputs/apk/keepalive/debug/app-keepalive-debug.apk \
              dist/florrio-world-keepalive-debug.apk
+          cp android-apk/app/build/outputs/apk/shell/debug/app-shell-debug.apk \
+             dist/florrio-world-shell-debug.apk
           ls -lh dist
           sha256sum dist/*.apk | tee dist/SHA256SUMS.txt
 
           aapt="${ANDROID_SDK_ROOT}/build-tools/34.0.0/aapt"
           apksigner="${ANDROID_SDK_ROOT}/build-tools/34.0.0/apksigner"
           shared_cert=""
-          for apk in dist/florrio-world-plain-debug.apk dist/florrio-world-keepalive-debug.apk; do
+          for spec in \
+            "dist/florrio-world-plain-debug.apk:cn.acombcom.florr" \
+            "dist/florrio-world-keepalive-debug.apk:cn.acombcom.florr" \
+            "dist/florrio-world-shell-debug.apk:cn.acombcom.florr.shell"; do
+            apk="${spec%%:*}"
+            expected_package="${spec##*:}"
             echo "=== ${apk} ==="
             badging="${RUNNER_TEMP}/badging-$(basename "${apk}").txt"
             "${aapt}" dump badging "${apk}" > "${badging}"
             grep -E "^(package:|application-label:|launchable-activity:|native-code:|uses-permission:)" \
               "${badging}" || true
             package="$(awk -F"'" '/^package: / {print $2; exit}' "${badging}")"
-            if [ "${package}" != "cn.acombcom.florr" ]; then
-              echo "::error::Unexpected package name ${package} in ${apk}"
+            if [ "${package}" != "${expected_package}" ]; then
+              echo "::error::Unexpected package name ${package} in ${apk} (expected ${expected_package})"
               exit 1
             fi
             listing="${RUNNER_TEMP}/listing-$(basename "${apk}").txt"
@@ -194,7 +201,7 @@ jobs:
             if [ -z "${shared_cert}" ]; then
               shared_cert="${cert}"
             elif [ "${shared_cert}" != "${cert}" ]; then
-              echo "::error::The two APKs are signed with different certificates"
+              echo "::error::The APKs are signed with different certificates"
               exit 1
             fi
           done
@@ -212,6 +219,14 @@ jobs:
         with:
           name: florrio-world-keepalive-debug-apk
           path: dist/florrio-world-keepalive-debug.apk
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Upload proxy-shell debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: florrio-world-shell-debug-apk
+          path: dist/florrio-world-shell-debug.apk
           if-no-files-found: error
           retention-days: 30
 

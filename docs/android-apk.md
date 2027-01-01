@@ -12,25 +12,28 @@
 
 ## 产物
 
-GitHub Actions 工作流 `.github/workflows/build-termux-apk.yml` 一次构建两个 APK：
+GitHub Actions 工作流 `.github/workflows/build-termux-apk.yml` 一次构建三个 APK：
 
 | APK | 说明 |
 | --- | --- |
 | `florrio-world-plain-debug.apk` | 原样模式：服务器进程和 WebView 在同一个应用进程里，退到后台后仍可能被系统回收。 |
-| `florrio-world-keepalive-debug.apk` | 保活模式（"代理壳"）：本地服务器运行在独立的 `:keepalive` 进程 + 前台服务里，带持久通知，Android 不容易把整个游戏服务器杀掉。 |
+| `florrio-world-keepalive-debug.apk` | 保活模式：本地服务器运行在独立的 `:keepalive` 进程 + 前台服务里，带持久通知，Android 不容易把整个游戏服务器杀掉。 |
+| `florrio-world-shell-debug.apk` | 独立代理壳：包名 `cn.acombcom.florr.shell`，可与游戏 APK 同时安装；只运行本地服务器，不内嵌 WebView，供浏览器或游戏 App 连接。 |
 
-两个 APK：
+三个 APK：
 
-- 包名相同：`cn.acombcom.florr`；
-- 使用同一个签名密钥，因此可以互相覆盖升级并保留 `data/local/` 存档；
-- 因为包名相同，不能同时安装（一次只能装一个）。
+- plain / keepalive 的包名相同：`cn.acombcom.florr`，可以互相覆盖升级并保留 `data/local/` 存档，但不能同时安装；
+- shell 使用不同包名 `cn.acombcom.florr.shell`，可以和 plain/keepalive 同时安装，但它的存档、账号和设置在自己的应用目录里；
+- 三者使用同一个签名密钥，便于统一发布；
+- shell 是真正独立的"代理壳"：它不依赖 WebView，也不和游戏 App 共用进程，退出游戏 App 不会带走代理壳的前台服务。
 
-工作流会在上传前检查包名、`libnode.so` / `libworld_host.so` 是否存在，以及两个 APK 的签名证书是否一致。
+工作流会在上传前检查包名、`libnode.so` / `libworld_host.so` 是否存在，以及三个 APK 的签名证书是否一致。
 
 Artifact 名称：
 
 - `florrio-world-debug-apk`：原样模式；
 - `florrio-world-keepalive-debug-apk`：保活模式；
+- `florrio-world-shell-debug-apk`：独立代理壳；
 - `florrio-world-apk-checksums`：SHA256 校验文件。
 
 ## 工作流触发
@@ -47,7 +50,7 @@ Actions → Build Termux APK → Run workflow
 1. 安装 JDK 17、Android SDK（`platforms;android-34`、`build-tools;34.0.0`、`platform-tools`）和 NDK 30.0.16248370；
 2. 运行 `python3 tools/android-apk/prepare-runtime.py`；
 3. 用 Gradle 8.7 + AGP 8.5.2 构建 `assembleDebug`；
-4. 上传两个 APK 及校验值。
+4. 上传三个 APK 及校验值。
 
 GitHub fork 第一次运行前，需要确认该 fork 的 Actions 已启用（`Settings → Actions → General`）。
 
@@ -104,6 +107,15 @@ assets/runtime/
 6. 轮询 `http://127.0.0.1:8490/world/health`，就绪后 WebView 打开 `http://localhost:8490/`。
    `world/health` 由 C++ 后端提供，因此它返回 200 时后端也已就绪，可以避免首屏的账号策略请求失败。
 
+为了避免 Android WebView 把 `localhost` 解析到 `::1` 后卡在 IPv6 连接上，`serve.mjs` 在绑定
+IPv4 地址的同时会在 `[::1]:8490` 上起一个 TCP 转发到同一端口；失败时只打印警告，不影响 IPv4。
+因此 `http://localhost:8490/` 在 IPv4/IPv6 两种解析下都能用，WebView 的 `localStorage` 来源
+（`localhost`）也不会因为改用 `127.0.0.1` 而丢失。
+
+Node 会设置 `FLORRIO_APP_SERVER_MODE=app`（独立代理壳为 `shell`），`/world/health` 的响应头
+`X-Florrio-Server-Mode` 会带回这个值。游戏 App 用它判断当前端口上的服务器是不是代理壳：
+代理壳正在运行时，游戏 App 会直接复用它的服务器，不再启动自己的 Node。
+
 `runtime-version.txt` 指纹控制是否重新解压资源，所以仓库提交更新后不需要修改 Gradle 的版本号
 也能拿到新资源。
 
@@ -130,7 +142,7 @@ Activity 顶部有 ActionBar 溢出菜单（三个点），提供以下入口：
 `/admin` 会读取同源 Token 调用管理接口；这个账号是否具有管理员权限仍由服务端
 `guests.is_admin` 检查，页面外壳公开但普通账号只能得到 403。
 
-## 旧系统 WebView 兼容模式
+## WebView 兼容与自动回退
 
 App 启动时读取系统 WebView 的 User-Agent 中的 Chrome 主版本：
 
@@ -138,6 +150,23 @@ App 启动时读取系统 WebView 的 User-Agent 中的 Chrome 主版本：
 - 低于 100 或无法识别：自动进入浏览器兼容模式，不再尝试在那个 WebView 中加载原版客户端，
   而是显示提示和"在浏览器中打开游戏"按钮；菜单里的"注册/登录""管理后台"以及
   "在浏览器中打开"都会启动系统浏览器；本地服务器、前台服务和局域网监听仍由 App 运行。
+
+Chrome/100 及以上时也不会盲目信任 WebView。首次加载游戏页时 App 会观察进度：
+
+- 12 秒内完全没有页面进度：先用 `http://127.0.0.1:8490/` 再试一次（规避 `localhost` 的
+  IPv6 解析问题）；仍无响应则自动改为系统浏览器；
+- 主框架加载错误、HTTP 4xx/5xx、WebView 渲染进程被回收（`onRenderProcessGone`）：自动改为
+  系统浏览器；
+- 页面加载后每 2 秒检查一次加载状态；如果页面显示 `Client initialization failed` /
+  `Account policy unavailable` 等错误，或者 45 秒内没有完成初始化，也会自动改为系统浏览器。
+
+自动回退时会弹出一条 Toast，并在 App 界面显示具体原因；随后用系统浏览器打开
+`http://localhost:8490/`。回退后菜单里的"注册/登录""管理后台"等入口也改为在系统浏览器打开。
+`adb logcat -s FlorrioWorld` 会记录 `WebView page started/finished`、`[console]`、回退原因和
+WebView 版本，方便判断是个别设备的 WebView/GPU 问题还是服务器问题。
+
+如果回退过程使用了 `127.0.0.1` 尝试，该来源的 `localStorage` 与 `localhost` 不同，已有账号可能
+需要重新登录（服务器端账号和存档不受影响）。
 
 这是为了兼容较旧的 Android System WebView：
 
@@ -205,7 +234,7 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
   导致 "Account policy unavailable"；
 - 菜单里的"刷新"可以在服务恢复后重新加载页面。运行日志仍走 `adb logcat -s FlorrioWorld`。
 
-## 保活模式（"代理壳"）
+## 保活模式（同包名方案）
 
 保活 APK 的服务器运行在由 `KeepAliveService` 管理的独立进程 `:keepalive` 中：
 
@@ -223,6 +252,32 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 设置 → 应用 → Florrio World → 电池 / 后台限制，设为"无限制"会明显提高国产 ROM 下的存活率。
 本原型不做开机自启、也不做 JobScheduler/双进程互相拉起。
 
+## 独立代理壳 APK
+
+`florrio-world-shell-debug.apk`（包名 `cn.acombcom.florr.shell`）是额外的独立服务器 App：
+
+- 可以和平常的游戏 APK 同时安装；它不创建 WebView，Activity 只显示服务器状态和本机/局域网地址，
+  关闭界面（甚至划掉任务）后，`KeepAliveService` 仍以 `:keepalive` 前台服务 + 持久通知运行；
+- 首次启动同样解压运行时资源到代理壳自己的 `filesDir/florrio-world/`；
+- 默认只监听 `127.0.0.1`；在代理壳菜单的"联机与账号设置"里开启局域网后监听 `0.0.0.0`；
+- 本机浏览器访问 `http://localhost:8490/`，局域网设备访问代理壳显示的
+  `http://<手机IP>:8490/`；
+- 代理壳有自己独立的存档和账号（在代理壳应用目录里），不会和游戏 App 的数据混用。
+
+游戏 APK（plain/keepalive）启动时会先检查 `127.0.0.1:8490`：如果代理壳已经在运行，就直接复用
+它的服务器，不再启动自己的 Node，ActionBar 会显示"使用代理壳服务器"。此时游戏 App 里的
+"联机与账号设置"只影响它自己的服务器，代理壳的局域网/管理员设置需要在代理壳 App 里修改。
+
+注意端口只有一个：
+
+- 如果游戏 App 自己的保活服务已经在运行，再启动代理壳，代理壳会在状态页提示 8490 被占用；
+  先在通知栏点游戏 App 的"停止"，再打开代理壳即可；
+- 反过来如果先启动代理壳，游戏 App 会复用它；
+- 代理壳停止后，游戏 App 下次启动会回到自己的服务器和数据。
+
+这种情况下不能用 `adb am force-stop` 之类的方式"重启代理壳"，否则会同时停掉前台服务；
+正常结束请在通知栏点"停止"。
+
 ## 签名
 
 工作流读取以下仓库 Secrets：
@@ -234,7 +289,7 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 | `FLORRIO_KEY_ALIAS` | 密钥别名（当前为 `florrio`） |
 | `FLORRIO_KEY_PASSWORD` | 密钥密码（PKCS12 下与 keystore 密码相同） |
 
-没有配置这些 Secrets 时，Gradle 会回退到 runner 的调试密钥；同一次构建里的两个 APK 仍然同签名，
+没有配置这些 Secrets 时，Gradle 会回退到 runner 的调试密钥；同一次构建里的三个 APK 仍然同签名，
 但不同构建之间可能不同，因此正式使用时务必配置 Secrets。
 
 本地备份位置（不进 Git）：`~/florrio-signing/florrio-release.jks` 与 `store-password.txt`。
@@ -323,8 +378,13 @@ APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-ap
   后续改成一次性 token。
 - 局域网浏览器用户注册的是普通账号；管理员需要由主机 App 侧创建或由现有管理员授予。
 - App 与 App 直连、自动发现、房间/中继均未实现，仅见上面的可行性说明。
-- Android System WebView 低于 Chrome/100 时，App 自动改用系统浏览器（见"旧系统 WebView
-  兼容模式"）；浏览器可使用，WebView 需更新后才能恢复内置体验。
+- Android System WebView 低于 Chrome/100 时，App 自动改用系统浏览器；WebView 版本较新
+  但页面加载失败、渲染进程崩溃或客户端初始化失败时，也会自动回退（见"WebView 兼容与自动回退"）。
+  浏览器可使用，WebView 需更新/修复后才能恢复内置体验。
+- 独立代理壳使用自己的包名和存档目录；如果之前一直用游戏 App 的本地数据，换成代理壳相当于
+  新存档，反之亦然。需要把原来的 `filesDir/florrio-world/data/local/` 迁移过去时，可以用
+  root/adb 复制（未 root 的设备无法直接访问该私有目录）。代理壳不依赖系统 WebView，但首次启动
+  仍要解压资源、启动 Node 和前台服务。
 - `world_host` 当前按"不要 strip"的要求保留 debug 信息，APK 约 85 MB；安装后解压出的
   native 库会更大，存储紧张时后续可以改用 `c++_shared` 或 strip。
 - Bundle 的 Termux 二进制期望 Android 7+（minSdk 24）。版本化 SONAME 会被重命名（例如

@@ -74,6 +74,8 @@ export async function startWorldHost({
   let backendPort, backendOrigin, child;
   const sockets = new Set();
   const upstreamSockets = new Set();
+  const proxySockets = new Set();
+  let ipv6Loopback = null;
   const server = http.createServer(async (request, response) => {
     request.on('error', () => response.destroy());
     response.on('error', () => response.destroy());
@@ -178,7 +180,14 @@ export async function startWorldHost({
             incoming.destroy();
             return;
           }
-          response.writeHead(incoming.statusCode, incoming.headers);
+          const responseHeaders = { ...incoming.headers };
+          if (route === '/world/health' && process.env.FLORRIO_APP_SERVER_MODE) {
+            // Lets an Android app tell whether the healthy server on the fixed
+            // port belongs to itself, the keep-alive service or the standalone
+            // proxy-shell APK (which shares the port but not the package).
+            responseHeaders['x-florrio-server-mode'] = process.env.FLORRIO_APP_SERVER_MODE;
+          }
+          response.writeHead(incoming.statusCode, responseHeaders);
           incoming.pipe(response);
         },
       );
@@ -311,6 +320,45 @@ export async function startWorldHost({
     server.once('error', reject);
     server.listen(port, host, resolve);
   });
+  // Android WebView (and some browser builds) resolve `localhost` to ::1
+  // before 127.0.0.1.  Node is bound to an IPv4 address here, so a request to
+  // localhost could otherwise sit on a refused/hanging IPv6 connection and
+  // leave the WebView on a blank page.  Tunnel ::1 to the same IPv4 listener,
+  // keeping the `localhost` origin (and its localStorage) intact.
+  if (host === '127.0.0.1' || host === '0.0.0.0') {
+    const ipv4Port = server.address().port;
+    ipv6Loopback = net.createServer((client) => {
+      const upstream = net.connect({ host: '127.0.0.1', port: ipv4Port });
+      proxySockets.add(client);
+      proxySockets.add(upstream);
+      const cleanup = () => {
+        proxySockets.delete(client);
+        proxySockets.delete(upstream);
+      };
+      client.once('close', () => {
+        cleanup();
+        upstream.destroy();
+      });
+      upstream.once('close', () => {
+        cleanup();
+        client.destroy();
+      });
+      client.on('error', () => upstream.destroy());
+      upstream.on('error', () => client.destroy());
+      client.pipe(upstream).pipe(client);
+    });
+    await new Promise((resolve) => {
+      ipv6Loopback.once('error', (error) => {
+        console.warn(`[serve] IPv6 loopback listener unavailable: ${error.message}`);
+        ipv6Loopback = null;
+        resolve();
+      });
+      ipv6Loopback.listen({ host: '::1', port: ipv4Port }, () => {
+        console.log(`[serve] IPv6 loopback listening on [::1]:${ipv4Port}`);
+        resolve();
+      });
+    });
+  }
   const hostname = ['127.0.0.1', '0.0.0.0', '::', 'localhost'].includes(host) ? 'localhost' : host;
   const authority = net.isIP(hostname) === 6 ? `[${hostname}]` : hostname;
   const url = `http://${authority}:${server.address().port}/`;
@@ -325,6 +373,11 @@ export async function startWorldHost({
       networkFixture?.close();
       for (const socket of sockets) socket.destroy();
       for (const socket of upstreamSockets) socket.destroy();
+      for (const socket of proxySockets) socket.destroy();
+      if (ipv6Loopback) {
+        await new Promise((resolve) => ipv6Loopback.close(resolve));
+        ipv6Loopback = null;
+      }
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
       if (child && child.exitCode === null && child.signalCode === null && child.pid) {
