@@ -1,0 +1,485 @@
+name: Build Termux APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      node_package:
+        description: Termux Node.js package to embed
+        required: false
+        default: nodejs-lts
+        type: choice
+        options:
+          - nodejs-lts
+          - nodejs
+      sync:
+        description: Fetch and merge upstream main/online before building (manual runs only)
+        required: false
+        default: false
+        type: boolean
+  schedule:
+    - cron: '0 */2 * * *'
+
+permissions:
+  contents: write
+  issues: write
+  actions: read
+
+concurrency:
+  group: florrio-apk-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Sync and build Android APKs (main + online, arm64-v8a)
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      NDK_VERSION: 30.0.16248370
+      UPSTREAM_REPO: xcx0902/florrio-world
+      MAIN_BRANCH: feat/termux-apk
+      ONLINE_BRANCH: feat/termux-apk-online
+      SYNC_LABEL: apk-upstream-sync
+      GH_TOKEN: ${{ github.token }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: true
+          token: ${{ github.token }}
+
+      - name: Determine build stamp
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          stamp="$(TZ=Asia/Shanghai date +%Y%m%d%H)"
+          echo "stamp=${stamp}" >> "${GITHUB_OUTPUT}"
+          echo "BUILD_STAMP=${stamp}" >> "${GITHUB_ENV}"
+          echo "Build stamp: ${stamp}"
+
+      - name: Prepare branches
+        id: prepare
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          : > failure-note.md
+          echo "skip=false" >> "${GITHUB_OUTPUT}"
+          echo "any_updated=false" >> "${GITHUB_OUTPUT}"
+          echo "main_updated=false" >> "${GITHUB_OUTPUT}"
+          echo "online_updated=false" >> "${GITHUB_OUTPUT}"
+
+          sync=false
+          if [ "${{ github.event_name }}" = "schedule" ] || [ "${{ inputs.sync }}" = "true" ]; then
+            sync=true
+          fi
+
+          if [ "${sync}" = true ]; then
+            existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
+              --label "${SYNC_LABEL}" --json number --jq '.[0].number // empty')"
+            if [ -n "${existing}" ]; then
+              echo "Open issue #${existing} with label ${SYNC_LABEL} blocks upstream updates."
+              if [ "${{ github.event_name }}" = "schedule" ]; then
+                echo "skip=true" >> "${GITHUB_OUTPUT}"
+                exit 0
+              fi
+              sync=false
+            fi
+          fi
+
+          git fetch --no-tags origin \
+            "+refs/heads/${MAIN_BRANCH}:refs/remotes/origin/${MAIN_BRANCH}" \
+            "+refs/heads/${ONLINE_BRANCH}:refs/remotes/origin/${ONLINE_BRANCH}"
+
+          main_count=0
+          online_count=0
+          if [ "${sync}" = true ]; then
+            git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || \
+              git remote set-url upstream "https://github.com/${UPSTREAM_REPO}.git"
+            git fetch --no-tags upstream main online
+            main_count="$(git rev-list --count "origin/${MAIN_BRANCH}..upstream/main")"
+            online_count="$(git rev-list --count "origin/${ONLINE_BRANCH}..upstream/online")"
+            echo "Upstream updates: main=${main_count}, online=${online_count}"
+            if [ "${{ github.event_name }}" = "schedule" ] \
+               && [ "${main_count}" -eq 0 ] && [ "${online_count}" -eq 0 ]; then
+              echo "No new upstream commits; skipping this schedule run."
+              echo "skip=true" >> "${GITHUB_OUTPUT}"
+              exit 0
+            fi
+          fi
+
+          mkdir -p work
+          git worktree add --detach work/main "origin/${MAIN_BRANCH}"
+          git worktree add --detach work/online "origin/${ONLINE_BRANCH}"
+
+          any_updated=false
+          if [ "${sync}" = true ]; then
+            for channel in main online; do
+              case "${channel}" in
+                main)
+                  branch="${MAIN_BRANCH}"
+                  upstream_ref="upstream/main"
+                  count="${main_count}"
+                  ;;
+                online)
+                  branch="${ONLINE_BRANCH}"
+                  upstream_ref="upstream/online"
+                  count="${online_count}"
+                  ;;
+              esac
+              if [ "${count}" -eq 0 ]; then
+                continue
+              fi
+              echo "Merging ${upstream_ref} into ${channel} (${branch})"
+              if ! git -C "work/${channel}" merge --no-edit "${upstream_ref}"; then
+                conflicts="$(git -C "work/${channel}" diff --name-only --diff-filter=U | tr '\n' ' ')"
+                {
+                  echo "## 上游合并冲突 (${channel})"
+                  echo
+                  echo "- 适配分支: ${branch}"
+                  echo "- 上游: ${upstream_ref} @ $(git rev-parse --short "${upstream_ref}")"
+                  echo "- 当前适配分支: $(git rev-parse --short "origin/${branch}")"
+                  echo "- 冲突文件: ${conflicts:-未知}"
+                  echo
+                  echo "未推送任何更新。请手动合并并在解决后关闭本 issue。"
+                } > failure-note.md
+                git -C "work/${channel}" merge --abort || true
+                exit 1
+              fi
+              any_updated=true
+              if [ "${channel}" = main ]; then
+                echo "main_updated=true" >> "${GITHUB_OUTPUT}"
+              else
+                echo "online_updated=true" >> "${GITHUB_OUTPUT}"
+              fi
+            done
+          fi
+
+          echo "any_updated=${any_updated}" >> "${GITHUB_OUTPUT}"
+
+      - name: Install JDK 17
+        if: steps.prepare.outputs.skip != 'true'
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Android command-line tools
+        if: steps.prepare.outputs.skip != 'true'
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools'
+
+      - name: Install Android SDK packages and NDK
+        if: steps.prepare.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager --install \
+            "platforms;android-34" \
+            "build-tools;34.0.0" \
+            "platform-tools" \
+            "ndk;${NDK_VERSION}"
+          ndk_dir="${ANDROID_SDK_ROOT}/ndk/${NDK_VERSION}"
+          if [ ! -d "${ndk_dir}" ]; then
+            echo "::error::NDK was not installed at ${ndk_dir}"
+            exit 1
+          fi
+          echo "ANDROID_NDK_HOME=${ndk_dir}" >> "${GITHUB_ENV}"
+          echo "NDK path: ${ndk_dir}"
+          grep -E 'Pkg\.(Revision|Desc)' "${ndk_dir}/source.properties" || true
+
+      - name: Install host build tools
+        if: steps.prepare.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            ninja-build cmake python3 unzip xz-utils dpkg patchelf bzip2
+
+      - name: Cache Termux packages and Boost
+        if: steps.prepare.outputs.skip != 'true'
+        uses: actions/cache@v4
+        with:
+          path: |
+            work/main/build-apk/downloads
+            work/online/build-apk/downloads
+          key: termux-deps-${{ runner.os }}-${{ hashFiles('work/main/cmake/dependencies.lock.json', 'work/online/cmake/dependencies.lock.json') }}
+          restore-keys: |
+            termux-deps-${{ runner.os }}-
+
+      - name: Set up Gradle 8.7
+        if: steps.prepare.outputs.skip != 'true'
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Prepare signing keystore
+        if: steps.prepare.outputs.skip != 'true'
+        shell: bash
+        env:
+          KEYSTORE_BASE64: ${{ secrets.FLORRIO_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.FLORRIO_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.FLORRIO_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.FLORRIO_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "${KEYSTORE_BASE64}" ] && [ -n "${KEYSTORE_PASSWORD}" ] \
+             && [ -n "${KEY_ALIAS}" ] && [ -n "${KEY_PASSWORD}" ]; then
+            printf '%s' "${KEYSTORE_BASE64}" | base64 --decode > "${RUNNER_TEMP}/florrio-release.jks"
+            chmod 600 "${RUNNER_TEMP}/florrio-release.jks"
+            {
+              echo "FLORRIO_KEYSTORE_PATH=${RUNNER_TEMP}/florrio-release.jks"
+              echo "FLORRIO_KEYSTORE_PASSWORD=${KEYSTORE_PASSWORD}"
+              echo "FLORRIO_KEY_ALIAS=${KEY_ALIAS}"
+              echo "FLORRIO_KEY_PASSWORD=${KEY_PASSWORD}"
+            } >> "${GITHUB_ENV}"
+            echo "Signing with the repository's stable keystore."
+          else
+            echo "::warning title=Signing::FLORRIO_KEYSTORE_* secrets are not configured; all APKs will use the runner's debug keystore."
+          fi
+
+      - name: Build main and online APKs
+        id: build
+        if: steps.prepare.outputs.skip != 'true'
+        shell: bash
+        env:
+          NODE_PACKAGE: ${{ github.event.inputs.node_package || 'nodejs-lts' }}
+        run: |
+          set -Eeuo pipefail
+          trap 'code=$?; { echo; echo "命令失败 (exit ${code}): ${BASH_COMMAND}"; } >> failure-note.md; exit ${code}' ERR
+          for channel in main online; do
+            echo "=== ${channel}: syntax checks ==="
+            (cd "work/${channel}" && node --check tools/client/serve.mjs)
+            (cd "work/${channel}" && python3 -m py_compile tools/android-apk/prepare-runtime.py)
+
+            echo "=== ${channel}: build world_host and stage runtime ==="
+            prepare_log="${RUNNER_TEMP}/prepare-${channel}.log"
+            if ! (cd "work/${channel}" && python3 tools/android-apk/prepare-runtime.py \
+                    --node-package "${NODE_PACKAGE}" --jobs 4) > "${prepare_log}" 2>&1; then
+              tail -n 80 "${prepare_log}" || true
+              {
+                echo "## ${channel}: APK runtime staging failed"
+                echo
+                echo '```'
+                tail -n 80 "${prepare_log}" || true
+                echo '```'
+              } > failure-note.md
+              exit 1
+            fi
+            tail -n 20 "${prepare_log}" || true
+
+            echo "=== ${channel}: build all Android flavors ==="
+            gradle_log="${RUNNER_TEMP}/gradle-${channel}.log"
+            if ! (cd "work/${channel}/android-apk" && gradle assembleDebug \
+                    --no-daemon --stacktrace \
+                    -Pflorrio.apkChannel="${channel}" \
+                    -PflorrioBuildStamp="${BUILD_STAMP}") > "${gradle_log}" 2>&1; then
+              tail -n 120 "${gradle_log}" || true
+              {
+                echo "## ${channel}: Gradle 构建失败"
+                echo
+                echo '```'
+                tail -n 120 "${gradle_log}" || true
+                echo '```'
+              } > failure-note.md
+              exit 1
+            fi
+            tail -n 20 "${gradle_log}" || true
+          done
+
+      - name: Collect and verify APKs
+        id: verify
+        if: steps.prepare.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'code=$?; { echo; echo "验证命令失败 (exit ${code}): ${BASH_COMMAND}"; } >> failure-note.md; exit ${code}' ERR
+
+          mkdir -p dist
+          for channel in main online; do
+            for mode in plain keepalive shell; do
+              cp "work/${channel}/android-apk/app/build/outputs/apk/${mode}/debug/app-${mode}-debug.apk" \
+                 "dist/florrio-world-${mode}-${channel}-debug.apk"
+            done
+          done
+          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          cat dist/SHA256SUMS.txt
+
+          aapt="${ANDROID_SDK_ROOT}/build-tools/34.0.0/aapt"
+          apksigner="${ANDROID_SDK_ROOT}/build-tools/34.0.0/apksigner"
+          shared_cert=""
+
+          for channel in main online; do
+            case "${channel}" in
+              main) expected_package="cn.acombcom.florr" ;;
+              online) expected_package="cn.acombcom.online" ;;
+            esac
+            for mode in plain keepalive shell; do
+              apk="dist/florrio-world-${mode}-${channel}-debug.apk"
+              echo "=== ${apk} ==="
+              badging="${RUNNER_TEMP}/badging-$(basename "${apk}").txt"
+              "${aapt}" dump badging "${apk}" > "${badging}"
+              grep -E "^(package:|application-label:|launchable-activity:|native-code:|uses-permission:)" \
+                "${badging}" || true
+              package="$(awk -F"'" '/^package: / {print $2; exit}' "${badging}")"
+              version_code="$(awk -F"'" '/^package: / {print $4; exit}' "${badging}")"
+              version_name="$(awk -F"'" '/^package: / {print $6; exit}' "${badging}")"
+              if [ "${package}" != "${expected_package}" ]; then
+                echo "::error::Unexpected package name ${package} in ${apk} (expected ${expected_package})"
+                exit 1
+              fi
+              if [ "${version_code}" != "${BUILD_STAMP}" ]; then
+                echo "::error::Unexpected versionCode ${version_code} in ${apk} (expected ${BUILD_STAMP})"
+                exit 1
+              fi
+              if [ "${version_name}" != "0.1.${BUILD_STAMP}" ]; then
+                echo "::error::Unexpected versionName ${version_name} in ${apk} (expected 0.1.${BUILD_STAMP})"
+                exit 1
+              fi
+              if [ "${mode}" = "shell" ]; then
+                manifest="${RUNNER_TEMP}/manifest-$(basename "${apk}").txt"
+                "${aapt}" dump xmltree "${apk}" AndroidManifest.xml > "${manifest}"
+                grep -q 'android.net.VpnService' "${manifest}"
+                grep -q 'android.permission.BIND_VPN_SERVICE' "${manifest}"
+              fi
+              listing="${RUNNER_TEMP}/listing-$(basename "${apk}").txt"
+              unzip -l "${apk}" > "${listing}"
+              grep -q "lib/arm64-v8a/libnode.so" "${listing}"
+              grep -q "lib/arm64-v8a/libworld_host.so" "${listing}"
+              grep -q "lib/arm64-v8a/libc++_shared.so" "${listing}"
+              for staged in "work/${channel}/android-apk/app/src/main/jniLibs/arm64-v8a/"*.so; do
+                name="$(basename "${staged}")"
+                if ! grep -q "lib/arm64-v8a/${name}" "${listing}"; then
+                  echo "::error::${apk} is missing staged library ${name}"
+                  exit 1
+                fi
+              done
+              certs="${RUNNER_TEMP}/certs-$(basename "${apk}").txt"
+              "${apksigner}" verify --print-certs "${apk}" > "${certs}"
+              cert="$(awk '/certificate SHA-256 digest/ {print; exit}' "${certs}")"
+              echo "Signing certificate: ${cert}"
+              if [ -z "${cert}" ]; then
+                echo "::error::Could not read the signing certificate of ${apk}"
+                exit 1
+              fi
+              if [ -z "${shared_cert}" ]; then
+                shared_cert="${cert}"
+              elif [ "${shared_cert}" != "${cert}" ]; then
+                echo "::error::The APKs are signed with different certificates"
+                exit 1
+              fi
+            done
+          done
+          echo "All APKs verified."
+
+      - name: Upload APK artifacts
+        id: upload
+        if: steps.prepare.outputs.skip != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: florrio-world-apk-${{ steps.meta.outputs.stamp }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Push updated adapted branches
+        id: push
+        if: success() && steps.prepare.outputs.skip != 'true' && steps.prepare.outputs.any_updated == 'true'
+        shell: bash
+        run: |
+          set -Eeuo pipefail
+          trap 'code=$?; { echo; echo "推送命令失败 (exit ${code}): ${BASH_COMMAND}"; } >> failure-note.md; exit ${code}' ERR
+          refspecs=()
+          if [ "${{ steps.prepare.outputs.main_updated }}" = "true" ]; then
+            git branch -f sync-main "$(git -C work/main rev-parse HEAD)"
+            refspecs+=("refs/heads/sync-main:refs/heads/${MAIN_BRANCH}")
+          fi
+          if [ "${{ steps.prepare.outputs.online_updated }}" = "true" ]; then
+            git branch -f sync-online "$(git -C work/online rev-parse HEAD)"
+            refspecs+=("refs/heads/sync-online:refs/heads/${ONLINE_BRANCH}")
+          fi
+          if [ "${#refspecs[@]}" -eq 0 ]; then
+            echo "No branch updates to push."
+            exit 0
+          fi
+          if ! git push --atomic origin "${refspecs[@]}"; then
+            {
+              echo "## 推送适配分支失败"
+              echo
+              echo "可能有人同时更新了适配分支（非快进），本次没有重试，也没有强制覆盖。"
+            } > failure-note.md
+            exit 1
+          fi
+          echo "Pushed ${#refspecs[@]} updated branch(es)."
+
+      - name: Create or update GitHub release
+        if: github.event_name == 'workflow_dispatch' && steps.prepare.outputs.skip != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag="v0.1.${BUILD_STAMP}"
+          title="Florrio World APK 0.1.${BUILD_STAMP}"
+          main_sha="$(git -C work/main rev-parse HEAD)"
+          online_sha="$(git -C work/online rev-parse HEAD)"
+          notes="$(mktemp)"
+          cat > "${notes}" <<EOF
+          # Florrio World Android APK ${BUILD_STAMP}
+
+          - versionName: 0.1.${BUILD_STAMP}
+          - main package: cn.acombcom.florr
+          - online package: cn.acombcom.online
+          - main commit: ${main_sha}
+          - online commit: ${online_sha}
+          - workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          Contains plain, keepalive and VPN proxy-shell builds for both branches.
+          EOF
+          if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release edit "${tag}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --notes-file "${notes}"
+            gh release upload "${tag}" --repo "${GITHUB_REPOSITORY}" dist/*.apk dist/SHA256SUMS.txt --clobber
+          else
+            gh release create "${tag}" --repo "${GITHUB_REPOSITORY}" \
+              --title "${title}" --notes-file "${notes}" --target "${main_sha}" \
+              dist/*.apk dist/SHA256SUMS.txt
+          fi
+          echo "Release: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/tag/${tag}"
+
+      - name: Open upstream-sync issue
+        if: always() && github.event_name == 'schedule' && (steps.prepare.outcome == 'failure' || steps.build.outcome == 'failure' || steps.verify.outcome == 'failure' || steps.upload.outcome == 'failure' || steps.push.outcome == 'failure')
+        shell: bash
+        run: |
+          set -euo pipefail
+          gh label create "${SYNC_LABEL}" --repo "${GITHUB_REPOSITORY}" --color FBCA04 \
+            --description "APK upstream sync is blocked pending manual resolution" >/dev/null 2>&1 || true
+          existing="$(gh issue list --repo "${GITHUB_REPOSITORY}" --state open \
+            --label "${SYNC_LABEL}" --json number --jq '.[0].number // empty')"
+          if [ -n "${existing}" ]; then
+            echo "Issue #${existing} already exists; not opening another."
+            exit 0
+          fi
+          body="$(mktemp)"
+          {
+            echo "APK 自动同步/构建失败，本次没有推送任何分支更新。"
+            echo
+            echo "- 运行记录: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo "- 版本戳: ${BUILD_STAMP} (Asia/Shanghai)"
+            echo "- 触发方式: ${GITHUB_EVENT_NAME}"
+            echo
+            if [ -s failure-note.md ]; then
+              head -c 20000 failure-note.md
+            else
+              echo "（没有额外的失败摘要，请查看 Actions 运行日志。）"
+            fi
+            echo
+            echo "修复后关闭本 issue；下一次定时任务会重新尝试更新。"
+          } > "${body}"
+          gh issue create --repo "${GITHUB_REPOSITORY}" \
+            --title "[apk-sync] 上游 APK 自动更新失败 ${BUILD_STAMP}" \
+            --body-file "${body}" --label "${SYNC_LABEL}"
