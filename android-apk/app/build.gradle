@@ -1,0 +1,95 @@
+plugins {
+    id 'com.android.application'
+}
+
+def signingStorePath = System.getenv('FLORRIO_KEYSTORE_PATH')
+def signingStorePassword = System.getenv('FLORRIO_KEYSTORE_PASSWORD')
+def signingKeyAlias = System.getenv('FLORRIO_KEY_ALIAS')
+def signingKeyPassword = System.getenv('FLORRIO_KEY_PASSWORD')
+def hasReleaseSigning = signingStorePath != null &&
+        signingStorePassword != null &&
+        signingKeyAlias != null &&
+        signingKeyPassword != null &&
+        file(signingStorePath).exists()
+
+if (!hasReleaseSigning) {
+    logger.warn('FLORRIO_KEYSTORE_* is not configured; builds will use the local debug keystore.')
+}
+
+android {
+    namespace 'cn.acombcom.florr'
+    compileSdk 34
+    buildToolsVersion '34.0.0'
+
+    defaultConfig {
+        applicationId 'cn.acombcom.florr'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '0.1.0'
+        manifestPlaceholders = [appLabel: 'Florrio World']
+        ndk {
+            abiFilters 'arm64-v8a'
+        }
+    }
+
+    flavorDimensions 'mode'
+    productFlavors {
+        plain {
+            dimension 'mode'
+            buildConfigField 'boolean', 'KEEP_ALIVE', 'false'
+            manifestPlaceholders = [appLabel: 'Florrio World']
+        }
+        keepalive {
+            dimension 'mode'
+            buildConfigField 'boolean', 'KEEP_ALIVE', 'true'
+            manifestPlaceholders = [appLabel: 'Florrio World 保活']
+        }
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(signingStorePath)
+                storePassword signingStorePassword
+                keyAlias signingKeyAlias
+                keyPassword signingKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            debuggable true
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+        release {
+            debuggable false
+            minifyEnabled false
+            if (hasReleaseSigning) {
+                signingConfig signingConfigs.release
+            }
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    packaging {
+        jniLibs {
+            useLegacyPackaging = true
+            // The jniLibs tree is produced by tools/android-apk/prepare-runtime.py.
+            // Do not let AGP strip or rewrite the staged ELF files.
+            keepDebugSymbols.add('**/*.so')
+        }
+    }
+}
