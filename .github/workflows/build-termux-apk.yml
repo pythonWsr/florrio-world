@@ -91,9 +91,6 @@ jobs:
             fi
           fi
 
-          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || \
-            git remote set-url upstream "https://github.com/${UPSTREAM_REPO}.git"
-          git fetch --no-tags upstream main online
           git fetch --no-tags origin \
             "+refs/heads/${MAIN_BRANCH}:refs/remotes/origin/${MAIN_BRANCH}" \
             "+refs/heads/${ONLINE_BRANCH}:refs/remotes/origin/${ONLINE_BRANCH}"
@@ -101,6 +98,9 @@ jobs:
           main_count=0
           online_count=0
           if [ "${sync}" = true ]; then
+            git remote add upstream "https://github.com/${UPSTREAM_REPO}.git" 2>/dev/null || \
+              git remote set-url upstream "https://github.com/${UPSTREAM_REPO}.git"
+            git fetch --no-tags upstream main online
             main_count="$(git rev-list --count "origin/${MAIN_BRANCH}..upstream/main")"
             online_count="$(git rev-list --count "origin/${ONLINE_BRANCH}..upstream/online")"
             echo "Upstream updates: main=${main_count}, online=${online_count}"
@@ -380,6 +380,7 @@ jobs:
           echo "All APKs verified."
 
       - name: Upload APK artifacts
+        id: upload
         if: steps.prepare.outputs.skip != 'true'
         uses: actions/upload-artifact@v4
         with:
