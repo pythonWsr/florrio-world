@@ -429,18 +429,34 @@ jobs:
           main_sha="$(git -C work/main rev-parse HEAD)"
           online_sha="$(git -C work/online rev-parse HEAD)"
           notes="$(mktemp)"
-          cat > "${notes}" <<EOF
-          # Florrio World Android APK ${BUILD_STAMP}
-
-          - versionName: 0.1.${BUILD_STAMP}
-          - main package: cn.acombcom.florr
-          - online package: cn.acombcom.online
-          - main commit: ${main_sha}
-          - online commit: ${online_sha}
-          - workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
-
-          Contains plain, keepalive and VPN proxy-shell builds for both branches.
-          EOF
+          template="work/main/docs/android-apk-release-notes.md"
+          if [ -f "${template}" ]; then
+            sed \
+              -e "s|{{VERSION}}|${BUILD_STAMP}|g" \
+              -e "s|{{MAIN_SHA}}|${main_sha}|g" \
+              -e "s|{{ONLINE_SHA}}|${online_sha}|g" \
+              -e "s|{{RUN_URL}}|${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}|g" \
+              "${template}" > "${notes}"
+          else
+            {
+              echo "# Florrio World Android APK ${BUILD_STAMP}"
+              echo
+              echo "- versionName: 0.1.${BUILD_STAMP}"
+              echo "- versionCode: ${BUILD_STAMP}"
+              echo "- main package: cn.acombcom.florr"
+              echo "- online package: cn.acombcom.online"
+              echo "- main commit: ${main_sha}"
+              echo "- online commit: ${online_sha}"
+              echo "- workflow run: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+              echo
+              echo "Contains plain, keepalive and VPN proxy-shell builds for both branches."
+            } > "${notes}"
+          fi
+          if grep -Eq '\{\{(VERSION|MAIN_SHA|ONLINE_SHA|RUN_URL)\}\}' "${notes}"; then
+            echo "::error::Unresolved release note placeholder"
+            cat "${notes}"
+            exit 1
+          fi
           if gh release view "${tag}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
             gh release edit "${tag}" --repo "${GITHUB_REPOSITORY}" --title "${title}" --notes-file "${notes}"
             gh release upload "${tag}" --repo "${GITHUB_REPOSITORY}" dist/*.apk dist/SHA256SUMS.txt --clobber
