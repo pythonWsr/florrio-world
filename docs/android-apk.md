@@ -1,6 +1,7 @@
 # 一键运行的 Android APK（arm64-v8a）
 
-这份文档说明如何在没有 Termux 的手机上直接运行 florrio-world（APK 分支基于 `main`）：
+这份文档说明如何在没有 Termux 的手机上直接运行 florrio-world。APK 同时提供基于
+`main` 和 `online` 两个上游分支的两套构建：
 
 - C++ 权威服务端 `world_host` 由 Android NDK 交叉编译；
 - Node.js 与 Termux 的共享库从 Termux aarch64 仓库提取；
@@ -12,30 +13,36 @@
 
 ## 产物
 
-GitHub Actions 工作流 `.github/workflows/build-termux-apk.yml` 一次构建三个 APK：
+GitHub Actions 工作流 `.github/workflows/build-termux-apk.yml` 一次构建两套、每套三个 APK：
 
-| APK | 说明 |
+| 模式 | 说明 |
 | --- | --- |
-| `florrio-world-plain-debug.apk` | 原样模式：服务器进程和 WebView 在同一个应用进程里，退到后台后仍可能被系统回收。 |
-| `florrio-world-keepalive-debug.apk` | 保活模式：本地服务器运行在独立的 `:keepalive` 进程 + 前台服务里，带持久通知，Android 不容易把整个游戏服务器杀掉。 |
-| `florrio-world-shell-debug.apk` | 代理壳（VPN）：不内嵌 WebView；首次启动请求 VPN 权限，用 `VpnService` + 前台服务运行本地服务器，供系统浏览器游玩。 |
+| plain | 原样模式：服务器进程和 WebView 在同一个应用进程里，退到后台后仍可能被系统回收。 |
+| keepalive | 保活模式：本地服务器运行在独立的 `:keepalive` 进程 + 前台服务里，带持久通知，Android 不容易把整个游戏服务器杀掉。 |
+| shell | 代理壳（VPN）：不内嵌 WebView；首次启动请求 VPN 权限，用 `VpnService` + 前台服务运行本地服务器，供系统浏览器游玩。 |
 
-三个 APK：
+实际文件名是 `florrio-world-<mode>-<main|online>-debug.apk`，例如
+`florrio-world-keepalive-online-debug.apk`。两套通道：
 
-- 三个 APK 的包名都相同：`cn.acombcom.florr`，可以互相覆盖升级并保留 `data/local/` 存档，但不能同时安装；
-- 三者使用同一个签名密钥，便于统一发布；
-- shell 是"代理壳（VPN）"构建，不是可与游戏 APK 同时安装的 companion：它替换游戏 APK，但共享同一份存档、账号和设置；它不内嵌 WebView，只提供本地服务器和浏览器入口；
+- `-main-`：基于 `main` 分支，包名 `cn.acombcom.florr`；
+- `-online-`：基于 `online` 分支（包含更完整的服务端/管理端适配），包名 `cn.acombcom.online`；
+- 同一通道的 plain / keepalive / shell 包名相同，安装其中一个会覆盖另一个并保留 `data/local/`
+  存档、账号和设置，不能同时安装；
+- main 和 online 包名不同，可以同时安装，各自使用独立的数据目录；
+- 所有 APK 使用同一个签名密钥，便于统一发布；
+- shell 是"代理壳（VPN）"构建，不是可与游戏 APK 同时安装的 companion：它替换同通道的游戏
+  APK，但共享同一份存档、账号和设置；它不内嵌 WebView，只提供本地服务器和浏览器入口；
 - shell 的 VPN 只用于让 Android 把进程视为活动 VPN、提高后台存活率；VPN 路由只包含一个不用的测试地址，不接管日常网络流量。
 
-工作流会在上传前检查包名、`libnode.so` / `libworld_host.so` 是否存在、代理壳 APK 的
-`android.net.VpnService` / `BIND_VPN_SERVICE` 声明，以及三个 APK 的签名证书是否一致。
+工作流会在上传前检查包名、版本号、`libnode.so` / `libworld_host.so` 是否存在、代理壳 APK 的
+`android.net.VpnService` / `BIND_VPN_SERVICE` 声明，以及六个 APK 的签名证书是否一致。
 
-Artifact 名称：
+版本号规则：`versionName` 的最后一段是构建时的 `YYYYMMDDHH`（Asia/Shanghai），前部保持
+`0.1.`，即 `0.1.YYYYMMDDHH`；`versionCode` 使用同一个 `YYYYMMDDHH` 数值。
 
-- `florrio-world-debug-apk`：原样模式；
-- `florrio-world-keepalive-debug-apk`：保活模式；
-- `florrio-world-shell-debug-apk`：代理壳（VPN）；
-- `florrio-world-apk-checksums`：SHA256 校验文件。
+Actions 中每次成功构建会上传一个名为 `florrio-world-apk-<YYYYMMDDHH>` 的 artifact，内含
+六个 APK 和 `SHA256SUMS.txt`。手动触发构建时还会创建/更新 GitHub Release：
+tag 为 `v0.1.<YYYYMMDDHH>`，包含同样的六个 APK 和校验文件。定时自动构建不创建 Release。
 
 ## 工作流触发
 
@@ -43,15 +50,34 @@ Artifact 名称：
 Actions → Build Termux APK → Run workflow
 ```
 
-也可以直接 push 到 `feat/termux-apk` 或 `feat/termux-build-script` 触发。
 可选参数 `node_package`：优先使用 `nodejs-lts`（要求 Node.js >= 22），不存在时脚本自动回退到 `nodejs`。
+可选参数 `sync`：手动构建时是否先从上游 `main` / `online` 合并新提交（默认关闭）。
+手动运行总会构建 main 和 online 两套，并创建/更新 Release `v0.1.<YYYYMMDDHH>`。
+
+定时任务每 2 小时运行一次（`0 */2 * * *`），只在上游有新提交时才重新构建，产物只上传到
+Actions artifact，不创建 Release。定时 workflow 必须存在于 fork 的默认分支 `main` 上才会生效。
+
+自动更新规则（保守策略）：
+
+- 如果存在打开的 `apk-upstream-sync` issue，跳过本次更新；
+- 把 `upstream/main` 合并到 `feat/termux-apk`，把 `upstream/online` 合并到
+  `feat/termux-apk-online`，保留之前所有 APK 修改；
+- 合并冲突、构建失败、APK 验证失败或推送失败时，**不推送任何分支更新**，保持上次成功版本，
+  并创建（或复用）该 label 的 issue，附上 Actions 运行链接；不会 force-push；
+- 只有两个通道都构建并验证成功后才原子推送适配分支；修复后关闭 issue，下一次定时任务会
+  重新尝试；
+- 手动 dispatch 的 `sync` 输入也走同样的合并/验证；如果已有阻塞 issue，手动 sync 会跳过合并，
+  只构建当前分支并发布手动 Release。
 
 工作流会：
 
 1. 安装 JDK 17、Android SDK（`platforms;android-34`、`build-tools;34.0.0`、`platform-tools`）和 NDK 30.0.16248370；
-2. 运行 `python3 tools/android-apk/prepare-runtime.py`；
-3. 用 Gradle 8.7 + AGP 8.5.2 构建 `assembleDebug`；
-4. 上传三个 APK 及校验值。
+2. 按需把上游分支合并到两个适配分支；
+3. 对每个通道运行 `python3 tools/android-apk/prepare-runtime.py`；
+4. 用 Gradle 8.7 + AGP 8.5.2 分别构建 `assembleDebug`，传入
+   `-Pflorrio.apkChannel=<main|online>` 和 `-PflorrioBuildStamp=<YYYYMMDDHH>`；
+5. 收集并验证六个 APK 和校验值，上传 Actions artifact；
+6. 只在定时/手动 sync 且所有验证成功后推送适配分支；只有手动构建才创建/更新 Release。
 
 GitHub fork 第一次运行前，需要确认该 fork 的 Actions 已启用（`Settings → Actions → General`）。
 
@@ -105,8 +131,9 @@ assets/runtime/
 5. 从 `nativeLibraryDir/libnode.so` 启动 Node：
    `tools/client/serve.mjs --host <127.0.0.1 或 0.0.0.0> --port 8490`；
    默认只监听 `127.0.0.1`，在"联机与账号设置"中开启局域网后监听 `0.0.0.0`；
-6. 轮询 `http://127.0.0.1:8490/world/health`，就绪后 WebView 打开 `http://localhost:8490/`。
-   `world/health` 由 C++ 后端提供，因此它返回 200 时后端也已就绪，可以避免首屏的账号策略请求失败。
+6. 轮询 `http://127.0.0.1:8490/world/health` 和 `http://127.0.0.1:8490/world/accounts/policy`，
+   两者都返回 200 后 WebView 才打开 `http://localhost:8490/`。这样首次进入时不会因为
+   后端/账号策略尚未就绪而出现 `Account policy unavailable` 或卡在客户端初始化。
 
 为了避免 Android WebView 把 `localhost` 解析到 `::1` 后卡在 IPv6 连接上，`serve.mjs` 在绑定
 IPv4 地址的同时会在 `[::1]:8490` 上起一个 TCP 转发到同一端口；失败时只打印警告，不影响 IPv4。
@@ -230,8 +257,9 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 
 - 每 5 秒检查一次 `http://127.0.0.1:8490/world/health`；连续 3 次失败就销毁 Node 进程，
   由 Node 看门狗重启 `serve.mjs` 和 `world_host`；
-- 首次启动等待 `/world/health` 返回 200 后才加载 WebView，避免账号策略接口先于后端就绪
-  导致 "Account policy unavailable"；
+- 首次启动同时等待 `/world/health` 和 `/world/accounts/policy` 返回 200 后才加载 WebView，
+  避免账号策略接口先于后端就绪导致 "Account policy unavailable"；这也是 online 构建
+  首次进入能正常加载的关键；
 - 菜单里的"刷新"可以在服务恢复后重新加载页面。运行日志仍走 `adb logcat -s FlorrioWorld`。
 
 ## 保活模式（同包名方案）
@@ -254,8 +282,10 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 
 ## 代理壳（VPN）构建
 
-`florrio-world-shell-debug.apk` 与另外两个 APK **使用同一个包名 `cn.acombcom.florr` 和同一签名**，
-只是构建模式不同。安装它会覆盖游戏 APK（不能同时安装），但 `data/local/`、账号和设置全部保留。
+`florrio-world-shell-<main|online>-debug.apk` 与同通道另外两个 APK **使用同一个包名和同一签名**
+（main 为 `cn.acombcom.florr`，online 为 `cn.acombcom.online`），只是构建模式不同。安装它会覆盖
+同通道游戏 APK（同通道不能同时安装），但 `data/local/`、账号和设置全部保留；另一个通道包名
+不同，可以同时安装。
 
 - 不创建 WebView；Activity 只显示服务器状态、VPN 状态和本机/局域网地址，游戏请用系统浏览器打开；
 - 启动时先调用 `VpnService.prepare()` 请求 VPN 授权。用户同意后，`KeepAliveService`
@@ -265,7 +295,7 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 - 状态页和持久通知显示 VPN 是否已连接。VPN 被系统或其他 VPN 撤销时，`onRevoke()` 会关闭 tun
   并更新状态，可从菜单「重新授权 VPN」重试；
 - 拒绝 VPN 授权时不会启动本地服务器，页面会提示；可在同一菜单重新授权；
-- 和 plain/keepalive 共用 `filesDir/florrio-world/` 里的存档、账号和运行时，不需要迁移数据；
+- 和同通道的 plain/keepalive 共用 `filesDir/florrio-world/` 里的存档、账号和运行时，不需要迁移数据；
 - 默认只监听 `127.0.0.1`；在菜单「联机与账号设置」里开启局域网后监听 `0.0.0.0`，本机浏览器访问
   `http://localhost:8490/`，其他设备访问 `http://<手机IP>:8490/`；
 - Android 同一时间只允许一个活动 VPN。设备上如果还有别的 VPN，本构建建立 VPN 时可能将其替换或
@@ -285,7 +315,7 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 | `FLORRIO_KEY_ALIAS` | 密钥别名（当前为 `florrio`） |
 | `FLORRIO_KEY_PASSWORD` | 密钥密码（PKCS12 下与 keystore 密码相同） |
 
-没有配置这些 Secrets 时，Gradle 会回退到 runner 的调试密钥；同一次构建里的三个 APK 仍然同签名，
+没有配置这些 Secrets 时，Gradle 会回退到 runner 的调试密钥；同一次构建里的六个 APK 仍然同签名，
 但不同构建之间可能不同，因此正式使用时务必配置 Secrets。
 
 本地备份位置（不进 Git）：`~/florrio-signing/florrio-release.jks` 与 `store-password.txt`。
@@ -303,20 +333,21 @@ python3 tools/android-apk/prepare-runtime.py --skip-native-build \
 构建完成后可本地检查：
 
 ```sh
-apksigner verify --print-certs dist/florrio-world-plain-debug.apk
-aapt dump badging dist/florrio-world-plain-debug.apk | grep -E 'package:|native-code'
+apksigner verify --print-certs dist/florrio-world-plain-main-debug.apk
+aapt dump badging dist/florrio-world-plain-main-debug.apk | grep -E 'package:|versionCode|versionName|native-code'
 ```
 
 安装后：
 
 ```sh
-adb install -r dist/florrio-world-plain-debug.apk
+adb install -r dist/florrio-world-keepalive-main-debug.apk
 adb logcat -s FlorrioWorld
 ```
 
-代理壳（VPN）构建覆盖安装同一包名后，首次启动会弹出系统 VPN 授权；同意后日志中应出现
+代理壳（VPN）构建覆盖安装同通道同一包名后，首次启动会弹出系统 VPN 授权；同意后日志中应出现
 `KeepAliveService` / `Shell VPN established`，状态页显示“VPN：已连接”。如果被拒绝，服务器不会启动，
-可用菜单「重新授权 VPN」重试。
+可用菜单「重新授权 VPN」重试。定时任务的产物在 Actions run 的 artifact
+`florrio-world-apk-<YYYYMMDDHH>` 中；手动 Run workflow 的产物同时出现在 Release。
 
 正常情况下可以看到：
 
@@ -330,7 +361,7 @@ adb logcat -s FlorrioWorld
 
 APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-apk.yml` 和
 `tools/android-apk/prepare-runtime.py` 中；为了满足本机注册、联机和管理员需求，
-`main` 分支上额外改了几处小逻辑：
+`main` 和 `online` 适配分支上额外改了几处小逻辑：
 
 - `tools/client/serve.mjs`：在原有 IPv4 监听之外为回环地址启动 `[::1]` TCP 转发，避免
   WebView 把 `localhost` 解析到 IPv6 后无响应；
@@ -383,9 +414,10 @@ APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-ap
 - Android System WebView 低于 Chrome/100 时，App 自动改用系统浏览器；WebView 版本较新
   但页面加载失败、渲染进程崩溃或客户端初始化失败时，也会自动回退（见"WebView 兼容与自动回退"）。
   浏览器可使用，WebView 需更新/修复后才能恢复内置体验。
-- 三个 APK 包名相同，不能同时安装；代理壳（VPN）只是浏览器服务器构建，数据与游戏 APK 共用。
-  它必须获得 VPN 授权，并会占用系统 VPN 通道；系统/其他 VPN 撤销授权后 VPN 会断开，需要重新
-  授权。没有 VPN 授权时不会启动本地服务器。
+- 同一通道的三个 APK 包名相同，不能同时安装；代理壳（VPN）只是浏览器服务器构建，数据与同通道
+  游戏 APK 共用。main 和 online 包名不同，可以同时安装但数据目录独立。代理壳必须获得 VPN 授权，
+  并会占用系统 VPN 通道；系统/其他 VPN 撤销授权后 VPN 会断开，需要重新授权。没有 VPN 授权时
+  不会启动本地服务器。
 - `world_host` 当前按"不要 strip"的要求保留 debug 信息，APK 约 85 MB；安装后解压出的
   native 库会更大，存储紧张时后续可以改用 `c++_shared` 或 strip。
 - Bundle 的 Termux 二进制期望 Android 7+（minSdk 24）。版本化 SONAME 会被重命名（例如
