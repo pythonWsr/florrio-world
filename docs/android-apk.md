@@ -174,6 +174,8 @@ adb logcat -s FlorrioWorld
 - 首次启动需要解压约 37 MB 资源和 Termux 运行时；旧设备可能耗时几十秒。
 - Bundle 的 Termux 二进制期望 Android 7+（minSdk 24）。版本化 SONAME 会被重命名（例如
   `libcrypto.so.4` → `libcrypto4.so`），并通过 `patchelf` 改写所有 `DT_NEEDED` 与 `$ORIGIN` rpath。
+- NDK 的 sysroot 里有 `libc++_shared.so`，但 Android 系统里没有它；脚本会从 Termux 的 `libc++`
+  包把它打进 jniLibs（否则 Node/ICU 启动会报 `library "libc++_shared.so" not found`）。
 - `world_host` 用 Termux 的 `openssl3` 头文件和库构建（OpenSSL 3.6.x）；Node.js 自身需要 OpenSSL 4 的库，
   两套库会在 APK 里并存为不同文件名。
 - WebView 的 Passkey / WebAuthn 支持取决于系统 WebView；如果原客户端某功能依赖 Passkey，手机上可能不完整。

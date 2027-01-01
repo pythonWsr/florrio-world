@@ -73,6 +73,15 @@ SYSTEM_LIBRARIES = {
     "libnativewindow.so",
     "libnativehelper.so",
 }
+# The NDK sysroot ships these, but Android devices do not.  They must come
+# from the Termux prefix and be packaged in jniLibs.
+NDK_ONLY_LIBRARIES = {
+    "libc++_shared.so",
+    "libc++abi.so",
+    "libunwind.so",
+    "libclang_rt.asan.so",
+    "libclang_rt.asan-aarch64-android.so",
+}
 ROOT_PACKAGES = ("openssl", "sqlite", "libsqlite", "libc++")
 
 
@@ -546,6 +555,8 @@ def build_world_host(prefix: Path, work_dir: Path, jobs: int) -> Path:
 def is_system_library(name: str, ndk: Path | None) -> bool:
     if name in SYSTEM_LIBRARIES:
         return True
+    if name in NDK_ONLY_LIBRARIES:
+        return False
     if ndk is None:
         return False
     sysroot_lib = ndk / "toolchains" / "llvm" / "prebuilt"

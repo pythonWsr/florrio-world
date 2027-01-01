@@ -173,6 +173,16 @@ jobs:
             unzip -l "${apk}" > "${listing}"
             grep -q "lib/arm64-v8a/libnode.so" "${listing}"
             grep -q "lib/arm64-v8a/libworld_host.so" "${listing}"
+            # libc++_shared is provided by the NDK sysroot during the build but
+            # is not part of Android; the APK must contain the Termux copy.
+            grep -q "lib/arm64-v8a/libc++_shared.so" "${listing}"
+            for staged in android-apk/app/src/main/jniLibs/arm64-v8a/*.so; do
+              name="$(basename "${staged}")"
+              if ! grep -q "lib/arm64-v8a/${name}" "${listing}"; then
+                echo "::error::${apk} is missing staged library ${name}"
+                exit 1
+              fi
+            done
             certs="${RUNNER_TEMP}/certs-$(basename "${apk}").txt"
             "${apksigner}" verify --print-certs "${apk}" > "${certs}"
             cert="$(awk '/certificate SHA-256 digest/ {print; exit}' "${certs}")"
