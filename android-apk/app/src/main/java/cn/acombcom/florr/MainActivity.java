@@ -395,6 +395,9 @@ public class MainActivity extends Activity {
         updateLanSubtitle();
         if (BuildConfig.SERVER_ONLY) {
             if (!"shell".equals(ServerManager.getServerMode())) {
+                // Do not leave a "server is running" notification around when
+                // the shell could not take over port 8490.
+                stopKeepAliveService();
                 showError("代理壳未能接管本地服务器（端口 " + ServerManager.PORT + " 已被占用）。");
                 return;
             }
@@ -639,6 +642,16 @@ public class MainActivity extends Activity {
             fallbackServerStarted = true;
             new Thread(() -> ServerManager.ensureStarted(getApplicationContext()),
                     "florrio-fallback-start").start();
+        }
+    }
+
+    private void stopKeepAliveService() {
+        Intent intent = new Intent(this, KeepAliveService.class);
+        intent.setAction(KeepAliveService.ACTION_STOP);
+        try {
+            startService(intent);
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not stop the keep-alive service", error);
         }
     }
 

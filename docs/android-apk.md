@@ -151,6 +151,18 @@ App 启动时读取系统 WebView 的 User-Agent 中的 Chrome 主版本：
   而是显示提示和"在浏览器中打开游戏"按钮；菜单里的"注册/登录""管理后台"以及
   "在浏览器中打开"都会启动系统浏览器；本地服务器、前台服务和局域网监听仍由 App 运行。
 
+这是为了兼容较旧的 Android System WebView：
+
+- 旧 WebView 没有 `Element.replaceChildren`（Chrome 86+），管理后台会报
+  `tbody.replaceChildren is not a function`；
+- 原版客户端在旧 WebView 中会报 `Client initialization failed. Please reload to retry.`，
+  但同一台手机的 Chrome 浏览器可以正常进入。
+
+设置对话框会显示当前检测到的 WebView 版本。把 Android System WebView 更新到较新版本后，
+下次启动会自动恢复内置 WebView。旧 WebView 的 App 建议使用保活版，让服务器在浏览器游戏
+期间保持运行；账号注册/管理后台在浏览器中访问 `http://localhost:8490/` 同样是本机回环，
+因此"本机注册默认管理员"仍然适用。
+
 Chrome/100 及以上时也不会盲目信任 WebView。首次加载游戏页时 App 会观察进度：
 
 - 12 秒内完全没有页面进度：先用 `http://127.0.0.1:8490/` 再试一次（规避 `localhost` 的
@@ -167,18 +179,6 @@ WebView 版本，方便判断是个别设备的 WebView/GPU 问题还是服务�
 
 如果回退过程使用了 `127.0.0.1` 尝试，该来源的 `localStorage` 与 `localhost` 不同，已有账号可能
 需要重新登录（服务器端账号和存档不受影响）。
-
-这是为了兼容较旧的 Android System WebView：
-
-- 旧 WebView 没有 `Element.replaceChildren`（Chrome 86+），管理后台会报
-  `tbody.replaceChildren is not a function`；
-- 原版客户端在旧 WebView 中会报 `Client initialization failed. Please reload to retry.`，
-  但同一台手机的 Chrome 浏览器可以正常进入。
-
-设置对话框会显示当前检测到的 WebView 版本。把 Android System WebView 更新到较新版本后，
-下次启动会自动恢复内置 WebView。旧 WebView 的 App 建议使用保活版，让服务器在浏览器游戏
-期间保持运行；账号注册/管理后台在浏览器中访问 `http://localhost:8490/` 同样是本机回环，
-因此"本机注册默认管理员"仍然适用。
 
 ## 局域网联机
 
