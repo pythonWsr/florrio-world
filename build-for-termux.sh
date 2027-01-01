@@ -6,7 +6,7 @@
 #
 # 选项:
 #   --debug        使用 Debug 配置（默认 Release）
-#   --dry-run      只打印命令，不实际执行（symlink 实测也会跳过）
+#   --dry-run      只打印命令，不实际执行（symlink 实测与并发锁都会跳过）
 #   --jobs N       并行编译任务数（默认 2）
 #   --retries N    构建失败自动重试次数（默认 2）
 #   --continue     由外部 bootstrap 调用时使用
@@ -18,6 +18,7 @@
 #   JOBS                     覆盖默认并行度
 #   FLORRIO_BOOTSTRAP_SCRIPT 外部引导脚本路径（由 bootstrap 设置）
 #   FLORRIO_SELF_UPDATED     内部使用，防止自更新循环
+#   FLORRIO_BUILD_LOCK_HELD  内部使用，标记当前进程已持有并发锁
 #   FLORRIO_ALLOW_NON_TERMUX 设为 1 允许在非 Termux 环境运行（仅测试用）
 #
 # 安全说明:
@@ -29,6 +30,8 @@
 #     这是信任仓库边界的正常行为。
 #   - FLORRIO_REPO_URL 只接受受支持协议；ext::/file:: 等会被拒绝。
 #   - git clone 使用 -- 防止选项注入。
+#   - 并发保护：通过 .git/florrio-termux-build.lock 上的 flock 阻止同一仓库
+#     多个实例同时 pull/npm ci/cmake，避免破坏 node_modules 或构建目录。
 
 set -euo pipefail
 
@@ -129,6 +132,19 @@ run() {
   fi
 }
 
+acquire_build_lock() {
+  [ "$DRY_RUN" = 1 ] && return 0
+  [ "${FLORRIO_BUILD_LOCK_HELD:-0}" = "1" ] && return 0
+  command -v flock >/dev/null 2>&1 || die "缺少 flock（pkg install util-linux），无法防止并发构建"
+  local lock="$REPO_ROOT/.git/florrio-termux-build.lock"
+  exec {FLORRIO_LOCK_FD}>"$lock" || die "无法创建构建锁: $lock"
+  if ! flock -n "$FLORRIO_LOCK_FD"; then
+    die "另一个 build-for-termux.sh 进程正在运行（锁: $lock）。等待其结束后重试。"
+  fi
+  export FLORRIO_BUILD_LOCK_HELD=1
+  log "已获取构建锁: $lock"
+}
+
 hash_file() {
   local file="$1"
   [ -f "$file" ] || { printf 'missing'; return 0; }
@@ -180,6 +196,7 @@ install_missing_tools() {
   command -v node >/dev/null 2>&1 || missing+=(nodejs-lts)
   command -v python3 >/dev/null 2>&1 || missing+=(python)
   command -v pkg-config >/dev/null 2>&1 || missing+=(pkg-config)
+  command -v flock >/dev/null 2>&1 || missing+=(util-linux)
 
   if [ ${#missing[@]} -gt 0 ]; then
     log "缺少: ${missing[*]}"
@@ -386,6 +403,8 @@ main() {
   cd "$REPO_ROOT"
   log "仓库: $REPO_ROOT"
   check_symlink_dir "$REPO_ROOT"
+
+  acquire_build_lock
 
   pull_with_self_update
 
