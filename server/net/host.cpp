@@ -837,14 +837,22 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
       return;
     }
     ++self->host.account_requests;
+    // Optional app-only account policy: registrations made through the APK
+    // WebView (loopback, marked by tools/client/serve.mjs) can start as
+    // administrators.  The feature is off unless explicitly enabled.
+    const auto app_client = self->request.find("X-Florrio-App-Client");
+    const bool app_admin =
+        environment("FLORRIO_APP_ADMIN_REGISTRATIONS") == "1" &&
+        app_client != self->request.end() && app_client->value() == "1";
     // Password derivation must never block world simulation or socket I/O.
-    asio::post(self->host.account_workers, [self, method, target, type]() {
+    asio::post(self->host.account_workers, [self, method, target, type, app_admin]() {
       florr::net::AccountResponse result;
       try {
         auto& host = self->host;
         result = florr::net::handle_account_request(
             method, target, type, self->request.body(),
-            host.account_store ? *host.account_store : host.guests, host.registration_guard);
+            host.account_store ? *host.account_store : host.guests, host.registration_guard,
+            app_admin);
       } catch (const std::exception&) {
         result = {503, "{\"error\":\"account-unavailable\"}"};
       }

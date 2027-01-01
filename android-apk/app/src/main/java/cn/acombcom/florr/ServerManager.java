@@ -124,6 +124,31 @@ final class ServerManager {
     }
 
     /**
+     * Restart the node server so that changed on-disk settings (LAN listening
+     * and app-registration admin) take effect.  The node monitor performs the
+     * actual relaunch, which reads the settings again.
+     */
+    static void restartServer(Context context) {
+        Context app = context.getApplicationContext();
+        Process current;
+        LOCK.lock();
+        try {
+            restartCount = 0;
+            stopping = false;
+            ready = false;
+            current = process;
+            if (current != null) {
+                current.destroy();
+            }
+        } finally {
+            LOCK.unlock();
+        }
+        if (current == null) {
+            ensureStarted(app);
+        }
+    }
+
+    /**
      * Poll 127.0.0.1:8490 until serve.mjs answers or the timeout expires.
      * Kept independent from the node process object so that the Activity can
      * wait for a server that is owned by the :keepalive service process.
@@ -131,7 +156,7 @@ final class ServerManager {
     static boolean waitUntilReady(long timeoutMillis) {
         long deadline = System.currentTimeMillis() + timeoutMillis;
         while (System.currentTimeMillis() < deadline) {
-            if (ready || isHttpReady()) {
+            if (isServerHealthy()) {
                 ready = true;
                 return true;
             }
@@ -142,18 +167,19 @@ final class ServerManager {
                 return false;
             }
         }
-        return ready;
+        return false;
     }
 
-    private static boolean isHttpReady() {
+    static boolean isServerHealthy() {
         HttpURLConnection connection = null;
         try {
-            URL url = new URL("http://127.0.0.1:" + PORT + "/");
+            URL url = new URL("http://127.0.0.1:" + PORT + "/world/health");
             connection = (HttpURLConnection) url.openConnection();
             connection.setConnectTimeout(1000);
             connection.setReadTimeout(1000);
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Accept-Encoding", "identity");
             return connection.getResponseCode() == HttpURLConnection.HTTP_OK;
         } catch (IOException error) {
             return false;
@@ -254,11 +280,13 @@ final class ServerManager {
             throw new IOException("ServerManager was not prepared");
         }
         File node = new File(nativeDir, "libnode.so");
+        boolean lan = AppSettings.lanEnabled(app);
+        String host = lan ? "0.0.0.0" : "127.0.0.1";
         List<String> command = new ArrayList<>();
         command.add(node.getAbsolutePath());
         command.add("tools/client/serve.mjs");
         command.add("--host");
-        command.add("127.0.0.1");
+        command.add(host);
         command.add("--port");
         command.add(String.valueOf(PORT));
 
@@ -271,7 +299,7 @@ final class ServerManager {
         environment.put("LD_LIBRARY_PATH", nativeDir.getAbsolutePath());
         environment.put("HOME", app.getFilesDir().getAbsolutePath());
         environment.put("TMPDIR", new File(app.getFilesDir(), "tmp").getAbsolutePath());
-        environment.put("WORLD_PREVIEW_HOST", "127.0.0.1");
+        environment.put("WORLD_PREVIEW_HOST", host);
         environment.put("WORLD_PREVIEW_PORT", String.valueOf(PORT));
         environment.put(
                 "PATH",
@@ -291,6 +319,15 @@ final class ServerManager {
         if (opensslConfig.isFile()) {
             environment.put("OPENSSL_CONF", opensslConfig.getAbsolutePath());
         }
+        // The APK can opt in to granting administrator rights to accounts
+        // registered from its own WebView (loopback).  serve.mjs marks those
+        // requests with a trusted header; world_host only honours it when this
+        // flag is present.
+        if (AppSettings.appAdminEnabled(app)) {
+            environment.put("FLORRIO_APP_ADMIN_REGISTRATIONS", "1");
+        } else {
+            environment.remove("FLORRIO_APP_ADMIN_REGISTRATIONS");
+        }
         builder.redirectErrorStream(true);
 
         Process launched = builder.start();
@@ -299,6 +336,7 @@ final class ServerManager {
         Log.i(TAG, "Started node: " + node + " tools/client/serve.mjs");
         startLogReader(launched);
         startMonitor(launched, app);
+        startHealthMonitor(launched);
     }
 
     private static void startLogReader(final Process launched) {
@@ -361,6 +399,81 @@ final class ServerManager {
         }, "florrio-node-monitor");
         monitor.setDaemon(true);
         monitor.start();
+    }
+
+    private static void startHealthMonitor(final Process launched) {
+        Thread monitor = new Thread(() -> {
+            try {
+                // Give the node server and world_host time to become ready.
+                Thread.sleep(15000L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                return;
+            }
+            int failures = 0;
+            long healthySince = 0L;
+            while (!stopping && isCurrentProcess(launched)) {
+                if (isServerHealthy()) {
+                    failures = 0;
+                    long now = System.currentTimeMillis();
+                    if (healthySince == 0L) {
+                        healthySince = now;
+                    } else if (now - healthySince >= 60000L) {
+                        resetRestartCount();
+                    }
+                } else {
+                    healthySince = 0L;
+                    failures++;
+                    if (failures >= 3) {
+                        if (requestNodeRestart(launched)) {
+                            return;
+                        }
+                        failures = 0;
+                    }
+                }
+                try {
+                    Thread.sleep(5000L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+        }, "florrio-health");
+        monitor.setDaemon(true);
+        monitor.start();
+    }
+
+    private static boolean isCurrentProcess(Process candidate) {
+        LOCK.lock();
+        try {
+            return process == candidate;
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    private static boolean requestNodeRestart(Process launched) {
+        LOCK.lock();
+        try {
+            if (process != launched || stopping || !isAlive(launched)) {
+                return false;
+            }
+            Log.w(TAG, "Backend health check failed; restarting node");
+            ready = false;
+            launched.destroy();
+            return true;
+        } finally {
+            LOCK.unlock();
+        }
+    }
+
+    private static void resetRestartCount() {
+        LOCK.lock();
+        try {
+            restartCount = 0;
+        } finally {
+            LOCK.unlock();
+        }
     }
 
     private static boolean isAlive(Process candidate) {

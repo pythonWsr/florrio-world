@@ -13,7 +13,8 @@ bool is_account_route(std::string_view target) {
 
 AccountResponse handle_account_request(std::string_view method, std::string_view target,
                                        std::string_view content_type, std::string_view body,
-                                       store::Guests& guests, RegistrationGuard& guard) {
+                                       store::Guests& guests, RegistrationGuard& guard,
+                                       bool app_admin) {
   if (!is_account_route(target)) {
     return error(404, "unknown-route");
   }
@@ -77,7 +78,8 @@ AccountResponse handle_account_request(std::string_view method, std::string_view
         return error(400, "captcha-required");
       if (auto failure = guard.consume(id->as_string(), answer->as_string()))
         return *failure;
-      account = guests.register_account(name->as_string(), password->as_string());
+      account =
+          guests.register_account(name->as_string(), password->as_string(), app_admin);
     } else {
       account = guests.account_token(name->as_string(), password->as_string());
     }

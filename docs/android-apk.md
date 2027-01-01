@@ -1,6 +1,6 @@
 # 一键运行的 Android APK（arm64-v8a）
 
-这个目录文档说明如何在没有 Termux 的手机上直接运行 florrio-world：
+这份文档说明如何在没有 Termux 的手机上直接运行 florrio-world（APK 分支基于 `main`）：
 
 - C++ 权威服务端 `world_host` 由 Android NDK 交叉编译；
 - Node.js 与 Termux 的共享库从 Termux aarch64 仓库提取；
@@ -79,6 +79,7 @@ assets/runtime/
   web/ reference/ protocol/ data/（不含 data/local）
   package.json package-lock.json
   etc/tls/cert.pem
+  etc/tls/openssl.cnf
   runtime-version.txt
 ```
 
@@ -98,11 +99,87 @@ assets/runtime/
 4. 把 Android 安装时解压出来的 `nativeLibraryDir/libworld_host.so` 符号链接到
    `filesDir/florrio-world/build/world/native/world_host`（失败则退回复制并 chmod）；
 5. 从 `nativeLibraryDir/libnode.so` 启动 Node：
-   `tools/client/serve.mjs --host 127.0.0.1 --port 8490`；
-6. 轮询 `127.0.0.1:8490`，就绪后 WebView 打开 `http://localhost:8490/`。
+   `tools/client/serve.mjs --host <127.0.0.1 或 0.0.0.0> --port 8490`；
+   默认只监听 `127.0.0.1`，在"联机与账号设置"中开启局域网后监听 `0.0.0.0`；
+6. 轮询 `http://127.0.0.1:8490/world/health`，就绪后 WebView 打开 `http://localhost:8490/`。
+   `world/health` 由 C++ 后端提供，因此它返回 200 时后端也已就绪，可以避免首屏的账号策略请求失败。
 
 `runtime-version.txt` 指纹控制是否重新解压资源，所以仓库提交更新后不需要修改 Gradle 的版本号
 也能拿到新资源。
+
+## App 菜单与子页面
+
+Activity 顶部有 ActionBar 溢出菜单（三个点），提供以下入口：
+
+| 菜单 | 行为 |
+| --- | --- |
+| 注册 / 登录 | 在 App 内置 WebView 打开 `/register` |
+| 管理后台 | 在 App 内置 WebView 打开 `/admin` |
+| 联机与账号设置… | 配置局域网访问与 App 注册管理员开关，并显示/复制局域网地址 |
+| 在浏览器中打开 | 用系统浏览器打开游戏主页、注册页或管理后台 |
+| 刷新 | 重新加载当前 WebView 页面 |
+
+因为账号 Token 保存在同源 `localStorage` 里，在 App 内置 WebView 打开
+`/register`、`/admin`，以及管理页面里的 `/mobs`、`/unique` 等链接时会沿用当前登录态，
+不需要重新登录；按返回键可以回到游戏页面。系统浏览器有独立的 `localStorage`，
+从菜单"在浏览器中打开"进入注册页/管理后台时需要用账号密码重新登录。
+
+`/admin` 会读取同源 Token 调用管理接口；这个账号是否具有管理员权限仍由服务端
+`guests.is_admin` 检查，页面外壳公开但普通账号只能得到 403。
+
+## 局域网联机
+
+"联机与账号设置"中的 **允许局域网访问** 会把本地 Node 服务从 `127.0.0.1` 改为
+`0.0.0.0`，并重启服务（`serve.mjs --host 0.0.0.0`）。开启后：
+
+- App 自己仍然使用 `http://localhost:8490/`，不受影响；
+- 同一 Wi-Fi 下的其他设备用浏览器访问手机局域网 IPv4 地址（对话框和 ActionBar 副标题会显示
+  `http://<手机IP>:8490/`；可点"复制地址"）；
+- 其他玩家可以在浏览器里沿用 `main` 的 Local guest 或打开 `/register` 注册账号游玩；
+- 本机 Android 10 上 `serve.mjs` 的 WebSocket Origin 校验按请求的 Host/Origin 判断，
+  通过局域网 IP 访问时页面和 WebSocket 都跟随该地址；
+- 默认关闭，避免在公共 Wi-Fi 下无意暴露注册/管理页面。建议只在可信家庭/局域网开启。
+
+设置保存在 `filesDir/florrio-world/lan-enabled`，服务进程与 Activity 进程都直接读取
+这个小文件（不使用可能被多进程缓存的 SharedPreferences）。开关变化后会重启本地服务，
+Activity 等 `/world/health` 恢复后刷新 WebView。
+
+局域网访问只提供浏览器页面；其他玩家暂时不需要、也没有 Android 客户端。App 与 App
+之间的直连方案见文末"后续方案"。
+
+## 账号注册与 App 管理员
+
+`main` 的账号页 `/register` 支持注册、登录、重设密码；无账号时 bootstrap 读取
+`/world/accounts/policy`，按 `allowGuests` 使用 Local guest，不强制登录。
+App 的"注册 / 登录"入口打开的就是这个页面。
+
+App 设置里的 **App 内注册的账号默认成为管理员**（默认开启）用于设备所有者：
+
+- App 启动 Node 时设置环境变量 `FLORRIO_APP_ADMIN_REGISTRATIONS=1`，并把同样的变量
+  传给 `world_host`；
+- `tools/client/serve.mjs` 在代理 `/world/` 请求时，只有原始 TCP 来源确实是回环地址
+  （127.0.0.1 / ::1）才添加内部请求头 `X-Florrio-App-Client: 1`；客户端自己伪造的
+  同名头会被删除；
+- `world_host` 只在环境变量开启且该头存在时，把本次 `/world/accounts/register`
+  创建的账号写成 `is_admin=1`；
+- 局域网浏览器从手机 IP 访问时不是回环连接，因此即使功能开启，局域网玩家注册的账号仍是普通账号；
+- 关闭这个开关后需要重启本地服务，之后新注册的账号不再自动成为管理员；已有的管理员
+  不会被降级（可在管理后台/数据库调整）。
+
+这是"设备所有者用 App 注册的账号默认管理"的简化实现。它信任本机回环来源，因此理论上
+本机其他能访问 `127.0.0.1:8490` 的应用也能触发同样的注册路径；如需要更强隔离，可以后续
+改成由 App 注入一次性 token 或在服务端增加显式的管理员授权机制。这个功能默认只安装在
+用户自己的手机，且可以在设置里关闭。
+
+## 本地服务看门狗
+
+除了 Node 进程退出时重启 Node 的原有逻辑，App 还增加了 C++ 后端健康检查：
+
+- 每 5 秒检查一次 `http://127.0.0.1:8490/world/health`；连续 3 次失败就销毁 Node 进程，
+  由 Node 看门狗重启 `serve.mjs` 和 `world_host`；
+- 首次启动等待 `/world/health` 返回 200 后才加载 WebView，避免账号策略接口先于后端就绪
+  导致 "Account policy unavailable"；
+- 菜单里的"刷新"可以在服务恢复后重新加载页面。运行日志仍走 `adb logcat -s FlorrioWorld`。
 
 ## 保活模式（"代理壳"）
 
@@ -114,6 +191,9 @@ assets/runtime/
 - `START_STICKY`、`stopWithTask="false"`，Activity 进程被回收不会带走服务器进程；
 - 持有 partial WakeLock，防止 CPU 在锁屏后立即休眠（会增加耗电）；
 - Node 进程由该服务进程拉起，并带看门狗：Node 退出时按 2 秒间隔重试，最多 5 次；
+  后端 `/world/health` 连续失败 3 次也会触发 Node 重启；
+- 打开 App 会再次向服务发送 start intent；服务收到时调用 `ensureStarted`，
+  可在服务被回收或看门狗放弃后重新拉起本地服务；设置变化则发送 `ACTION_RESTART`；
 - 如果某些 ROM 拒绝启动前台服务，Activity 会退回到本进程直接启动服务器。
 
 设置 → 应用 → Florrio World → 电池 / 后台限制，设为"无限制"会明显提高国产 ROM 下的存活率。
@@ -167,13 +247,66 @@ adb logcat -s FlorrioWorld
 [serve] Local C++ backend; runtime JS ...
 ```
 
+## 与上游代码的最小改动
+
+APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-apk.yml` 和
+`tools/android-apk/prepare-runtime.py` 中；为了满足 App 内注册、联机和管理员需求，
+`main` 分支上额外改了三处小逻辑：
+
+- `tools/client/serve.mjs`：在代理 `/world/` 请求时，如果环境变量
+  `FLORRIO_APP_ADMIN_REGISTRATIONS=1` 且 TCP 来源是回环地址，向内部请求添加
+  `X-Florrio-App-Client: 1`（并删除客户端伪造的同名头）；
+- `server/net/host.cpp`、`server/net/account_routes.*`：读取该开关和请求头，把
+  "本次注册是否由 App 发起"传给账号注册处理；
+- `server/store/guests.*`：`register_account` 增加可选的 `admin` 参数，写入
+  `guests.is_admin`。
+
+以上改动默认关闭（没有环境变量时行为与上游完全一致）。其他游戏逻辑、客户端算法和
+服务端协议没有改动。
+
+## 后续方案：App 与 App 直连（本轮只评估，不实现）
+
+当前"局域网联机"是一台手机上的 App 作为主机，其他玩家用浏览器访问。App 与 App
+直连可以考虑以下阶段：
+
+1. **加入方 App 加载主机 URL（可行性高）**：加入方只提供一个"加入局域网"入口，输入或
+   扫描到 `http://<主机IP>:8490/` 后，直接让 WebView 打开该地址，甚至不启动本机
+   `node`/`world_host`。服务端协议、账号页、联机和管理页都不需要改，主机 App 只需保持
+   `0.0.0.0` 监听。账号 Token 属于主机 origin 的 `localStorage`，加入方切换主机时需要
+   重新登录，这是客户端存储模型决定的。
+2. **发现主机（可行性中等）**：最可靠的是二维码/手动输入"IP:端口"；其次是 Android NSD
+   （mDNS）或 UDP 广播，后者可能需要 `WifiManager.MulticastLock` 并受路由器
+   AP 隔离/组播限制；Wi-Fi Direct/蓝牙需要额外权限和配对流程，复杂度明显更高。
+3. **安全与身份（需要设计）**：当前是可信局域网内的明文 HTTP，适合家庭网络；若做
+   正式 App 直连，建议主机生成一次性邀请码或自签 TLS，并禁止把 App 管理员自动授予
+   加入方。加入方注册的账号应保持普通账号，管理员只由主机 App 侧授予。
+4. **自动发现/联机房间/云中转（低优先级）**：需要额外的发现协议、房间状态、NAT
+   穿透或中继服务，属于后续版本，不在本次范围内。
+
+结论：以"主机 App 保持 `0.0.0.0` 监听 + 加入方 App 直接 WebView 打开主机地址"为最小
+可行方案，不需要改协议；自动发现和身份/加密需要额外开发。本轮不实现这些功能，只保留
+当前局域网浏览器访问的主机模式。
+
 ## 已知边界
 
 - 只支持 `arm64-v8a`；不支持 32 位设备、x86 模拟器。
-- 这是原型：没有图标以外的启动页、没有设置界面，也不修改上游的核心逻辑。
+- 这是原型：顶部 ActionBar 占用少量高度，没有独立启动页；仅对上游做了上面列出的
+  最小适配，其余核心玩法逻辑未改。
 - 首次启动需要解压约 37 MB 资源和 Termux 运行时；旧设备可能耗时几十秒。
+- 局域网联机默认关闭；开启后是明文 HTTP，账号/管理页面暴露给局域网，请只在可信网络使用。
+- App 内注册自动管理员默认开启，依赖 App 进程的回环来源标记；本机其他能访问
+  `127.0.0.1:8490` 的应用理论上也能触发同一注册路径，如不信任本机环境请关闭该开关或
+  后续改成一次性 token。
+- 局域网浏览器用户注册的是普通账号；管理员需要由主机 App 侧创建或由现有管理员授予。
+- App 与 App 直连、自动发现、房间/中继均未实现，仅见上面的可行性说明。
+- `world_host` 当前按"不要 strip"的要求保留 debug 信息，APK 约 85 MB；安装后解压出的
+  native 库会更大，存储紧张时后续可以改用 `c++_shared` 或 strip。
 - Bundle 的 Termux 二进制期望 Android 7+（minSdk 24）。版本化 SONAME 会被重命名（例如
   `libcrypto.so.4` → `libcrypto4.so`），并通过 `patchelf` 改写所有 `DT_NEEDED` 与 `$ORIGIN` rpath。
+- `world_host` 通过 App 私有目录里的符号链接指向 `nativeLibraryDir` 中的可执行文件；
+  Android 10 已实测可用。部分 Android 11+ 的 FUSE/SELinux 行为更严格，如果后续遇到
+  `world_host` 无法执行，可把 `serve.mjs` 的 native binary 路径改为环境变量覆盖，
+  避免私有目录符号链接。
 - NDK 的 sysroot 里有 `libc++_shared.so`，但 Android 系统里没有它；脚本会从 Termux 的 `libc++`
   包把它打进 jniLibs（否则 Node/ICU 启动会报 `library "libc++_shared.so" not found`）。
 - Node 的 OpenSSL 默认配置路径编译成了 Termux 的 `/data/data/com.termux/files/usr/etc/tls/openssl.cnf`。

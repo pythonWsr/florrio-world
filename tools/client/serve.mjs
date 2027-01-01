@@ -17,6 +17,9 @@ import {
   contentSecurityPolicy,
 } from './resources.mjs';
 
+const isLoopbackAddress = (address) =>
+  address === '127.0.0.1' || address === '::1' || address === '::ffff:127.0.0.1';
+
 export async function startWorldHost({
   host = '127.0.0.1',
   port = 0,
@@ -150,13 +153,24 @@ export async function startWorldHost({
         response.writeHead(503).end('Local backend unavailable');
         return;
       }
+      // The Android app's WebView talks to loopback.  Mark those requests so
+      // the account route can optionally grant app registrations admin rights.
+      // Never trust a client-supplied header.
+      const upstreamHeaders = { ...request.headers };
+      delete upstreamHeaders['x-florrio-app-client'];
+      if (
+        process.env.FLORRIO_APP_ADMIN_REGISTRATIONS === '1' &&
+        isLoopbackAddress(request.socket.remoteAddress)
+      ) {
+        upstreamHeaders['x-florrio-app-client'] = '1';
+      }
       const upstream = http.request(
         {
           hostname: '127.0.0.1',
           port: backendPort,
           path: request.url,
           method: request.method,
-          headers: request.headers,
+          headers: upstreamHeaders,
         },
         (incoming) => {
           incoming.on('error', () => response.destroy());

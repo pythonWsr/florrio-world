@@ -25,6 +25,7 @@ public class KeepAliveService extends Service {
     private static final String CHANNEL_ID = "florrio_keepalive";
     private static final int NOTIFICATION_ID = 8490;
     static final String ACTION_STOP = "cn.acombcom.florr.action.STOP_KEEPALIVE";
+    static final String ACTION_RESTART = "cn.acombcom.florr.action.RESTART_KEEPALIVE";
 
     private PowerManager.WakeLock wakeLock;
 
@@ -49,6 +50,18 @@ public class KeepAliveService extends Service {
             stopSelf();
             return START_NOT_STICKY;
         }
+        if (intent != null && ACTION_RESTART.equals(intent.getAction())) {
+            // App settings changed (LAN listening / app admin registration).
+            // The node monitor relaunches the process and re-reads the files.
+            new Thread(() -> ServerManager.restartServer(getApplicationContext()),
+                    "florrio-keepalive-restart").start();
+            return START_STICKY;
+        }
+        // Opening the Activity also delivers a start intent.  Recover a server
+        // that has given up after repeated restarts, or was stopped while the
+        // Activity was in the background.
+        new Thread(() -> ServerManager.ensureStarted(getApplicationContext()),
+                "florrio-keepalive-ensure").start();
         return START_STICKY;
     }
 

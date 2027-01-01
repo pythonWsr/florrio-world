@@ -1,15 +1,23 @@
 package cn.acombcom.florr;
 
-import android.Manifest;
+import android.app.ActionBar;
 import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
+import android.view.Menu;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
@@ -19,12 +27,23 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.CheckBox;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
+import android.widget.Toast;
+
+import java.net.Inet4Address;
+import java.net.InetAddress;
+import java.net.NetworkInterface;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FlorrioWorld";
     private static final int NOTIFICATION_PERMISSION_REQUEST = 8491;
+    private static final String LOCAL_ORIGIN = "http://localhost:" + ServerManager.PORT;
 
     private WebView webView;
     private TextView statusView;
@@ -36,18 +55,76 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
 
         buildUi();
+        ActionBar actionBar = getActionBar();
+        if (actionBar != null) {
+            actionBar.setTitle(getTitle());
+        }
+        updateLanSubtitle();
 
         if (BuildConfig.KEEP_ALIVE) {
-            // The game server lives in the :keepalive process.  Keeping the
-            // server out of this process lets the Activity be recreated or
-            // killed without stopping the local service.
-            startKeepAliveService();
+            startKeepAliveService(null);
             requestNotificationPermission();
         }
-
         startLocalServer();
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        updateLanSubtitle();
+        // Returning to the app should make sure the local server is alive
+        // again, even if the foreground service was recycled in the meantime.
+        if (BuildConfig.KEEP_ALIVE) {
+            startKeepAliveService(null);
+        } else {
+            new Thread(() -> ServerManager.ensureStarted(getApplicationContext()),
+                    "florrio-resume-ensure").start();
+        }
+    }
+
+    @Override
+    public boolean onCreateOptionsMenu(Menu menu) {
+        getMenuInflater().inflate(R.menu.main, menu);
+        return true;
+    }
+
+    @Override
+    public boolean onOptionsItemSelected(MenuItem item) {
+        int id = item.getItemId();
+        if (id == R.id.action_register) {
+            openLocalPage("/register");
+            return true;
+        }
+        if (id == R.id.action_admin) {
+            openLocalPage("/admin");
+            return true;
+        }
+        if (id == R.id.action_lan_settings) {
+            showSettingsDialog();
+            return true;
+        }
+        if (id == R.id.action_browser_game) {
+            openInBrowser("/");
+            return true;
+        }
+        if (id == R.id.action_browser_register) {
+            openInBrowser("/register");
+            return true;
+        }
+        if (id == R.id.action_browser_admin) {
+            openInBrowser("/admin");
+            return true;
+        }
+        if (id == R.id.action_reload) {
+            if (webView != null) {
+                webView.reload();
+            }
+            return true;
+        }
+        return super.onOptionsItemSelected(item);
     }
 
     private void buildUi() {
@@ -144,7 +221,7 @@ public class MainActivity extends Activity {
         }
         statusView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
-        webView.loadUrl("http://localhost:" + ServerManager.PORT + "/");
+        webView.loadUrl(LOCAL_ORIGIN + "/");
     }
 
     private void showError(String message) {
@@ -155,7 +232,7 @@ public class MainActivity extends Activity {
         String details = ServerManager.getLastError();
         StringBuilder text = new StringBuilder();
         text.append(message).append('\n');
-        text.append("请使用 adb logcat -s FlorrioWorld 查看日志。");
+        text.append("请使用 adb logcat -s FlorrioWorld 查看日志，或通过右上角菜单刷新/打开浏览器页面。");
         if (details != null && !details.isEmpty()) {
             text.append("\n\n").append(details);
         }
@@ -166,8 +243,11 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void startKeepAliveService() {
+    private void startKeepAliveService(String action) {
         Intent intent = new Intent(this, KeepAliveService.class);
+        if (action != null) {
+            intent.setAction(action);
+        }
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 startForegroundService(intent);
@@ -186,11 +266,192 @@ public class MainActivity extends Activity {
 
     private void requestNotificationPermission() {
         if (Build.VERSION.SDK_INT >= 33
-                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
                 != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},
                     NOTIFICATION_PERMISSION_REQUEST);
         }
+    }
+
+    private void openLocalPage(String path) {
+        if (webView == null) {
+            return;
+        }
+        if (statusView != null) {
+            statusView.setVisibility(View.GONE);
+        }
+        webView.setVisibility(View.VISIBLE);
+        webView.loadUrl(LOCAL_ORIGIN + path);
+    }
+
+    private void openInBrowser(String path) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW,
+                    Uri.parse(LOCAL_ORIGIN + path)));
+        } catch (RuntimeException error) {
+            Log.w(TAG, "No browser available", error);
+            Toast.makeText(this, "无法打开浏览器", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void showSettingsDialog() {
+        LinearLayout layout = new LinearLayout(this);
+        layout.setOrientation(LinearLayout.VERTICAL);
+        int padding = dp(20);
+        layout.setPadding(padding, dp(8), padding, 0);
+
+        CheckBox lanBox = new CheckBox(this);
+        lanBox.setText("允许局域网访问（监听 0.0.0.0）");
+        lanBox.setChecked(AppSettings.lanEnabled(this));
+        layout.addView(lanBox);
+
+        CheckBox adminBox = new CheckBox(this);
+        adminBox.setText("App 内注册的账号默认成为管理员");
+        adminBox.setChecked(AppSettings.appAdminEnabled(this));
+        layout.addView(adminBox);
+
+        TextView info = new TextView(this);
+        info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        info.setPadding(0, dp(12), 0, 0);
+        info.setText(lanInfoText());
+        layout.addView(info);
+
+        new AlertDialog.Builder(this)
+                .setTitle("联机与账号设置")
+                .setView(layout)
+                .setPositiveButton("应用并重启服务",
+                        (DialogInterface.OnClickListener) (dialog, which) ->
+                                applySettings(lanBox.isChecked(), adminBox.isChecked()))
+                .setNegativeButton("取消", null)
+                .setNeutralButton("复制地址",
+                        (DialogInterface.OnClickListener) (dialog, which) ->
+                                copyLanAddress())
+                .show();
+    }
+
+    private String lanInfoText() {
+        List<String> urls = localUrls();
+        StringBuilder text = new StringBuilder();
+        if (urls.isEmpty()) {
+            text.append("未检测到局域网 IPv4 地址，请先连接 Wi-Fi。");
+        } else {
+            text.append("局域网访问地址：\n");
+            for (String url : urls) {
+                text.append(url).append('\n');
+            }
+        }
+        text.append("\n其他玩家在同一 Wi-Fi 下用浏览器打开上面的地址即可注册和游玩。\n");
+        text.append("开启后请只在可信网络中保留此设置。\n");
+        text.append("应用设置会重启本地服务并刷新当前页面。");
+        return text.toString();
+    }
+
+    private void copyLanAddress() {
+        List<String> urls = localUrls();
+        if (urls.isEmpty()) {
+            Toast.makeText(this, "未检测到局域网地址", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
+        if (clipboard == null) {
+            return;
+        }
+        clipboard.setPrimaryClip(ClipData.newPlainText("Florrio World LAN", urls.get(0)));
+        Toast.makeText(this, "已复制局域网地址", Toast.LENGTH_SHORT).show();
+    }
+
+    private void applySettings(boolean lanEnabled, boolean appAdminEnabled) {
+        AppSettings.setLanEnabled(this, lanEnabled);
+        AppSettings.setAppAdminEnabled(this, appAdminEnabled);
+        updateLanSubtitle();
+        if (BuildConfig.KEEP_ALIVE) {
+            startKeepAliveService(KeepAliveService.ACTION_RESTART);
+        } else {
+            new Thread(() -> ServerManager.restartServer(getApplicationContext()),
+                    "florrio-settings-restart").start();
+        }
+        waitForServerRestart();
+    }
+
+    private void waitForServerRestart() {
+        Thread waiter = new Thread(() -> {
+            // Wait for the old server to go away before waiting for the new
+            // one.  This is normally a short window.
+            long deadline = System.currentTimeMillis() + 15000L;
+            while (System.currentTimeMillis() < deadline && ServerManager.isServerHealthy()) {
+                try {
+                    Thread.sleep(200L);
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    return;
+                }
+            }
+            boolean ready = ServerManager.waitUntilReady(60000L);
+            runOnUiThread(() -> {
+                if (destroyed) {
+                    return;
+                }
+                if (ready) {
+                    if (webView != null) {
+                        webView.reload();
+                    }
+                    Toast.makeText(this, "设置已应用", Toast.LENGTH_SHORT).show();
+                } else {
+                    showError("服务重启后仍未就绪。");
+                }
+            });
+        }, "florrio-settings-wait");
+        waiter.setDaemon(true);
+        waiter.start();
+    }
+
+    private void updateLanSubtitle() {
+        ActionBar actionBar = getActionBar();
+        if (actionBar == null) {
+            return;
+        }
+        if (!AppSettings.lanEnabled(this)) {
+            actionBar.setSubtitle("仅本机");
+            return;
+        }
+        List<String> urls = localUrls();
+        if (urls.isEmpty()) {
+            actionBar.setSubtitle("局域网已开启（未检测到 IPv4 地址）");
+        } else {
+            actionBar.setSubtitle("局域网 " + urls.get(0));
+        }
+    }
+
+    private List<String> localUrls() {
+        List<String> preferred = new ArrayList<>();
+        List<String> others = new ArrayList<>();
+        try {
+            for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
+                if (!network.isUp() || network.isLoopback()) {
+                    continue;
+                }
+                for (InetAddress address : Collections.list(network.getInetAddresses())) {
+                    if (!(address instanceof Inet4Address)) {
+                        continue;
+                    }
+                    if (address.isLoopbackAddress() || address.isLinkLocalAddress()) {
+                        continue;
+                    }
+                    String url = "http://" + address.getHostAddress() + ":" + ServerManager.PORT + "/";
+                    if (address.isSiteLocalAddress()) {
+                        if (!preferred.contains(url)) {
+                            preferred.add(url);
+                        }
+                    } else if (!others.contains(url)) {
+                        others.add(url);
+                    }
+                }
+            }
+        } catch (Exception error) {
+            Log.w(TAG, "Unable to enumerate LAN addresses", error);
+        }
+        preferred.addAll(others);
+        return preferred;
     }
 
     @Override
