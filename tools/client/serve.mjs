@@ -180,14 +180,7 @@ export async function startWorldHost({
             incoming.destroy();
             return;
           }
-          const responseHeaders = { ...incoming.headers };
-          if (route === '/world/health' && process.env.FLORRIO_APP_SERVER_MODE) {
-            // Lets an Android app tell whether the healthy server on the fixed
-            // port belongs to itself, the keep-alive service or the standalone
-            // proxy-shell APK (which shares the port but not the package).
-            responseHeaders['x-florrio-server-mode'] = process.env.FLORRIO_APP_SERVER_MODE;
-          }
-          response.writeHead(incoming.statusCode, responseHeaders);
+          response.writeHead(incoming.statusCode, incoming.headers);
           incoming.pipe(response);
         },
       );

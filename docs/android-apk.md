@@ -18,22 +18,23 @@ GitHub Actions 工作流 `.github/workflows/build-termux-apk.yml` 一次构建�
 | --- | --- |
 | `florrio-world-plain-debug.apk` | 原样模式：服务器进程和 WebView 在同一个应用进程里，退到后台后仍可能被系统回收。 |
 | `florrio-world-keepalive-debug.apk` | 保活模式：本地服务器运行在独立的 `:keepalive` 进程 + 前台服务里，带持久通知，Android 不容易把整个游戏服务器杀掉。 |
-| `florrio-world-shell-debug.apk` | 独立代理壳：包名 `cn.acombcom.florr.shell`，可与游戏 APK 同时安装；只运行本地服务器，不内嵌 WebView，供浏览器或游戏 App 连接。 |
+| `florrio-world-shell-debug.apk` | 代理壳（VPN）：不内嵌 WebView；首次启动请求 VPN 权限，用 `VpnService` + 前台服务运行本地服务器，供系统浏览器游玩。 |
 
 三个 APK：
 
-- plain / keepalive 的包名相同：`cn.acombcom.florr`，可以互相覆盖升级并保留 `data/local/` 存档，但不能同时安装；
-- shell 使用不同包名 `cn.acombcom.florr.shell`，可以和 plain/keepalive 同时安装，但它的存档、账号和设置在自己的应用目录里；
+- 三个 APK 的包名都相同：`cn.acombcom.florr`，可以互相覆盖升级并保留 `data/local/` 存档，但不能同时安装；
 - 三者使用同一个签名密钥，便于统一发布；
-- shell 是真正独立的"代理壳"：它不依赖 WebView，也不和游戏 App 共用进程，退出游戏 App 不会带走代理壳的前台服务。
+- shell 是"代理壳（VPN）"构建，不是可与游戏 APK 同时安装的 companion：它替换游戏 APK，但共享同一份存档、账号和设置；它不内嵌 WebView，只提供本地服务器和浏览器入口；
+- shell 的 VPN 只用于让 Android 把进程视为活动 VPN、提高后台存活率；VPN 路由只包含一个不用的测试地址，不接管日常网络流量。
 
-工作流会在上传前检查包名、`libnode.so` / `libworld_host.so` 是否存在，以及三个 APK 的签名证书是否一致。
+工作流会在上传前检查包名、`libnode.so` / `libworld_host.so` 是否存在、代理壳 APK 的
+`android.net.VpnService` / `BIND_VPN_SERVICE` 声明，以及三个 APK 的签名证书是否一致。
 
 Artifact 名称：
 
 - `florrio-world-debug-apk`：原样模式；
 - `florrio-world-keepalive-debug-apk`：保活模式；
-- `florrio-world-shell-debug-apk`：独立代理壳；
+- `florrio-world-shell-debug-apk`：代理壳（VPN）；
 - `florrio-world-apk-checksums`：SHA256 校验文件。
 
 ## 工作流触发
@@ -112,10 +113,6 @@ IPv4 地址的同时会在 `[::1]:8490` 上起一个 TCP 转发到同一端口�
 因此 `http://localhost:8490/` 在 IPv4/IPv6 两种解析下都能用，WebView 的 `localStorage` 来源
 （`localhost`）也不会因为改用 `127.0.0.1` 而丢失。
 
-Node 会设置 `FLORRIO_APP_SERVER_MODE=app`（独立代理壳为 `shell`），`/world/health` 的响应头
-`X-Florrio-Server-Mode` 会带回这个值。游戏 App 用它判断当前端口上的服务器是不是代理壳：
-代理壳正在运行时，游戏 App 会直接复用它的服务器，不再启动自己的 Node。
-
 `runtime-version.txt` 指纹控制是否重新解压资源，所以仓库提交更新后不需要修改 Gradle 的版本号
 也能拿到新资源。
 
@@ -130,6 +127,9 @@ Activity 顶部有 ActionBar 溢出菜单（三个点），提供以下入口：
 | 联机与账号设置… | 配置局域网访问与 App 注册管理员开关，并显示/复制局域网地址 |
 | 在浏览器中打开 | 用系统浏览器打开游戏主页、注册页或管理后台 |
 | 刷新 | 重新加载当前 WebView 页面 |
+
+代理壳（VPN）构建没有内置 WebView：注册/登录、管理后台和游戏都通过系统浏览器打开；
+最后一项菜单变成「重新授权 VPN」，用于重新发起 VPN 授权并启动代理壳服务。
 
 如果系统 WebView 太旧，App 会自动进入"浏览器兼容模式"：以下菜单里的注册/管理/刷新会改为
 在系统浏览器打开，游戏也在浏览器中打开，详见下一节。
@@ -252,31 +252,27 @@ App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员
 设置 → 应用 → Florrio World → 电池 / 后台限制，设为"无限制"会明显提高国产 ROM 下的存活率。
 本原型不做开机自启、也不做 JobScheduler/双进程互相拉起。
 
-## 独立代理壳 APK
+## 代理壳（VPN）构建
 
-`florrio-world-shell-debug.apk`（包名 `cn.acombcom.florr.shell`）是额外的独立服务器 App：
+`florrio-world-shell-debug.apk` 与另外两个 APK **使用同一个包名 `cn.acombcom.florr` 和同一签名**，
+只是构建模式不同。安装它会覆盖游戏 APK（不能同时安装），但 `data/local/`、账号和设置全部保留。
 
-- 可以和平常的游戏 APK 同时安装；它不创建 WebView，Activity 只显示服务器状态和本机/局域网地址，
-  关闭界面（甚至划掉任务）后，`KeepAliveService` 仍以 `:keepalive` 前台服务 + 持久通知运行；
-- 首次启动同样解压运行时资源到代理壳自己的 `filesDir/florrio-world/`；
-- 默认只监听 `127.0.0.1`；在代理壳菜单的"联机与账号设置"里开启局域网后监听 `0.0.0.0`；
-- 本机浏览器访问 `http://localhost:8490/`，局域网设备访问代理壳显示的
-  `http://<手机IP>:8490/`；
-- 代理壳有自己独立的存档和账号（在代理壳应用目录里），不会和游戏 App 的数据混用。
-
-游戏 APK（plain/keepalive）启动时会先检查 `127.0.0.1:8490`：如果代理壳已经在运行，就直接复用
-它的服务器，不再启动自己的 Node，ActionBar 会显示"使用代理壳服务器"。此时游戏 App 里的
-"联机与账号设置"只影响它自己的服务器，代理壳的局域网/管理员设置需要在代理壳 App 里修改。
-
-注意端口只有一个：
-
-- 如果游戏 App 自己的保活服务已经在运行，再启动代理壳，代理壳会在状态页提示 8490 被占用；
-  先在通知栏点游戏 App 的"停止"，再打开代理壳即可；
-- 反过来如果先启动代理壳，游戏 App 会复用它；
-- 代理壳停止后，游戏 App 下次启动会回到自己的服务器和数据。
-
-这种情况下不能用 `adb am force-stop` 之类的方式"重启代理壳"，否则会同时停掉前台服务；
-正常结束请在通知栏点"停止"。
+- 不创建 WebView；Activity 只显示服务器状态、VPN 状态和本机/局域网地址，游戏请用系统浏览器打开；
+- 启动时先调用 `VpnService.prepare()` 请求 VPN 授权。用户同意后，`KeepAliveService`
+  （`:keepalive` 进程 + 前台服务 + 持久通知）建立 VPN，再启动 Node；
+- VPN 只添加 `10.111.0.2/32` 一条不用的测试路由，不接管默认流量、不修改 DNS；它只是让 Android
+  把 App 当成活动 VPN，从而明显降低后台进程被系统回收的概率；
+- 状态页和持久通知显示 VPN 是否已连接。VPN 被系统或其他 VPN 撤销时，`onRevoke()` 会关闭 tun
+  并更新状态，可从菜单「重新授权 VPN」重试；
+- 拒绝 VPN 授权时不会启动本地服务器，页面会提示；可在同一菜单重新授权；
+- 和 plain/keepalive 共用 `filesDir/florrio-world/` 里的存档、账号和运行时，不需要迁移数据；
+- 默认只监听 `127.0.0.1`；在菜单「联机与账号设置」里开启局域网后监听 `0.0.0.0`，本机浏览器访问
+  `http://localhost:8490/`，其他设备访问 `http://<手机IP>:8490/`；
+- Android 同一时间只允许一个活动 VPN。设备上如果还有别的 VPN，本构建建立 VPN 时可能将其替换或
+  触发系统提示；这也会影响该 VPN 的连接；
+- 要回到内置 WebView 模式，直接安装 plain 或 keepalive APK 覆盖即可；VPN 授权会保留，但在这些
+  构建里不会再建立 VPN；
+- 正常结束服务请在通知栏点「停止」。`adb shell am force-stop` 会连同 VPN 和服务一起停掉。
 
 ## 签名
 
@@ -317,6 +313,10 @@ aapt dump badging dist/florrio-world-plain-debug.apk | grep -E 'package:|native-
 adb install -r dist/florrio-world-plain-debug.apk
 adb logcat -s FlorrioWorld
 ```
+
+代理壳（VPN）构建覆盖安装同一包名后，首次启动会弹出系统 VPN 授权；同意后日志中应出现
+`KeepAliveService` / `Shell VPN established`，状态页显示“VPN：已连接”。如果被拒绝，服务器不会启动，
+可用菜单「重新授权 VPN」重试。
 
 正常情况下可以看到：
 
@@ -381,10 +381,9 @@ APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-ap
 - Android System WebView 低于 Chrome/100 时，App 自动改用系统浏览器；WebView 版本较新
   但页面加载失败、渲染进程崩溃或客户端初始化失败时，也会自动回退（见"WebView 兼容与自动回退"）。
   浏览器可使用，WebView 需更新/修复后才能恢复内置体验。
-- 独立代理壳使用自己的包名和存档目录；如果之前一直用游戏 App 的本地数据，换成代理壳相当于
-  新存档，反之亦然。需要把原来的 `filesDir/florrio-world/data/local/` 迁移过去时，可以用
-  root/adb 复制（未 root 的设备无法直接访问该私有目录）。代理壳不依赖系统 WebView，但首次启动
-  仍要解压资源、启动 Node 和前台服务。
+- 三个 APK 包名相同，不能同时安装；代理壳（VPN）只是浏览器服务器构建，数据与游戏 APK 共用。
+  它必须获得 VPN 授权，并会占用系统 VPN 通道；系统/其他 VPN 撤销授权后 VPN 会断开，需要重新
+  授权。没有 VPN 授权时不会启动本地服务器。
 - `world_host` 当前按"不要 strip"的要求保留 debug 信息，APK 约 85 MB；安装后解压出的
   native 库会更大，存储紧张时后续可以改用 `c++_shared` 或 strip。
 - Bundle 的 Termux 二进制期望 Android 7+（minSdk 24）。版本化 SONAME 会被重命名（例如

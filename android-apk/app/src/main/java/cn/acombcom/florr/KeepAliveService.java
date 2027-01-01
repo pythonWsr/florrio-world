@@ -9,8 +9,9 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
 import android.graphics.drawable.Icon;
+import android.net.VpnService;
 import android.os.Build;
-import android.os.IBinder;
+import android.os.ParcelFileDescriptor;
 import android.os.PowerManager;
 import android.util.Log;
 
@@ -20,7 +21,7 @@ import android.util.Log;
  * WebView Activity process.  A persistent notification keeps Android from
  * treating the app as an ordinary cached background process.
  */
-public class KeepAliveService extends Service {
+public class KeepAliveService extends VpnService {
     private static final String TAG = "FlorrioWorld";
     private static final String CHANNEL_ID = "florrio_keepalive";
     private static final int NOTIFICATION_ID = 8490;
@@ -28,6 +29,8 @@ public class KeepAliveService extends Service {
     static final String ACTION_RESTART = "cn.acombcom.florr.action.RESTART_KEEPALIVE";
 
     private PowerManager.WakeLock wakeLock;
+    private ParcelFileDescriptor vpnInterface;
+    private boolean vpnConnected;
 
     @Override
     public void onCreate() {
@@ -35,6 +38,9 @@ public class KeepAliveService extends Service {
         createNotificationChannel();
         acquireWakeLock();
         startInForeground();
+        if (BuildConfig.SERVER_ONLY) {
+            ensureShellVpn();
+        }
         new Thread(() -> {
             Log.i(TAG, "KeepAliveService is preparing the local server");
             ServerManager.ensureStarted(getApplicationContext());
@@ -45,10 +51,14 @@ public class KeepAliveService extends Service {
     public int onStartCommand(Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             Log.i(TAG, "Stopping keep-alive service and local server");
+            closeShellVpn(false);
             ServerManager.stop();
             stopForeground(Service.STOP_FOREGROUND_REMOVE);
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (BuildConfig.SERVER_ONLY) {
+            ensureShellVpn();
         }
         if (intent != null && ACTION_RESTART.equals(intent.getAction())) {
             // App settings changed (LAN listening / app admin registration).
@@ -72,14 +82,94 @@ public class KeepAliveService extends Service {
     }
 
     @Override
-    public IBinder onBind(Intent intent) {
-        return null;
+    public void onDestroy() {
+        closeShellVpn(false);
+        releaseWakeLock();
+        super.onDestroy();
     }
 
     @Override
-    public void onDestroy() {
-        releaseWakeLock();
-        super.onDestroy();
+    public void onRevoke() {
+        Log.w(TAG, "Shell VPN was revoked by the system or another VPN");
+        closeShellVpn(true);
+        super.onRevoke();
+    }
+
+    /**
+     * The proxy-shell build keeps a VpnService alive so that Android treats the
+     * process as an active VPN connection instead of an ordinary background
+     * service.  The tunnel deliberately routes only one dummy address; normal
+     * traffic keeps using the underlying network.  The open tun descriptor is
+     * what keeps the VPN (and therefore the server) alive; no packet handling
+     * is required.
+     */
+    private void ensureShellVpn() {
+        if (!BuildConfig.SERVER_ONLY || vpnInterface != null) {
+            return;
+        }
+        try {
+            Intent openIntent = new Intent(this, MainActivity.class);
+            openIntent.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+            android.app.PendingIntent configureIntent = android.app.PendingIntent.getActivity(
+                    this,
+                    0,
+                    openIntent,
+                    android.app.PendingIntent.FLAG_UPDATE_CURRENT
+                            | android.app.PendingIntent.FLAG_IMMUTABLE);
+            Builder builder = new Builder()
+                    .setSession("Florrio World 代理壳")
+                    .addAddress("10.111.0.1", 32)
+                    .addRoute("10.111.0.2", 32)
+                    .setMtu(1500)
+                    .setConfigureIntent(configureIntent);
+            ParcelFileDescriptor descriptor = builder.establish();
+            if (descriptor == null) {
+                vpnConnected = false;
+                AppSettings.setShellVpnActive(this, false);
+                Log.w(TAG, "Shell VPN establish() returned null");
+                updateNotification();
+                return;
+            }
+            vpnInterface = descriptor;
+            vpnConnected = true;
+            AppSettings.setShellVpnActive(this, true);
+            Log.i(TAG, "Shell VPN established");
+            updateNotification();
+        } catch (RuntimeException error) {
+            vpnInterface = null;
+            vpnConnected = false;
+            AppSettings.setShellVpnActive(this, false);
+            Log.e(TAG, "Unable to establish the shell VPN", error);
+            updateNotification();
+        }
+    }
+
+    private void closeShellVpn(boolean updateNotification) {
+        ParcelFileDescriptor current = vpnInterface;
+        vpnInterface = null;
+        if (current != null) {
+            try {
+                current.close();
+            } catch (java.io.IOException error) {
+                Log.w(TAG, "Could not close the shell VPN", error);
+            }
+        }
+        boolean wasConnected = vpnConnected;
+        vpnConnected = false;
+        if (BuildConfig.SERVER_ONLY) {
+            AppSettings.setShellVpnActive(this, false);
+            if (updateNotification && wasConnected) {
+                updateNotification();
+            }
+        }
+    }
+
+    private void updateNotification() {
+        NotificationManager manager =
+                (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.notify(NOTIFICATION_ID, buildNotification());
+        }
     }
 
     private void startInForeground() {
@@ -108,7 +198,7 @@ public class KeepAliveService extends Service {
                 BuildConfig.SERVER_ONLY ? "Florrio World 代理壳后台运行" : "Florrio World 后台运行",
                 NotificationManager.IMPORTANCE_LOW);
         channel.setDescription(BuildConfig.SERVER_ONLY
-                ? "保持独立的 Florrio World 代理壳服务器在后台运行"
+                ? "保持 Florrio World 代理壳的 VPN 与服务器在后台运行"
                 : "保持本地 Florrio World 游戏服务器在后台运行");
         channel.setShowBadge(false);
         manager.createNotificationChannel(channel);
@@ -141,7 +231,9 @@ public class KeepAliveService extends Service {
                 .setContentTitle(BuildConfig.SERVER_ONLY
                         ? "Florrio World 代理壳" : "Florrio World")
                 .setContentText(BuildConfig.SERVER_ONLY
-                        ? "代理壳服务器正在后台运行（端口 8490）"
+                        ? (vpnConnected
+                        ? "代理壳 VPN 正在后台运行（端口 8490）"
+                        : "代理壳服务器正在后台运行（VPN 未连接）")
                         : "本地游戏服务器正在后台运行")
                 .setContentIntent(contentIntent)
                 .setOngoing(true)

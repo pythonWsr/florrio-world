@@ -11,6 +11,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Bitmap;
+import android.net.VpnService;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -52,6 +53,7 @@ import java.util.regex.Pattern;
 public class MainActivity extends Activity {
     private static final String TAG = "FlorrioWorld";
     private static final int NOTIFICATION_PERMISSION_REQUEST = 8491;
+    private static final int VPN_PERMISSION_REQUEST = 8492;
     private static final String LOCAL_ORIGIN = "http://localhost:" + ServerManager.PORT;
     private static final String LOOPBACK_IP_ORIGIN = "http://127.0.0.1:" + ServerManager.PORT;
     private static final long INITIAL_LOAD_TIMEOUT_MS = 12000L;
@@ -93,6 +95,8 @@ public class MainActivity extends Activity {
     private boolean browserFallbackRequested;
     private String browserFallbackReason = "";
     private boolean shellServerReady;
+    private boolean vpnPromptPending;
+    private boolean vpnPromptDenied;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -102,7 +106,7 @@ public class MainActivity extends Activity {
 
         if (BuildConfig.SERVER_ONLY) {
             // The proxy shell never embeds a WebView; game pages are opened in
-            // the system browser or by the separate game App.
+            // the system browser.
             browserMode = true;
             webViewChromeMajor = 0;
         } else {
@@ -120,10 +124,16 @@ public class MainActivity extends Activity {
         updateLanSubtitle();
 
         if (BuildConfig.KEEP_ALIVE) {
-            startKeepAliveService(null);
-            requestNotificationPermission();
+            if (BuildConfig.SERVER_ONLY) {
+                startShellServiceWithVpnConsent();
+            } else {
+                startKeepAliveService(null);
+                requestNotificationPermission();
+            }
         }
-        startLocalServer();
+        if (!BuildConfig.SERVER_ONLY) {
+            startLocalServer();
+        }
     }
 
     @Override
@@ -136,7 +146,11 @@ public class MainActivity extends Activity {
         // Returning to the app should make sure the local server is alive
         // again, even if the foreground service was recycled in the meantime.
         if (BuildConfig.KEEP_ALIVE) {
-            startKeepAliveService(null);
+            if (BuildConfig.SERVER_ONLY) {
+                startShellServiceWithVpnConsent();
+            } else {
+                startKeepAliveService(null);
+            }
         } else {
             new Thread(() -> ServerManager.ensureStarted(getApplicationContext()),
                     "florrio-resume-ensure").start();
@@ -177,6 +191,12 @@ public class MainActivity extends Activity {
             return true;
         }
         if (id == R.id.action_reload) {
+            if (BuildConfig.SERVER_ONLY) {
+                vpnPromptDenied = false;
+                vpnPromptPending = false;
+                startShellServiceWithVpnConsent();
+                return true;
+            }
             if (browserMode) {
                 openInBrowser("/");
             } else if (webView != null) {
@@ -192,7 +212,8 @@ public class MainActivity extends Activity {
         MenuItem reload = menu.findItem(R.id.action_reload);
         if (reload != null) {
             if (BuildConfig.SERVER_ONLY) {
-                reload.setVisible(false);
+                reload.setVisible(true);
+                reload.setTitle("重新授权 VPN");
             } else {
                 reload.setVisible(true);
                 reload.setTitle(browserMode ? "打开浏览器游戏" : "刷新");
@@ -394,13 +415,6 @@ public class MainActivity extends Activity {
         }
         updateLanSubtitle();
         if (BuildConfig.SERVER_ONLY) {
-            if (!"shell".equals(ServerManager.getServerMode())) {
-                // Do not leave a "server is running" notification around when
-                // the shell could not take over port 8490.
-                stopKeepAliveService();
-                showError("代理壳未能接管本地服务器（端口 " + ServerManager.PORT + " 已被占用）。");
-                return;
-            }
             shellServerReady = true;
             refreshShellStatus();
             return;
@@ -585,6 +599,10 @@ public class MainActivity extends Activity {
         StringBuilder text = new StringBuilder();
         text.append("Florrio World 代理壳正在运行（端口 ")
                 .append(ServerManager.PORT).append("）。\n\n");
+        text.append("VPN：").append(AppSettings.shellVpnActive(this)
+                ? "已连接（系统 VPN 正在保持后台运行）"
+                : "未连接（系统可能会回收后台服务；请用右上角菜单「重新授权 VPN」）")
+                .append("\n\n");
         text.append("本机浏览器：").append(LOCAL_ORIGIN).append("/\n");
         if (AppSettings.lanEnabled(this)) {
             List<String> urls = localUrls();
@@ -599,8 +617,9 @@ public class MainActivity extends Activity {
         } else {
             text.append("局域网访问未开启，可在右上角菜单「联机与账号设置」中开启。\n");
         }
-        text.append("\n游戏 App 打开后会优先使用这个服务器（如果它没有自己的服务器在运行）。\n");
-        text.append("代理壳使用自己应用目录里的存档和账号；停止代理壳后，游戏 App 会回到自己的数据。\n");
+        text.append("\n这是代理壳（VPN）构建：与游戏 APK 使用同一个包名，安装它会替换游戏 APK，"
+                + "但会保留存档和账号。\n");
+        text.append("本构建不含 WebView，请用系统浏览器打开上面的地址游玩。\n");
         text.append("关闭此页面不会停止服务；可在通知栏点「停止」。\n");
         return text.toString();
     }
@@ -645,13 +664,43 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void stopKeepAliveService() {
-        Intent intent = new Intent(this, KeepAliveService.class);
-        intent.setAction(KeepAliveService.ACTION_STOP);
+    private void startShellServiceWithVpnConsent() {
+        if (vpnPromptPending || vpnPromptDenied) {
+            return;
+        }
+        Intent consent = VpnService.prepare(this);
+        if (consent == null) {
+            startLocalServer();
+            requestNotificationPermission();
+            startKeepAliveService(null);
+            return;
+        }
+        vpnPromptPending = true;
         try {
-            startService(intent);
+            startActivityForResult(consent, VPN_PERMISSION_REQUEST);
         } catch (RuntimeException error) {
-            Log.w(TAG, "Could not stop the keep-alive service", error);
+            vpnPromptPending = false;
+            Log.e(TAG, "Could not request the VPN permission", error);
+            showError("无法请求 VPN 权限。");
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode != VPN_PERMISSION_REQUEST) {
+            return;
+        }
+        vpnPromptPending = false;
+        if (resultCode == RESULT_OK) {
+            vpnPromptDenied = false;
+            startLocalServer();
+            requestNotificationPermission();
+            startKeepAliveService(null);
+        } else {
+            vpnPromptDenied = true;
+            showError("需要授予 VPN 权限，代理壳才能使用系统 VPN 保持后台运行。\n"
+                    + "可通过右上角菜单「重新授权 VPN」重试。");
         }
     }
 
@@ -739,10 +788,9 @@ public class MainActivity extends Activity {
         text.append("开启后请只在可信网络中保留此设置。\n");
         text.append("应用设置会重启本地服务并刷新当前页面。\n");
         if (BuildConfig.SERVER_ONLY) {
-            text.append("代理壳模式：服务器由本 App 独立运行，不依赖系统 WebView。\n");
-        } else if ("shell".equals(ServerManager.getServerMode())) {
-            text.append("当前使用的是代理壳服务器。这里的联机与管理员开关只影响"
-                    + "游戏 App 自己的服务器；代理壳的设置请在代理壳 App 中修改。\n");
+            text.append("代理壳（VPN）模式：服务器由本 App 独立运行，不依赖系统 WebView。\n");
+            text.append("VPN：").append(AppSettings.shellVpnActive(this)
+                    ? "已连接" : "未连接").append("。\n");
         } else {
             text.append("系统 WebView：Chrome/").append(webViewChromeMajor);
             if (browserFallbackRequested) {
@@ -775,13 +823,6 @@ public class MainActivity extends Activity {
         AppSettings.setLanEnabled(this, lanEnabled);
         AppSettings.setAppAdminEnabled(this, appAdminEnabled);
         updateLanSubtitle();
-        if (!BuildConfig.SERVER_ONLY && "shell".equals(ServerManager.getServerMode())) {
-            Toast.makeText(this,
-                    "当前使用代理壳服务器，请在代理壳 App 中修改联机/管理员设置；"
-                            + "这里的设置会在代理壳停止后生效。",
-                    Toast.LENGTH_LONG).show();
-            return;
-        }
         if (BuildConfig.KEEP_ALIVE) {
             startKeepAliveService(KeepAliveService.ACTION_RESTART);
         } else {
@@ -829,10 +870,6 @@ public class MainActivity extends Activity {
     private void updateLanSubtitle() {
         ActionBar actionBar = getActionBar();
         if (actionBar == null) {
-            return;
-        }
-        if (!BuildConfig.SERVER_ONLY && "shell".equals(ServerManager.getServerMode())) {
-            actionBar.setSubtitle("使用代理壳服务器");
             return;
         }
         if (!AppSettings.lanEnabled(this)) {

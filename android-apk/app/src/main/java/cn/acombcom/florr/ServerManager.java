@@ -42,7 +42,6 @@ final class ServerManager {
     private static Process process;
     private static volatile boolean stopping;
     private static volatile boolean ready;
-    private static volatile String serverMode = "";
     private static volatile String lastError = "";
     private static int restartCount;
 
@@ -51,17 +50,6 @@ final class ServerManager {
 
     static String getLastError() {
         String value = lastError;
-        return value == null ? "" : value;
-    }
-
-    /**
-     * Mode reported by the healthy server on the fixed port: {@code app},
-     * {@code shell}, or an empty string when an older server did not announce
-     * itself.  The game APK uses this to show that it is talking to the
-     * standalone proxy-shell APK instead of its own server.
-     */
-    static String getServerMode() {
-        String value = serverMode;
         return value == null ? "" : value;
     }
 
@@ -82,22 +70,10 @@ final class ServerManager {
             ready = false;
             lastError = "";
             if (isServerHealthy()) {
-                String mode = getServerMode();
-                if (!BuildConfig.SERVER_ONLY || mode.equals("shell")) {
-                    // A server from a previous process, the keep-alive service
-                    // or the standalone proxy shell is already answering.
-                    // Starting a second node would only fail to bind the port.
-                    ready = true;
-                    Log.i(TAG, "Using the existing local server (mode="
-                            + (mode.isEmpty() ? "unknown" : mode) + ")");
-                    return;
-                }
-                // The proxy shell is meant to own the server.  Do not pretend
-                // that an unrelated server on port 8490 belongs to it.
-                lastError = "端口 " + PORT + " 已被另一个 Florrio 服务器占用"
-                        + "（mode=" + (mode.isEmpty() ? "unknown" : mode)
-                        + "）。请先停止游戏 App 的本地服务，再启动代理壳。";
-                Log.w(TAG, lastError);
+                // A server from a previous process is already answering.
+                // Starting a second node would only fail to bind the port.
+                ready = true;
+                Log.i(TAG, "Using the existing local server on port " + PORT);
                 return;
             }
             try {
@@ -211,16 +187,8 @@ final class ServerManager {
             connection.setUseCaches(false);
             connection.setInstanceFollowRedirects(false);
             connection.setRequestProperty("Accept-Encoding", "identity");
-            boolean healthy = connection.getResponseCode() == HttpURLConnection.HTTP_OK;
-            if (healthy) {
-                String mode = connection.getHeaderField("X-Florrio-Server-Mode");
-                serverMode = mode == null ? "" : mode.trim();
-            } else {
-                serverMode = "";
-            }
-            return healthy;
+            return connection.getResponseCode() == HttpURLConnection.HTTP_OK;
         } catch (IOException error) {
-            serverMode = "";
             return false;
         } finally {
             if (connection != null) {
@@ -340,8 +308,6 @@ final class ServerManager {
         environment.put("TMPDIR", new File(app.getFilesDir(), "tmp").getAbsolutePath());
         environment.put("WORLD_PREVIEW_HOST", host);
         environment.put("WORLD_PREVIEW_PORT", String.valueOf(PORT));
-        environment.put("FLORRIO_APP_SERVER_MODE",
-                BuildConfig.SERVER_ONLY ? "shell" : "app");
         environment.put(
                 "PATH",
                 "/product/bin:/apex/com.android.runtime/bin:"

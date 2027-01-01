@@ -20,6 +20,7 @@ final class AppSettings {
     private static final String DIRECTORY = "florrio-world";
     private static final String LAN_ENABLED = "lan-enabled";
     private static final String APP_ADMIN_ENABLED = "app-admin-registrations";
+    private static final String SHELL_VPN_ACTIVE = "shell-vpn-active";
 
     private AppSettings() {
     }
@@ -38,6 +39,14 @@ final class AppSettings {
 
     static void setAppAdminEnabled(Context context, boolean enabled) {
         writeFlag(context, APP_ADMIN_ENABLED, enabled);
+    }
+
+    static boolean shellVpnActive(Context context) {
+        return readFlag(context, SHELL_VPN_ACTIVE, false);
+    }
+
+    static void setShellVpnActive(Context context, boolean active) {
+        writeFlag(context, SHELL_VPN_ACTIVE, active);
     }
 
     private static File settingFile(Context context, String name) {

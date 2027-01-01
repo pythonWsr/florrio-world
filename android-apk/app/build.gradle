@@ -49,10 +49,9 @@ android {
         }
         shell {
             dimension 'mode'
-            applicationIdSuffix '.shell'
             buildConfigField 'boolean', 'KEEP_ALIVE', 'true'
             buildConfigField 'boolean', 'SERVER_ONLY', 'true'
-            manifestPlaceholders = [appLabel: 'Florrio World 代理壳']
+            manifestPlaceholders = [appLabel: 'Florrio World 代理壳（VPN）']
         }
     }
 

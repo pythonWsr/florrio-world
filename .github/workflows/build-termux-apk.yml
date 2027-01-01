@@ -163,7 +163,7 @@ jobs:
           for spec in \
             "dist/florrio-world-plain-debug.apk:cn.acombcom.florr" \
             "dist/florrio-world-keepalive-debug.apk:cn.acombcom.florr" \
-            "dist/florrio-world-shell-debug.apk:cn.acombcom.florr.shell"; do
+            "dist/florrio-world-shell-debug.apk:cn.acombcom.florr"; do
             apk="${spec%%:*}"
             expected_package="${spec##*:}"
             echo "=== ${apk} ==="
@@ -175,6 +175,12 @@ jobs:
             if [ "${package}" != "${expected_package}" ]; then
               echo "::error::Unexpected package name ${package} in ${apk} (expected ${expected_package})"
               exit 1
+            fi
+            if [ "$(basename "${apk}")" = "florrio-world-shell-debug.apk" ]; then
+              manifest="${RUNNER_TEMP}/manifest-$(basename "${apk}").txt"
+              "${aapt}" dump xmltree "${apk}" AndroidManifest.xml > "${manifest}"
+              grep -q 'android.net.VpnService' "${manifest}"
+              grep -q 'android.permission.BIND_VPN_SERVICE' "${manifest}"
             fi
             listing="${RUNNER_TEMP}/listing-$(basename "${apk}").txt"
             unzip -l "${apk}" > "${listing}"
