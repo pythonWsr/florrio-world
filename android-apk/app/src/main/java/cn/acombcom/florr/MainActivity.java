@@ -427,7 +427,7 @@ public class MainActivity extends Activity {
         List<String> others = new ArrayList<>();
         try {
             for (NetworkInterface network : Collections.list(NetworkInterface.getNetworkInterfaces())) {
-                if (!network.isUp() || network.isLoopback()) {
+                if (!network.isUp() || network.isLoopback() || isCarrierOrTunnel(network.getName())) {
                     continue;
                 }
                 for (InetAddress address : Collections.list(network.getInetAddresses())) {
@@ -452,6 +452,22 @@ public class MainActivity extends Activity {
         }
         preferred.addAll(others);
         return preferred;
+    }
+
+    /**
+     * Cellular (rmnet/ccmni/wwan), VPN (tun/ppp) and tunnel interfaces have
+     * addresses that are not reachable by other devices on the same Wi-Fi.
+     * Showing those as a LAN address is misleading, especially on phones with
+     * mobile data enabled alongside Wi-Fi.
+     */
+    private boolean isCarrierOrTunnel(String name) {
+        if (name == null) {
+            return true;
+        }
+        return name.startsWith("rmnet") || name.startsWith("ccmni")
+                || name.startsWith("pdp") || name.startsWith("wwan")
+                || name.startsWith("tun") || name.startsWith("ppp")
+                || name.startsWith("dummy") || name.startsWith("ifb");
     }
 
     @Override
