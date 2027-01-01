@@ -330,8 +330,10 @@ adb logcat -s FlorrioWorld
 
 APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-apk.yml` 和
 `tools/android-apk/prepare-runtime.py` 中；为了满足本机注册、联机和管理员需求，
-`main` 分支上额外改了三处小逻辑：
+`main` 分支上额外改了几处小逻辑：
 
+- `tools/client/serve.mjs`：在原有 IPv4 监听之外为回环地址启动 `[::1]` TCP 转发，避免
+  WebView 把 `localhost` 解析到 IPv6 后无响应；
 - `tools/client/serve.mjs`：在代理 `/world/` 请求时，如果环境变量
   `FLORRIO_APP_ADMIN_REGISTRATIONS=1` 且 TCP 来源是回环地址，向内部请求添加
   `X-Florrio-App-Client: 1`（并删除客户端伪造的同名头）；
@@ -340,8 +342,8 @@ APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-ap
 - `server/store/guests.*`：`register_account` 增加可选的 `admin` 参数，写入
   `guests.is_admin`。
 
-以上改动默认关闭（没有环境变量时行为与上游完全一致）。其他游戏逻辑、客户端算法和
-服务端协议没有改动。
+注册管理员相关改动默认关闭（没有环境变量时行为与上游完全一致）；IPv6 回环转发只增加
+本地回环转发，常规 IPv4 访问和服务端协议没有变化。
 
 ## 后续方案：App 与 App 直连（本轮只评估，不实现）
 
