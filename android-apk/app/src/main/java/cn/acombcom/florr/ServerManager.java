@@ -163,7 +163,11 @@ final class ServerManager {
     static boolean waitUntilReady(long timeoutMillis) {
         long deadline = System.currentTimeMillis() + timeoutMillis;
         while (System.currentTimeMillis() < deadline) {
-            if (isServerHealthy()) {
+            // The client's first request is /world/accounts/policy.  Waiting
+            // for that route as well as /world/health prevents the WebView
+            // from loading into "Account policy unavailable" on fast first
+            // launches, especially on the online build.
+            if (isServerHealthy() && isAccountPolicyAvailable()) {
                 ready = true;
                 return true;
             }
@@ -175,6 +179,27 @@ final class ServerManager {
             }
         }
         return false;
+    }
+
+    static boolean isAccountPolicyAvailable() {
+        HttpURLConnection connection = null;
+        try {
+            URL url = new URL(
+                    "http://127.0.0.1:" + PORT + "/world/accounts/policy");
+            connection = (HttpURLConnection) url.openConnection();
+            connection.setConnectTimeout(1000);
+            connection.setReadTimeout(1000);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            connection.setRequestProperty("Accept-Encoding", "identity");
+            return connection.getResponseCode() == HttpURLConnection.HTTP_OK;
+        } catch (IOException error) {
+            return false;
+        } finally {
+            if (connection != null) {
+                connection.disconnect();
+            }
+        }
     }
 
     static boolean isServerHealthy() {

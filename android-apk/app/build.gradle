@@ -16,17 +16,31 @@ if (!hasReleaseSigning) {
     logger.warn('FLORRIO_KEYSTORE_* is not configured; builds will use the local debug keystore.')
 }
 
+def apkChannel = (project.findProperty('florrio.apkChannel') ?: 'main').toString().trim()
+if (!(apkChannel in ['main', 'online'])) {
+    throw new GradleException("Unsupported florrio.apkChannel: ${apkChannel}")
+}
+def apkApplicationId = apkChannel == 'online' ? 'cn.acombcom.online' : 'cn.acombcom.florr'
+
+def buildStamp = (project.findProperty('florrioBuildStamp') ?: '').toString().trim()
+if (!buildStamp) {
+    buildStamp = new Date().format('yyyyMMddHH', TimeZone.getTimeZone('Asia/Shanghai'))
+}
+if (!(buildStamp ==~ /\d{10}/)) {
+    throw new GradleException("florrioBuildStamp must be YYYYMMDDHH, got: ${buildStamp}")
+}
+
 android {
     namespace 'cn.acombcom.florr'
     compileSdk 34
     buildToolsVersion '34.0.0'
 
     defaultConfig {
-        applicationId 'cn.acombcom.florr'
+        applicationId apkApplicationId
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName '0.1.0'
+        versionCode Integer.parseInt(buildStamp)
+        versionName "0.1.${buildStamp}"
         manifestPlaceholders = [appLabel: 'Florrio World']
         ndk {
             abiFilters 'arm64-v8a'
