@@ -73,15 +73,6 @@ SYSTEM_LIBRARIES = {
     "libnativewindow.so",
     "libnativehelper.so",
 }
-# The NDK sysroot ships these, but Android devices do not.  They must come
-# from the Termux prefix and be packaged in jniLibs.
-NDK_ONLY_LIBRARIES = {
-    "libc++_shared.so",
-    "libc++abi.so",
-    "libunwind.so",
-    "libclang_rt.asan.so",
-    "libclang_rt.asan-aarch64-android.so",
-}
 ROOT_PACKAGES = ("openssl", "sqlite", "libsqlite", "libc++")
 
 
@@ -552,21 +543,11 @@ def build_world_host(prefix: Path, work_dir: Path, jobs: int) -> Path:
     return output
 
 
-def is_system_library(name: str, ndk: Path | None) -> bool:
-    if name in SYSTEM_LIBRARIES:
-        return True
-    if name in NDK_ONLY_LIBRARIES:
-        return False
-    if ndk is None:
-        return False
-    sysroot_lib = ndk / "toolchains" / "llvm" / "prebuilt"
-    for prebuilt in sysroot_lib.glob("*"):
-        arch_root = prebuilt / "sysroot" / "usr" / "lib" / "aarch64-linux-android"
-        if not arch_root.is_dir():
-            continue
-        if any(arch_root.glob(f"*/{name}")) or (arch_root / name).exists():
-            return True
-    return False
+def is_system_library(name: str) -> bool:
+    # Do not ask the NDK sysroot: it also contains libc++_shared.so, libunwind
+    # and other libraries that are *not* present on an Android device.  Only
+    # accept the explicit platform set above.
+    return name in SYSTEM_LIBRARIES
 
 
 def library_target_name(soname: str) -> str:
@@ -582,8 +563,8 @@ def library_target_name(soname: str) -> str:
     return sanitized + ".so"
 
 
-def collect_runtime_libraries(prefix: Path, executables: list[Path],
-                              ndk: Path | None) -> tuple[dict[str, str], set[str]]:
+def collect_runtime_libraries(prefix: Path, executables: list[Path]
+                              ) -> tuple[dict[str, str], set[str]]:
     """Return (needed-name -> target-name mapping, system library names)."""
     pending: list[tuple[str, str]] = []
     for executable in executables:
@@ -600,7 +581,7 @@ def collect_runtime_libraries(prefix: Path, executables: list[Path],
         if name in seen_names:
             continue
         seen_names.add(name)
-        if is_system_library(name, ndk):
+        if is_system_library(name):
             system.add(name)
             continue
         library_path = prefix / "lib" / name
@@ -636,9 +617,9 @@ def collect_runtime_libraries(prefix: Path, executables: list[Path],
     return mapping, system
 
 
-def copy_runtime_libraries(prefix: Path, host: Path, node: Path, native_dir: Path,
-                           ndk: Path | None) -> None:
-    mapping, system = collect_runtime_libraries(prefix, [node, host], ndk)
+def copy_runtime_libraries(prefix: Path, host: Path, node: Path,
+                           native_dir: Path) -> None:
+    mapping, system = collect_runtime_libraries(prefix, [node, host])
 
     # Android 15+ devices may use 16 KiB pages.  Keeping every segment aligned
     # to at least 16 KiB also makes patchelf's rewrites much smaller than its
@@ -931,8 +912,7 @@ def main() -> int:
             if native_dir.exists():
                 shutil.rmtree(native_dir)
             native_dir.mkdir(parents=True)
-            ndk = None if args.skip_native_build else find_ndk()
-            copy_runtime_libraries(prefix, host, node_binary, native_dir, ndk)
+            copy_runtime_libraries(prefix, host, node_binary, native_dir)
 
         if not args.skip_assets:
             copy_runtime_assets(assets_dir, prefix)
