@@ -511,7 +511,6 @@ def build_world_host(prefix: Path, work_dir: Path, jobs: int) -> Path:
         f"-DANDROID_STL={ANDROID_STL}",
         "-DCMAKE_BUILD_TYPE=Release",
         "-DBUILD_TESTING=OFF",
-        f"-DCMAKE_PREFIX_PATH={prefix}",
         f"-DOPENSSL_ROOT_DIR={prefix}",
         f"-DOPENSSL_INCLUDE_DIR={include}",
         f"-DOPENSSL_CRYPTO_LIBRARY={crypto}",
@@ -520,6 +519,17 @@ def build_world_host(prefix: Path, work_dir: Path, jobs: int) -> Path:
         f"-DSQLite3_LIBRARY={sqlite_library}",
         f"-DWORLD_BOOST_ARCHIVE={boost}",
     ]
+    # Do NOT pass CMAKE_PREFIX_PATH=<Termux prefix>: that prefix contains an
+    # aarch64 node binary in bin/, and CMake's find_program(WORLD_NODE_EXECUTABLE)
+    # would select it as the *host* tool for cmake/ProtocolCheck.cmake.  OpenSSL
+    # and SQLite are supplied explicitly above, so the prefix is not needed as
+    # a global search path.
+    host_node = shutil.which("node")
+    if host_node:
+        log(f"protocol check will use host node: {host_node}")
+        cmake_args.append(f"-DWORLD_NODE_EXECUTABLE={host_node}")
+    else:
+        log("warning: no host node found; the CMake protocol check will be skipped")
     run(cmake_args)
     run([
         "cmake",
