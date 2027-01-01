@@ -309,7 +309,7 @@ jobs:
                  "dist/florrio-world-${mode}-${channel}-debug.apk"
             done
           done
-          sha256sum dist/*.apk > dist/SHA256SUMS.txt
+          (cd dist && sha256sum *.apk > SHA256SUMS.txt)
           cat dist/SHA256SUMS.txt
 
           aapt="${ANDROID_SDK_ROOT}/build-tools/34.0.0/aapt"
