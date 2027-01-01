@@ -44,12 +44,16 @@ Actions → Build Termux APK → Run workflow
 
 工作流会：
 
-1. 安装 JDK 17、Android SDK（`platforms;android-34`、`build-tools;34.0.0`、`platform-tools`）和 NDK 27.0.12077973；
+1. 安装 JDK 17、Android SDK（`platforms;android-34`、`build-tools;34.0.0`、`platform-tools`）和 NDK 30.0.16248370；
 2. 运行 `python3 tools/android-apk/prepare-runtime.py`；
 3. 用 Gradle 8.7 + AGP 8.5.2 构建 `assembleDebug`；
 4. 上传两个 APK 及校验值。
 
 GitHub fork 第一次运行前，需要确认该 fork 的 Actions 已启用（`Settings → Actions → General`）。
+
+> NDK 版本说明：任务书最初建议 NDK r27（27.0.12077973），但 r27 的 libc++ 还没有实现
+> 浮点版本的 `std::from_chars`，而 `server/world/garden_map.cpp` 用到了它，编译会失败。
+> 本 workflow 改用 NDK r30（30.0.16248370）——Termux 上已经验证过的 world_host 也是用 r30 构建的。
 
 ## 运行时结构
 

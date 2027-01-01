@@ -416,9 +416,6 @@ def find_ndk() -> Path:
         sdk = Path(value)
         ndk_root = sdk / "ndk"
         if ndk_root.is_dir():
-            preferred = ndk_root / "27.0.12077973"
-            if preferred.is_dir():
-                candidates.append(preferred)
             candidates.extend(
                 sorted(
                     (entry for entry in ndk_root.iterdir() if entry.is_dir()),

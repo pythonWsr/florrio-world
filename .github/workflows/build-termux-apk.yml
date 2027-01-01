@@ -29,7 +29,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
-      NDK_VERSION: 27.0.12077973
+      # NDK r27's libc++ still deletes floating-point std::from_chars, which
+      # server/world/garden_map.cpp uses.  r30 is also the toolchain that built
+      # the Termux world_host binary this prototype was verified against.
+      NDK_VERSION: 30.0.16248370
 
     steps:
       - name: Check out repository

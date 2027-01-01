@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.locks.ReentrantLock;
 
 /**
  * Owns the extracted runtime and the node.js child process.
@@ -33,7 +34,7 @@ final class ServerManager {
     static final int PORT = 8490;
     private static final String RUNTIME_VERSION_FILE = "runtime-version.txt";
     private static final int MAX_RESTARTS = 5;
-    private static final Object LOCK = new Object();
+    private static final ReentrantLock LOCK = new ReentrantLock();
 
     private static Context appContext;
     private static File rootDir;
@@ -57,7 +58,8 @@ final class ServerManager {
     }
 
     private static void ensureStarted(Context app, boolean resetAttempts) {
-        synchronized (LOCK) {
+        LOCK.lock();
+        try {
             if (process != null && isAlive(process)) {
                 return;
             }
@@ -69,23 +71,55 @@ final class ServerManager {
             lastError = "";
             try {
                 prepare(app);
+                if (stopping) {
+                    Log.i(TAG, "Server start cancelled before node was launched");
+                    return;
+                }
                 start(app);
+                if (stopping) {
+                    terminateProcessLocked();
+                }
             } catch (Throwable error) {
                 lastError = error.toString();
                 Log.e(TAG, "Unable to start the local server", error);
             }
+        } finally {
+            LOCK.unlock();
         }
     }
 
     static void stop() {
-        synchronized (LOCK) {
-            stopping = true;
-            ready = false;
-            Process current = process;
-            process = null;
-            if (current != null) {
-                current.destroy();
+        stopping = true;
+        ready = false;
+        if (LOCK.tryLock()) {
+            try {
+                terminateProcessLocked();
+            } finally {
+                LOCK.unlock();
             }
+            return;
+        }
+        // The starter thread is still extracting assets.  Do not block the
+        // main thread (which would risk an ANR); let the starter notice
+        // `stopping`, and clean up as soon as it releases the lock.
+        Thread killer = new Thread(() -> {
+            LOCK.lock();
+            try {
+                terminateProcessLocked();
+            } finally {
+                LOCK.unlock();
+            }
+        }, "florrio-stop");
+        killer.setDaemon(true);
+        killer.start();
+    }
+
+    private static void terminateProcessLocked() {
+        Process current = process;
+        process = null;
+        ready = false;
+        if (current != null) {
+            current.destroy();
         }
     }
 
@@ -283,7 +317,8 @@ final class ServerManager {
             }
             Log.i(TAG, "node exited with code " + exitCode);
             boolean shouldRestart = false;
-            synchronized (LOCK) {
+            LOCK.lock();
+            try {
                 if (process == launched) {
                     process = null;
                     ready = false;
@@ -297,6 +332,8 @@ final class ServerManager {
                         Log.e(TAG, lastError);
                     }
                 }
+            } finally {
+                LOCK.unlock();
             }
             if (!shouldRestart) {
                 return;
