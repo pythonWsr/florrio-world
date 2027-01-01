@@ -27,6 +27,7 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
@@ -39,23 +40,37 @@ import java.net.NetworkInterface;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private static final String TAG = "FlorrioWorld";
     private static final int NOTIFICATION_PERMISSION_REQUEST = 8491;
     private static final String LOCAL_ORIGIN = "http://localhost:" + ServerManager.PORT;
+    // The main-branch client uses modern JS/WASM features.  Chrome 100 is a
+    // conservative floor for the system WebView; older phones (Huawei Android
+    // 10 WebView 83 is common) get the browser fallback.
+    private static final int MIN_EMBEDDED_CHROME = 100;
 
     private WebView webView;
     private TextView statusView;
+    private Button browserButton;
     private volatile boolean destroyed;
     private Thread startupThread;
     private volatile boolean fallbackServerStarted;
+    private boolean browserMode;
+    private int webViewChromeMajor;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+
+        webViewChromeMajor = detectWebViewChromeMajor();
+        browserMode = webViewChromeMajor < MIN_EMBEDDED_CHROME;
+        Log.i(TAG, "System WebView Chrome major=" + webViewChromeMajor
+                + ", browserMode=" + browserMode);
 
         buildUi();
         ActionBar actionBar = getActionBar();
@@ -119,12 +134,23 @@ public class MainActivity extends Activity {
             return true;
         }
         if (id == R.id.action_reload) {
-            if (webView != null) {
+            if (browserMode) {
+                openInBrowser("/");
+            } else if (webView != null) {
                 webView.reload();
             }
             return true;
         }
         return super.onOptionsItemSelected(item);
+    }
+
+    @Override
+    public boolean onPrepareOptionsMenu(Menu menu) {
+        MenuItem reload = menu.findItem(R.id.action_reload);
+        if (reload != null) {
+            reload.setTitle(browserMode ? "打开浏览器游戏" : "刷新");
+        }
+        return super.onPrepareOptionsMenu(menu);
     }
 
     private void buildUi() {
@@ -149,6 +175,17 @@ public class MainActivity extends Activity {
         root.addView(statusView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
+
+        browserButton = new Button(this);
+        browserButton.setText("在浏览器中打开游戏");
+        browserButton.setVisibility(View.GONE);
+        browserButton.setOnClickListener(view -> openInBrowser("/"));
+        FrameLayout.LayoutParams buttonParams = new FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM);
+        buttonParams.bottomMargin = dp(64);
+        root.addView(browserButton, buttonParams);
 
         setContentView(root);
     }
@@ -219,6 +256,13 @@ public class MainActivity extends Activity {
             showError("本地服务启动超时。");
             return;
         }
+        if (browserMode) {
+            statusView.setText(browserModeMessage());
+            statusView.setVisibility(View.VISIBLE);
+            browserButton.setVisibility(View.VISIBLE);
+            webView.setVisibility(View.GONE);
+            return;
+        }
         statusView.setVisibility(View.GONE);
         webView.setVisibility(View.VISIBLE);
         webView.loadUrl(LOCAL_ORIGIN + "/");
@@ -274,6 +318,10 @@ public class MainActivity extends Activity {
     }
 
     private void openLocalPage(String path) {
+        if (browserMode) {
+            openInBrowser(path);
+            return;
+        }
         if (webView == null) {
             return;
         }
@@ -306,7 +354,7 @@ public class MainActivity extends Activity {
         layout.addView(lanBox);
 
         CheckBox adminBox = new CheckBox(this);
-        adminBox.setText("App 内注册的账号默认成为管理员");
+        adminBox.setText("本机（App/浏览器）注册的账号默认成为管理员");
         adminBox.setChecked(AppSettings.appAdminEnabled(this));
         layout.addView(adminBox);
 
@@ -342,7 +390,14 @@ public class MainActivity extends Activity {
         }
         text.append("\n其他玩家在同一 Wi-Fi 下用浏览器打开上面的地址即可注册和游玩。\n");
         text.append("开启后请只在可信网络中保留此设置。\n");
-        text.append("应用设置会重启本地服务并刷新当前页面。");
+        text.append("应用设置会重启本地服务并刷新当前页面。\n");
+        text.append("系统 WebView：Chrome/").append(webViewChromeMajor);
+        if (browserMode) {
+            text.append("（低于 Chrome/").append(MIN_EMBEDDED_CHROME)
+                    .append("，使用系统浏览器）");
+        } else {
+            text.append("（可用于内置 WebView）");
+        }
         return text.toString();
     }
 
@@ -468,6 +523,34 @@ public class MainActivity extends Activity {
                 || name.startsWith("pdp") || name.startsWith("wwan")
                 || name.startsWith("tun") || name.startsWith("ppp")
                 || name.startsWith("dummy") || name.startsWith("ifb");
+    }
+
+    private int detectWebViewChromeMajor() {
+        try {
+            String userAgent = WebSettings.getDefaultUserAgent(this);
+            Log.i(TAG, "System WebView UA: " + userAgent);
+            if (userAgent != null) {
+                Matcher matcher = Pattern.compile("Chrome/(\\d+)").matcher(userAgent);
+                if (matcher.find()) {
+                    return Integer.parseInt(matcher.group(1));
+                }
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "Could not detect the system WebView version", error);
+        }
+        return 0;
+    }
+
+    private String browserModeMessage() {
+        String version = webViewChromeMajor > 0
+                ? "Chrome/" + webViewChromeMajor : "未知版本";
+        return "系统 WebView 版本过旧（" + version
+                + "，需要至少 Chrome/" + MIN_EMBEDDED_CHROME + "）。\n\n"
+                + "原版客户端无法在当前 WebView 中初始化，管理后台也可能因为缺少 "
+                + "replaceChildren 等新 API 而报错。\n"
+                + "请点下方按钮，或使用右上角菜单「在浏览器中打开」进入游戏。\n\n"
+                + "本地服务器已经运行；浏览器地址是 " + LOCAL_ORIGIN + "/。\n"
+                + "更新 Android System WebView 后，下次启动会自动改用内置 WebView。";
     }
 
     @Override

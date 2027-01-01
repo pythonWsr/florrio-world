@@ -119,6 +119,9 @@ Activity 顶部有 ActionBar 溢出菜单（三个点），提供以下入口：
 | 在浏览器中打开 | 用系统浏览器打开游戏主页、注册页或管理后台 |
 | 刷新 | 重新加载当前 WebView 页面 |
 
+如果系统 WebView 太旧，App 会自动进入"浏览器兼容模式"：以下菜单里的注册/管理/刷新会改为
+在系统浏览器打开，游戏也在浏览器中打开，详见下一节。
+
 因为账号 Token 保存在同源 `localStorage` 里，在 App 内置 WebView 打开
 `/register`、`/admin`，以及管理页面里的 `/mobs`、`/unique` 等链接时会沿用当前登录态，
 不需要重新登录；按返回键可以回到游戏页面。系统浏览器有独立的 `localStorage`，
@@ -126,6 +129,27 @@ Activity 顶部有 ActionBar 溢出菜单（三个点），提供以下入口：
 
 `/admin` 会读取同源 Token 调用管理接口；这个账号是否具有管理员权限仍由服务端
 `guests.is_admin` 检查，页面外壳公开但普通账号只能得到 403。
+
+## 旧系统 WebView 兼容模式
+
+App 启动时读取系统 WebView 的 User-Agent 中的 Chrome 主版本：
+
+- Chrome/100 及以上：使用内置 WebView 加载游戏和管理页面；
+- 低于 100 或无法识别：自动进入浏览器兼容模式，不再尝试在那个 WebView 中加载原版客户端，
+  而是显示提示和"在浏览器中打开游戏"按钮；菜单里的"注册/登录""管理后台"以及
+  "在浏览器中打开"都会启动系统浏览器；本地服务器、前台服务和局域网监听仍由 App 运行。
+
+这是为了兼容较旧的 Android System WebView：
+
+- 旧 WebView 没有 `Element.replaceChildren`（Chrome 86+），管理后台会报
+  `tbody.replaceChildren is not a function`；
+- 原版客户端在旧 WebView 中会报 `Client initialization failed. Please reload to retry.`，
+  但同一台手机的 Chrome 浏览器可以正常进入。
+
+设置对话框会显示当前检测到的 WebView 版本。把 Android System WebView 更新到较新版本后，
+下次启动会自动恢复内置 WebView。旧 WebView 的 App 建议使用保活版，让服务器在浏览器游戏
+期间保持运行；账号注册/管理后台在浏览器中访问 `http://localhost:8490/` 同样是本机回环，
+因此"本机注册默认管理员"仍然适用。
 
 ## 局域网联机
 
@@ -153,7 +177,7 @@ Activity 等 `/world/health` 恢复后刷新 WebView。
 `/world/accounts/policy`，按 `allowGuests` 使用 Local guest，不强制登录。
 App 的"注册 / 登录"入口打开的就是这个页面。
 
-App 设置里的 **App 内注册的账号默认成为管理员**（默认开启）用于设备所有者：
+App 设置里的 **本机（App/浏览器）注册的账号默认成为管理员**（默认开启）用于设备所有者：
 
 - App 启动 Node 时设置环境变量 `FLORRIO_APP_ADMIN_REGISTRATIONS=1`，并把同样的变量
   传给 `world_host`；
@@ -166,7 +190,7 @@ App 设置里的 **App 内注册的账号默认成为管理员**（默认开启�
 - 关闭这个开关后需要重启本地服务，之后新注册的账号不再自动成为管理员；已有的管理员
   不会被降级（可在管理后台/数据库调整）。
 
-这是"设备所有者用 App 注册的账号默认管理"的简化实现。它信任本机回环来源，因此理论上
+这是"设备所有者在本机（App WebView 或浏览器 localhost）注册的账号默认管理"的简化实现。它信任本机回环来源，因此理论上
 本机其他能访问 `127.0.0.1:8490` 的应用也能触发同样的注册路径；如需要更强隔离，可以后续
 改成由 App 注入一次性 token 或在服务端增加显式的管理员授权机制。这个功能默认只安装在
 用户自己的手机，且可以在设置里关闭。
@@ -250,7 +274,7 @@ adb logcat -s FlorrioWorld
 ## 与上游代码的最小改动
 
 APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-apk.yml` 和
-`tools/android-apk/prepare-runtime.py` 中；为了满足 App 内注册、联机和管理员需求，
+`tools/android-apk/prepare-runtime.py` 中；为了满足本机注册、联机和管理员需求，
 `main` 分支上额外改了三处小逻辑：
 
 - `tools/client/serve.mjs`：在代理 `/world/` 请求时，如果环境变量
@@ -294,11 +318,13 @@ APK 的大部分逻辑都在 `android-apk/`、`.github/workflows/build-termux-ap
   最小适配，其余核心玩法逻辑未改。
 - 首次启动需要解压约 37 MB 资源和 Termux 运行时；旧设备可能耗时几十秒。
 - 局域网联机默认关闭；开启后是明文 HTTP，账号/管理页面暴露给局域网，请只在可信网络使用。
-- App 内注册自动管理员默认开启，依赖 App 进程的回环来源标记；本机其他能访问
+- 本机（App/浏览器）注册自动管理员默认开启，依赖回环来源标记；本机其他能访问
   `127.0.0.1:8490` 的应用理论上也能触发同一注册路径，如不信任本机环境请关闭该开关或
   后续改成一次性 token。
 - 局域网浏览器用户注册的是普通账号；管理员需要由主机 App 侧创建或由现有管理员授予。
 - App 与 App 直连、自动发现、房间/中继均未实现，仅见上面的可行性说明。
+- Android System WebView 低于 Chrome/100 时，App 自动改用系统浏览器（见"旧系统 WebView
+  兼容模式"）；浏览器可使用，WebView 需更新后才能恢复内置体验。
 - `world_host` 当前按"不要 strip"的要求保留 debug 信息，APK 约 85 MB；安装后解压出的
   native 库会更大，存储紧张时后续可以改用 `c++_shared` 或 strip。
 - Bundle 的 Termux 二进制期望 Android 7+（minSdk 24）。版本化 SONAME 会被重命名（例如
