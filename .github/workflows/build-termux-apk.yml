@@ -151,6 +151,17 @@ jobs:
                 git -C "work/${channel}" merge --abort || true
                 exit 1
               fi
+              # GITHUB_TOKEN cannot push changes to .github/workflows/.  Keep
+              # the fork-owned workflows (including this APK workflow) after
+              # each upstream merge; upstream CI workflow changes are not
+              # needed for the APK build.
+              if [ -n "$(git -C "work/${channel}" diff --name-only \
+                    "origin/${branch}" HEAD -- .github/workflows)" ]; then
+                git -C "work/${channel}" rm -r -- .github/workflows >/dev/null 2>&1 || true
+                git -C "work/${channel}" checkout "origin/${branch}" -- .github/workflows
+                git -C "work/${channel}" commit --amend --no-edit
+                echo "Kept fork-owned .github/workflows after merging ${upstream_ref}"
+              fi
               any_updated=true
               if [ "${channel}" = main ]; then
                 echo "main_updated=true" >> "${GITHUB_OUTPUT}"
