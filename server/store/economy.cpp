@@ -1481,6 +1481,7 @@ EconomyResult Guests::craft(const std::string& token, const std::string& key, st
   const auto chance = (type == 4 || (type == 108 && rarity == 7))
                           ? 1.0
                           : craft_chances[static_cast<std::size_t>(rarity)];
+  const double craft_save_chance = core::talent_effects(read_talents(db_, token)).craft_save_chance;
   while (selected - result.consumed >= 5) {
     const auto roll = next_roll();
     if (!std::isfinite(roll.value) || roll.value < 0 || roll.value >= 1 || roll.failure_loss < 1 ||
@@ -1495,7 +1496,12 @@ EconomyResult Guests::craft(const std::string& token, const std::string& key, st
         return rejected("inventory-overflow");
       }
     } else {
-      result.consumed += roll.failure_loss;
+      auto loss = roll.failure_loss;
+      if (craft_save_chance > 0.0 && loss > 1 && std::isfinite(roll.save_roll) &&
+          roll.save_roll >= 0.0 && roll.save_roll < craft_save_chance) {
+        --loss;
+      }
+      result.consumed += loss;
     }
   }
   result.success = result.produced != 0;

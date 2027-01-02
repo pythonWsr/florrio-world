@@ -862,7 +862,11 @@ void WorldInstance::MobAttack::sandstorm_pull() {
                          0.2, 1.0)
             : std::clamp(player_radius / std::max(player_radius, victim->radius), 0.35, 1.0);
     // update_knockback damps velocity at ~8.0/s (0.992/ms, 125ms kernel).
-    victim->knockback += inward * ((base_pull_speed * mass_scale * 8.0 * dt) / dist);
+    double pull_scale = 1.0;
+    if (victim->kind == EntityKind::player) {
+      pull_scale = std::clamp(1.0 - world.talent_stats(victim->owner).knockback_resistance, 0.0, 1.0);
+    }
+    victim->knockback += inward * ((base_pull_speed * mass_scale * pull_scale * 8.0 * dt) / dist);
   }
 }
 

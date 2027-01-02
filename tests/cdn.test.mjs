@@ -83,6 +83,13 @@ test('CDN pages use the configured prefix while navigation, accounts and discove
           .split(';')
           .find((part) => part.trim().startsWith(directive + ' '));
         assert.ok(policy.includes('https://static.example'), directive);
+        if (directive === 'script-src') {
+          assert.ok(policy.includes("'wasm-unsafe-eval'"), 'script-src keeps wasm-unsafe-eval');
+          assert.ok(
+            policy.includes("'unsafe-eval'"),
+            'script-src includes unsafe-eval for legacy iOS Safari WebAssembly support',
+          );
+        }
       }
       for (const match of html.matchAll(/(?:src|href)="([^"]+)"/g)) {
         const url = match[1];

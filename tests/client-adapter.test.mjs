@@ -1999,3 +1999,36 @@ test('mobile hardening: growable 64 MiB initial WASM heap, WebView unblocking, a
     assert.deepEqual(violations, [], 'client.wasm must have zero unreachable branches exceeding reachable control stack (iOS Safari JSC compat)');
   }
 });
+
+test('custom native talents (15 nodes, 5 icons, 7-language i18n) are wired into client.wasm', () => {
+  const f01 = readFileSync(new URL('../client/wasm/01_funcs.wat', import.meta.url), 'utf8');
+  const f06 = readFileSync(new URL('../client/wasm/06_funcs.wat', import.meta.url), 'utf8');
+  const f17 = readFileSync(new URL('../client/wasm/17_custom_helpers.wat', import.meta.url), 'utf8');
+  const meta = readFileSync(new URL('../client/wasm/18_meta.wat', import.meta.url), 'utf8');
+  const data20 = readFileSync(new URL('../client/wasm/20_data.wat', import.meta.url), 'utf8');
+  assert.ok(f01.includes('call $f_world_init_custom_talents'), 'initTalentTable must register custom talents');
+  assert.ok(f06.includes('call $f_world_patch_custom_talents_i18n'), 'ctors must patch 7-language talents.txt');
+  assert.ok(f17.includes('(func $f_world_draw_cached_talent_svg'), 'custom SVG talent renderer must exist');
+  assert.match(meta, /\(table \$yg 18307 18307 funcref\)/, 'function table must include the 5 custom icon callbacks');
+  for (const fn of [
+    '$f_world_draw_talent_swiftness',
+    '$f_world_draw_talent_immovable',
+    '$f_world_draw_talent_wisdom',
+    '$f_world_draw_talent_craftsmanship',
+    '$f_world_draw_talent_vampirism',
+  ]) {
+    assert.ok(meta.includes(fn), `elem table must include ${fn}`);
+  }
+  assert.ok(data20.includes('(data $d_world_talents (i32.const 11830016)'), 'custom talent data segment must exist');
+  assert.ok(data20.includes('(data $d5668 (i32.const 4612504) "\\08aF\\00\\00\\80\\b5")'), 'heap break must sit safely past $d_world_talents');
+  const wasmBuf = readFileSync(new URL('../build/client/client.wasm', import.meta.url));
+  for (const sid of [
+    'swiftness1', 'swiftness4', 'immovable1', 'immovable3',
+    'wisdom1', 'wisdom4', 'craftsmanship1', 'craftsmanship2',
+    'vampirism1', 'vampirism2',
+  ]) {
+    assert.ok(wasmBuf.includes(Buffer.from(`Talents/${sid}/Name=`)), `client.wasm must contain i18n key for ${sid}`);
+  }
+  assert.ok(wasmBuf.includes(Buffer.from('沉重如山', 'utf8')), 'client.wasm must contain zh_CN translations');
+  assert.ok(wasmBuf.includes(Buffer.from('不動如山', 'utf8')), 'client.wasm must contain ja_JP translations');
+});

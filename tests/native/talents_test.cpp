@@ -47,9 +47,11 @@ void steps(w::WorldInstance& value, unsigned count) {
   }
 }
 void definitions_and_effects() {
-  check(w::talent_definitions().size() == 96, "all frozen current nodes are available");
-  check(!w::talent_definition(0) && !w::talent_definition(89),
-        "removed crafting and rigid nodes stay absent");
+  check(w::talent_definitions().size() == 111, "all 96 native and 15 custom nodes are available");
+  check(!w::talent_definition(0), "sentinel zero slot stays absent");
+  for (std::uint32_t id : {1u, 2u, 3u, 4u, 5u, 6u, 20u, 21u, 41u, 42u, 43u, 44u, 45u, 46u, 89u}) {
+    check(w::talent_definition(id) != nullptr, "all 15 custom talent IDs are defined");
+  }
   w::TalentSet all;
   for (const auto& node : w::talent_definitions()) {
     check(all.insert(node.id).second, "talent IDs are unique");
@@ -70,6 +72,27 @@ void definitions_and_effects() {
         "upgraded second chance replaces first rank values");
   check(near(effect.medic, 4.0455577357079076) && near(effect.summoner, effect.medic),
         "eternal medic and summoner use exported values");
+  check(near(effect.speed_multiplier, 1.20 * 0.85),
+        "swiftness and immovable speed multipliers compose multiplicatively");
+  check(near(effect.mob_mass_multiplier, 80.0) && near(effect.knockback_resistance, 0.85),
+        "immovable tier 3 grants 80x mob mass and 85% knockback resistance");
+  check(near(effect.xp_multiplier, 2.0), "wisdom tier 4 doubles mob kill XP");
+  check(near(effect.craft_save_chance, 0.50), "craftsmanship tier 2 grants 50% save chance");
+  check(near(effect.vampirism_ratio, 0.006) && near(effect.vampirism_cap_per_sec, 0.18) &&
+            near(effect.vampirism_kill_heal, 0.05) && near(effect.vampirism_shield_cap, 0.20),
+        "vampirism tier 2 sets lifesteal, cap, kill siphon, and overheal shield cap");
+  const auto vamp1 = w::talent_effects({40, 46});
+  check(near(vamp1.vampirism_ratio, 0.003) && near(vamp1.vampirism_cap_per_sec, 0.10) &&
+            near(vamp1.vampirism_kill_heal, 0.0) && near(vamp1.vampirism_shield_cap, 0.0),
+        "vampirism tier 1 enables lifesteal only without kill siphon or shield");
+  const auto swift1 = w::talent_effects({1});
+  const auto imm1 = w::talent_effects({5});
+  const auto wis2 = w::talent_effects({11, 21, 41});
+  const auto craft1 = w::talent_effects({96, 44});
+  check(near(swift1.speed_multiplier, 1.05) && near(imm1.mob_mass_multiplier, 5.0) &&
+            near(imm1.knockback_resistance, 0.30) && near(imm1.speed_multiplier, 0.95) &&
+            near(wis2.xp_multiplier, 1.50) && near(craft1.craft_save_chance, 0.25),
+        "lower custom talent ranks apply exact per-tier values");
 }
 void level_and_live_attributes() {
   auto value = make_world({12, 47, 48, 22, 17, 32, 100, 86});
@@ -245,6 +268,191 @@ void duplicated_passives_and_rotation() {
   check(near(faster->petal_states()[0].phase, .05 * (2.5 + .6 + .5)),
         "Faster and Petal Rotation add their radians per second");
 }
+void custom_talents_gameplay() {
+  // 1. Swiftness & Immovable movement speed multipliers
+  {
+    auto swift = make_world({1, 2, 3, 4});
+    check(near(swift->player_stats(player(*swift).life).speed_multiplier, 1.20),
+          "swiftness4 scales movement speed by +20%");
+    auto imm = make_world({5, 6, 20});
+    check(near(imm->player_stats(player(*imm).life).speed_multiplier, 0.85),
+          "immovable3 applies -15% movement speed trade-off");
+    auto both = make_world({1, 2, 3, 4, 5, 6, 20});
+    check(near(both->player_stats(player(*both).life).speed_multiplier, 1.20 * 0.85),
+          "swiftness and immovable speed multipliers compose cleanly in world stats");
+  }
+  // 2. Immovable resists mob push & knockback without altering player-vs-player pushing
+  {
+    auto normal = make_world({});
+    const auto nb = player(*normal).body;
+    const auto n0 = normal->bodies().find(nb)->position;
+    const auto nmob = normal->spawn_mob(w::Mob::ladybug, n0 + core::Vec2{10, 0}, 35, 5000);
+    normal->profile(nmob)->damage = 0;
+    normal->step(.05);
+    const double normal_push = std::abs(normal->bodies().find(nb)->position.x - n0.x);
+
+    auto heavy = make_world({5, 6, 20});
+    const auto hb = player(*heavy).body;
+    const auto h0 = heavy->bodies().find(hb)->position;
+    const auto hmob = heavy->spawn_mob(w::Mob::ladybug, h0 + core::Vec2{10, 0}, 35, 5000);
+    heavy->profile(hmob)->damage = 0;
+    heavy->step(.05);
+    const double heavy_push = std::abs(heavy->bodies().find(hb)->position.x - h0.x);
+    check(normal_push > 1.0 && heavy_push < normal_push * 0.25,
+          "immovable3 dramatically reduces player displacement when colliding with a mob");
+
+    // Resting contact with a mob applies base knockback reduced by 85% with immovable3 (60 -> 9)
+    auto normal_kb_world = make_world({});
+    const auto nkb = player(*normal_kb_world).body;
+    const auto nk0 = normal_kb_world->bodies().find(nkb)->position;
+    const auto nkmob = normal_kb_world->spawn_mob(w::Mob::rock, nk0 + core::Vec2{35, 0}, 35, 5000);
+    normal_kb_world->profile(nkmob)->damage = 0;
+    normal_kb_world->step(.05);
+    const double normal_kb = std::hypot(normal_kb_world->profile(nkb)->knockback.x,
+                                        normal_kb_world->profile(nkb)->knockback.y);
+
+    auto heavy_kb_world = make_world({5, 6, 20});
+    const auto hkb = player(*heavy_kb_world).body;
+    const auto hk0 = heavy_kb_world->bodies().find(hkb)->position;
+    const auto hkmob = heavy_kb_world->spawn_mob(w::Mob::rock, hk0 + core::Vec2{35, 0}, 35, 5000);
+    heavy_kb_world->profile(hkmob)->damage = 0;
+    heavy_kb_world->step(.05);
+    const double heavy_kb = std::hypot(heavy_kb_world->profile(hkb)->knockback.x,
+                                       heavy_kb_world->profile(hkb)->knockback.y);
+    check(normal_kb > 50.0 && near(heavy_kb, normal_kb * 0.15),
+          "immovable3 reduces mob collision base knockback by exact 85%");
+
+    // Sandstorm whirlpool pull is also reduced by 85% with immovable3
+    auto storm_normal = make_world({});
+    const auto snb = player(*storm_normal).body;
+    const auto sn0 = storm_normal->bodies().find(snb)->position;
+    const auto snm = storm_normal->spawn_mob(w::Mob::sandstorm, sn0 + core::Vec2{180, 0}, 40, 5000);
+    storm_normal->profile(snm)->rarity = w::Rarity::super;
+    storm_normal->profile(snm)->damage = 0;
+    storm_normal->step(.05);
+    const double storm_normal_kb = std::hypot(storm_normal->profile(snb)->knockback.x,
+                                              storm_normal->profile(snb)->knockback.y);
+
+    auto storm_heavy = make_world({5, 6, 20});
+    const auto shb = player(*storm_heavy).body;
+    const auto sh0 = storm_heavy->bodies().find(shb)->position;
+    const auto shm = storm_heavy->spawn_mob(w::Mob::sandstorm, sh0 + core::Vec2{180, 0}, 40, 5000);
+    storm_heavy->profile(shm)->rarity = w::Rarity::super;
+    storm_heavy->profile(shm)->damage = 0;
+    storm_heavy->step(.05);
+    const double storm_heavy_kb = std::hypot(storm_heavy->profile(shb)->knockback.x,
+                                             storm_heavy->profile(shb)->knockback.y);
+    check(storm_normal_kb > 1.0 && near(storm_heavy_kb, storm_normal_kb * 0.15),
+          "immovable3 reduces sandstorm whirlpool pull by exact 85%");
+
+    // Player-vs-player push must remain symmetric even if one player has Immovable 3
+    auto pvp = make_world({5, 6, 20});
+    pvp->enqueue_join(core::AccountId(2), core::ConnectionId(2));
+    pvp->step(.05);
+    const auto b1 = pvp->players().find_account(core::AccountId(1))->body;
+    const auto b2 = pvp->players().find_account(core::AccountId(2))->body;
+    const auto base = pvp->bodies().find(b1)->position;
+    pvp->bodies().find(b1)->position = base;
+    pvp->bodies().find(b2)->position = base + core::Vec2{10, 0};
+    pvp->profile(b1)->knockback = {};
+    pvp->profile(b2)->knockback = {};
+    pvp->step(.05);
+    const double d1 = std::abs(pvp->bodies().find(b1)->position.x - base.x);
+    const double d2 = std::abs(pvp->bodies().find(b2)->position.x - (base.x + 10));
+    check(d1 > 1.0 && std::abs(d1 - d2) < 1e-3,
+          "immovable does not give an unfair pushing advantage against other players");
+  }
+  // 3. Wisdom scales mob defeat XP (+100% at tier 4)
+  {
+    auto kill_xp = [](w::TalentSet talents) {
+      w::Loadout loadout{};
+      loadout[0] = {w::Petal::stinger, w::Rarity::mythic};
+      auto world = make_world(std::move(talents), loadout);
+      std::uint64_t total_xp = 0;
+      world->set_mob_defeat_handler([&](const w::MobDefeat& defeat) {
+        total_xp += defeat.experience;
+        return true;
+      });
+      const auto body = player(*world).body;
+      const auto pos = world->bodies().find(body)->position;
+      const auto mob = world->spawn_mob(w::Mob::rock, pos + core::Vec2{30, 0}, 30, 10);
+      world->profile(mob)->damage = 0;
+      world->step(.05);
+      return total_xp;
+    };
+    const auto base_xp = kill_xp({});
+    const auto wise_xp = kill_xp({11, 21, 41, 42, 43});
+    check(base_xp > 0 && wise_xp == base_xp * 2,
+          "wisdom4 doubles authoritative mob-defeat XP");
+  }
+  // 4. Vampirism Lv1 (lifesteal + per-sec cap + Target Dummy support + NPC exclusion) & Lv2 (kill siphon + shield)
+  {
+    w::Loadout loadout{};
+    loadout[0] = {w::Petal::stinger, w::Rarity::ultra};
+    auto v1 = make_world({40, 46}, loadout);
+    const auto b1 = player(*v1).body;
+    const auto max_hp1 = v1->profile(b1)->max_health;
+    v1->profile(b1)->health = max_hp1 * 0.5;
+    // Target Dummy (MapObjectKind::target_dummy) triggers Vampirism lifesteal like Fang
+    const auto p1 = v1->bodies().find(b1)->position;
+    const auto dummy = v1->spawn_mob(w::Mob::rock, p1 + core::Vec2{25, 0}, 30, 1e9);
+    v1->profile(dummy)->map_object = w::MapObjectKind::target_dummy;
+    v1->profile(dummy)->damage = 0;
+    v1->step(.05);
+    const double dummy_gain = v1->profile(b1)->health - max_hp1 * 0.5;
+    check(dummy_gain > 0.0 && dummy_gain <= max_hp1 * 0.10 + 1e-6,
+          "vampirism heals from hitting Target Dummy within 10% max HP/s cap");
+
+    // Non-combat NPCs (e.g. Trader) must NOT trigger Vampirism
+    auto v1_npc = make_world({40, 46}, loadout);
+    const auto bn1 = player(*v1_npc).body;
+    const auto max_hpn1 = v1_npc->profile(bn1)->max_health;
+    v1_npc->profile(bn1)->health = max_hpn1 * 0.5;
+    const auto pn1 = v1_npc->bodies().find(bn1)->position;
+    const auto trader = v1_npc->spawn_mob(w::Mob::rock, pn1 + core::Vec2{25, 0}, 30, 1e9);
+    v1_npc->profile(trader)->map_object = w::MapObjectKind::trader;
+    v1_npc->profile(trader)->damage = 0;
+    v1_npc->step(.05);
+    check(near(v1_npc->profile(bn1)->health, max_hpn1 * 0.5),
+          "vampirism does not heal from non-combat NPCs");
+
+    // Hitting a real high-HP mob heals via 0.3% lifesteal, capped at 10% max HP/s
+    auto v1_mob = make_world({40, 46}, loadout);
+    const auto bm1 = player(*v1_mob).body;
+    const auto max_hpm1 = v1_mob->profile(bm1)->max_health;
+    v1_mob->profile(bm1)->health = max_hpm1 * 0.4;
+    const auto pm1 = v1_mob->bodies().find(bm1)->position;
+    const auto target1 = v1_mob->spawn_mob(w::Mob::rock, pm1 + core::Vec2{25, 0}, 30, 10000000);
+    v1_mob->profile(target1)->damage = 0;
+    v1_mob->step(.05);
+    const double gained1 = v1_mob->profile(bm1)->health - max_hpm1 * 0.4;
+    check(gained1 > 0.0 && gained1 <= max_hpm1 * 0.10 + 1e-6 &&
+              near(v1_mob->profile(bm1)->status.shield, 0.0),
+          "vampirism1 heals from enemy mob damage within 10% max HP/s cap and adds no shield");
+
+    // Vampirism Lv2: kill siphon (+5% max HP) + overheal shield (capped at 20% max HP)
+    auto v2 = make_world({40, 46, 89}, loadout);
+    const auto b2 = player(*v2).body;
+    const auto max_hp2 = v2->profile(b2)->max_health;
+    v2->profile(b2)->health = max_hp2;
+    const auto p2 = v2->bodies().find(b2)->position;
+    const auto mob2 = v2->spawn_mob(w::Mob::rock, p2 + core::Vec2{25, 0}, 30, 5);
+    v2->profile(mob2)->damage = 0;
+    v2->step(.05);
+    check(near(v2->profile(b2)->health, max_hp2) &&
+              v2->profile(b2)->status.shield >= max_hp2 * 0.045 &&
+              v2->profile(b2)->status.shield <= max_hp2 * 0.20 + 1e-6,
+          "vampirism2 converts overheal from kill siphon into native flower shield up to 20% max HP");
+
+    // Existing larger Shell shield must never be shrunk by Vampirism Lv2 overheal
+    v2->profile(b2)->status.shield = max_hp2 * 0.40;
+    const auto mob3 = v2->spawn_mob(w::Mob::rock, p2 + core::Vec2{25, 0}, 30, 5);
+    v2->profile(mob3)->damage = 0;
+    v2->step(.05);
+    check(v2->profile(b2)->status.shield > max_hp2 * 0.38,
+          "vampirism2 overheal shield never shrinks a larger existing shield");
+  }
+}
 }
 int main() {
   florr::world::WorldInstance::enable_event_diagnostics();
@@ -255,6 +463,7 @@ int main() {
     toxicity_poison_and_second_chance();
     healing_summons_reload_and_pickup();
     duplicated_passives_and_rotation();
+    custom_talents_gameplay();
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';
     return 1;

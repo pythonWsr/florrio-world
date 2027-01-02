@@ -985,7 +985,8 @@ void Session::handle_equipment(const wire::ClientRequest& request, Feedback& fee
       outcome = sessions_.guests_.craft(
           state_->identity, key, item.type, item.rarity, selected, observed, [&] {
             return store::CraftRoll{std::generate_canonical<double, 32>(random),
-                                    std::uniform_int_distribution<std::uint32_t>(1, 4)(random)};
+                                    std::uniform_int_distribution<std::uint32_t>(1, 4)(random),
+                                    std::generate_canonical<double, 32>(random)};
           });
     } else {
       outcome.error = "invalid-craft";

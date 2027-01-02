@@ -281,6 +281,7 @@ void WorldInstance::apply_leave(const LeaveQueueEntry& entry) {
       clear_split_group(account, false);
     }
     if (entry.kind != sim::LeaveKind::transfer) second_chance_ready_.erase(account);
+    vampirism_buckets_.erase(life);
     unrevivable_until_.erase(account);
     unrevivable_duration_.erase(account);
     resize_loadout(account, slots, talent_stats(account).slots);

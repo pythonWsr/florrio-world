@@ -396,6 +396,7 @@ struct PublicUnique {
 struct CraftRoll {
   double value{};
   std::uint32_t failure_loss{};
+  double save_roll{1.0};
 };
 
 struct PickupClaim {

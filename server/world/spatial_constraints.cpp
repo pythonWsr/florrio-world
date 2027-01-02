@@ -372,10 +372,12 @@ void WorldInstance::resolve_body_collisions(double dt, const TickTasks& tasks) {
       return 0.25;
     return 1.0;
   };
-  const auto effective_mass = [&](const EntityProfile& value) {
+  const auto effective_mass = [&](const EntityProfile& value, EntityKind other_kind) {
     double density = 1.0;
     if (value.kind == EntityKind::mob) {
       density = tick_tuning_.mob_mass_multiplier;
+    } else if (value.kind == EntityKind::player && other_kind == EntityKind::mob) {
+      density = talent_stats(value.owner).mob_mass_multiplier;
     } else if (value.kind == EntityKind::petal) {
       if (value.petal == Petal::moon) {
         density = tick_tuning_.moon_mass_multiplier;
@@ -393,6 +395,10 @@ void WorldInstance::resolve_body_collisions(double dt, const TickTasks& tasks) {
       return tick_tuning_.player_player_kick;
     }
     double kick = tick_tuning_.player_base_kick;
+    if (other.profile->kind == EntityKind::mob) {
+      const double resist = talent_stats(flower.profile->owner).knockback_resistance;
+      kick *= std::clamp(1.0 - resist, 0.0, 1.0);
+    }
     if (flower.profile->status.undead(elapsed_) || petals_disabled(flower.body->life)) return kick;
     for (const auto index : petal_indices(flower.body->life)) {
       const auto& slot = petal_slots_[index];
@@ -453,8 +459,8 @@ void WorldInstance::resolve_body_collisions(double dt, const TickTasks& tasks) {
         continue;
       }
       const bool mass_path = left.collider.dynamic && right.collider.dynamic;
-      const double effective_a = effective_mass(a);
-      const double effective_b = effective_mass(b);
+      const double effective_a = effective_mass(a, b.kind);
+      const double effective_b = effective_mass(b, a.kind);
       const double total = effective_a + effective_b;
       const double weight_a = effective_b / total;
       const double weight_b = effective_a / total;

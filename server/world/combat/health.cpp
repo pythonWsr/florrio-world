@@ -243,6 +243,7 @@ void WorldInstance::HealthPass::resolve_hit(Hit hit) {
     amount = absorb_with_petals(hit, amount);
   }
   const double hit_damage = amount;
+  const double before_vamp_pool = victim.health + victim.status.shield;
   bool digger_attack = false;
   if (victim.kind == EntityKind::mob && amount > 0) {
     const auto* attacker = world.profile(change.attacker);
@@ -289,10 +290,83 @@ void WorldInstance::HealthPass::resolve_hit(Hit hit) {
   if (amount > 0) {
     commit_damage(hit, amount, digger_attack, hit_damage);
   }
+  if (hit_damage > 0 && change.attacker_life.valid() &&
+      !is_npc(victim.map_object) &&
+      (victim.kind == EntityKind::mob || victim.kind == EntityKind::player) &&
+      body.life != change.attacker_life &&
+      (!change.owner.valid() || change.owner != victim.owner) &&
+      !change.psionic_shared &&
+      change.cause != DamageCause::sponge_repayment &&
+      change.cause != DamageCause::blood_stinger_spawn) {
+    if (const auto* attacker_player = world.players_.find_life(change.attacker_life)) {
+      const auto attacker_talents = world.talent_stats(attacker_player->account);
+      if (attacker_talents.vampirism_ratio > 0.0 && attacker_talents.vampirism_cap_per_sec > 0.0) {
+        if (const auto* attacker_flower = world.profile(attacker_player->body);
+            attacker_flower && attacker_player->phase == sim::PlayerPhase::alive &&
+            attacker_flower->health > 0 && !attacker_flower->status.undead(world.elapsed_)) {
+          const double actual_dealt = std::min(hit_damage, std::max(0.0, before_vamp_pool));
+          if (actual_dealt > 0.0) {
+            const double max_per_sec =
+                attacker_flower->max_health * attacker_talents.vampirism_cap_per_sec;
+            auto& bucket = world.vampirism_buckets_[change.attacker_life];
+            const double dt_since = std::max(0.0, world.elapsed_ - bucket.last_time);
+            bucket.used = std::max(0.0, bucket.used - max_per_sec * dt_since);
+            bucket.last_time = world.elapsed_;
+            const double available = std::max(0.0, max_per_sec - bucket.used);
+            const double raw_heal =
+                std::min(actual_dealt * attacker_talents.vampirism_ratio, available);
+            if (raw_heal > 0.0) {
+              bucket.used += raw_heal;
+              world.apply_vampirism_heal(change.attacker_life, raw_heal,
+                                         attacker_talents.vampirism_shield_cap, body.id);
+            }
+          }
+        }
+      }
+    }
+  }
   // Electricity is a separate payload, even when Fly evades physical contact.
   if (change.chain > 0 && change.chain_damage > 0) {
     world.spawn_lightning(change.attacker, change.owner, change.attacker_life, body.position,
                           change.chain_damage, change.chain, 260, 0.3);
+  }
+}
+
+void WorldInstance::apply_vampirism_heal(core::LifeId life, double raw_heal,
+                                         double shield_cap_ratio, core::EntityId source_entity) {
+  if (raw_heal <= 0.0 || !life.valid()) return;
+  const auto* player = players_.find_life(life);
+  if (!player || player->phase != sim::PlayerPhase::alive) return;
+  auto* body = store_.find(player->body);
+  auto* flower = profile(player->body);
+  if (!body || !body->alive || !flower || flower->health <= 0 ||
+      flower->status.undead(elapsed_)) {
+    return;
+  }
+  const double effective_heal =
+      raw_heal * std::clamp(1.0 - flower->status.heal_reduction, 0.0, 1.0);
+  if (effective_heal <= 0.0) return;
+  const double before = flower->health;
+  flower->health = std::clamp(before + effective_heal, 0.0, flower->max_health);
+  const double applied = flower->health - before;
+  if (applied > 0.0) {
+    record(event::HealthChange{applied, {{source_entity, player->account, life},
+                                         DamageCause::lifesteal}},
+           body->id, body->life, body->position);
+  }
+  const double overheal = effective_heal - applied;
+  if (overheal > 0.0 && shield_cap_ratio > 0.0) {
+    const double shield_cap = flower->max_health * shield_cap_ratio;
+    if (flower->status.shield < shield_cap) {
+      const double next_shield = std::min(shield_cap, flower->status.shield + overheal);
+      const double granted = next_shield - flower->status.shield;
+      if (granted > 0.0) {
+        flower->status.shield = next_shield;
+        flower->status.shield_max = std::max(flower->status.shield_max, next_shield);
+        record(event::ShieldGrant{granted, {source_entity, player->account, life}},
+               body->id, body->life, body->position);
+      }
+    }
   }
 }
 

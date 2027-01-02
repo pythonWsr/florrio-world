@@ -33954,6 +33954,7 @@
     i32.add
     global.set $g0
     call $f_world_patch_corruption_descriptions
+    call $f_world_patch_custom_talents_i18n
     i32.const 6236008
     i32.load8_u
     i32.const 1

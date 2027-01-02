@@ -226,6 +226,10 @@ void WorldInstance::HealthPass::apply_statuses(Hit hit, const TalentEffects& sou
       const auto direction = core::normalized_or(
           pushed_body->position - (origin ? origin->position : pushed_body->position),
           {1, 0}, 1e-9);
+      if (pushed->kind == EntityKind::player && change.attacker_life != pushed_body->life) {
+        const double resist = world.talent_stats(pushed->owner).knockback_resistance;
+        impulse *= std::clamp(1.0 - resist, 0.0, 1.0);
+      }
       if (pushed->kind == EntityKind::projectile) pushed->velocity += direction * impulse;
       else pushed->knockback += direction * impulse;
     }

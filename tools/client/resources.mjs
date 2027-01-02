@@ -312,7 +312,7 @@ export function renderPage(
 export function contentSecurityPolicy(cdn) {
   const source = cdn ? ' ' + new URL(cdn).origin : '';
   return (
-    `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval'${source}; ` +
+    `default-src 'self'; script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' 'unsafe-eval'${source}; ` +
     `style-src 'self' 'unsafe-inline'${source}; img-src 'self' data: blob:${source}; ` +
     `font-src 'self'${source}; connect-src 'self'${source}; manifest-src 'self'${source}; ` +
     "frame-src 'none'; object-src 'none'; base-uri 'self'"

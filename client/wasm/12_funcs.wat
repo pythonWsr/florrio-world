@@ -29909,6 +29909,9 @@
     local.get $frame
     f32.load offset=1764
     local.get $frame
+    f32.load offset=1676
+    f32.max
+    local.get $frame
     f32.load offset=1672
     local.get $frame
     f32.load offset=1688

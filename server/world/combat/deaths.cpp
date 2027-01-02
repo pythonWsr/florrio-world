@@ -84,6 +84,23 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
       if (value->status.undead(elapsed_)) {
         continue;  // Bandage keeps a 0-health flower alive until it expires.
       }
+      if (const auto killer = last_damage_.find(id);
+          killer != last_damage_.end() && killer->second.attacker_life.valid() &&
+          killer->second.attacker_life != life) {
+        if (const auto* attacker = players_.find_life(killer->second.attacker_life);
+            attacker && attacker->phase == sim::PlayerPhase::alive &&
+            attacker->account != value->owner) {
+          const auto talent = talent_stats(attacker->account);
+          if (talent.vampirism_kill_heal > 0.0) {
+            if (const auto* attacker_flower = profile(attacker->body)) {
+              apply_vampirism_heal(attacker->life,
+                                   attacker_flower->max_health * talent.vampirism_kill_heal,
+                                   talent.vampirism_shield_cap, id);
+            }
+          }
+        }
+      }
+      vampirism_buckets_.erase(life);
       apply_petal_on_death(life);
       apply_death(life);
       continue;
@@ -140,7 +157,12 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
           if (offset.length() > reach + target.radius) {
             continue;
           }
-          target.knockback += core::normalized_or(offset, {1, 0}, 1e-9) * impulse;
+          double effective_impulse = impulse;
+          if (target.kind == EntityKind::player) {
+            const double resist = talent_stats(target.owner).knockback_resistance;
+            effective_impulse *= std::clamp(1.0 - resist, 0.0, 1.0);
+          }
+          target.knockback += core::normalized_or(offset, {1, 0}, 1e-9) * effective_impulse;
         }
         record(event::MobKnockbackBurst{reach}, id, life, position);
       }
@@ -443,15 +465,33 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
             experience, std::numeric_limits<std::uint64_t>::max() - flower->hel_score);
       }
     }
+    if (!queen_laid_egg && value->map_object == MapObjectKind::none) {
+      const double kill_scale = value->segment ? 0.2 : 1.0;
+      for (const auto& [account, contribution] : contributions) {
+        if (contribution <= 0.0 || !account.valid()) continue;
+        const auto talent = talent_stats(account);
+        if (talent.vampirism_kill_heal <= 0.0) continue;
+        const auto* recipient = players_.find_account(account);
+        const auto* flower = recipient ? profile(recipient->body) : nullptr;
+        if (!recipient || recipient->phase != sim::PlayerPhase::alive || !flower) continue;
+        apply_vampirism_heal(recipient->life,
+                             flower->max_health * talent.vampirism_kill_heal * kill_scale,
+                             talent.vampirism_shield_cap, id);
+      }
+    }
     if (illuminated && (mob_defeat_handler_ || defeat_batch_)) {
       for (const auto account : recipients) {
+        const double xp_mult = talent_stats(account).xp_multiplier;
+        const auto awarded_experience = static_cast<std::uint32_t>(std::min<double>(
+            static_cast<double>(std::numeric_limits<std::uint32_t>::max()),
+            std::round(static_cast<double>(experience) * xp_mult)));
         pending_mob_defeats_.push_back({
             account,
             mob,
             rarity,
             drop_epoch_ + ":" + std::to_string(id_.value()) + ":defeat:" + std::to_string(id.slot) +
                 ":" + std::to_string(id.generation) + ":account:" + std::to_string(account.value()),
-            experience,
+            awarded_experience,
         });
       }
     }

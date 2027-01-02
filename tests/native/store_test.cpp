@@ -1256,6 +1256,39 @@ void talent_transactions(const std::filesystem::path& path) {
               reopened.talents(token).empty() &&
               reopened.change_talents(token, "reset", std::nullopt).replayed,
           "Reset is free, durable and idempotent");
+  // Verify Craftsmanship (44, 45) reduces failed craft petal loss by 1 (min 1 lost) in single & batch crafts.
+  {
+    require(reopened.pickup(token, "craft-save-seed", 5, 0, 50).committed,
+            "Cannot seed craftsmanship test materials");
+    for (std::uint32_t id : {17u, 18u, 19u, 60u, 94u, 95u, 96u, 44u}) {
+      require(reopened.change_talents(token, "craft-talent-" + std::to_string(id), id).committed,
+              "Cannot unlock craftsmanship1 chain");
+    }
+    const auto saved1 = reopened.craft(token, "craft-save-hit1", 5, 0, 5, 50, [] {
+      return florr::store::CraftRoll{0.99, 3, 0.10};
+    });
+    const auto missed1 = reopened.craft(token, "craft-save-miss1", 5, 0, 5, 48, [] {
+      return florr::store::CraftRoll{0.99, 3, 0.30};
+    });
+    const auto floor1 = reopened.craft(token, "craft-save-floor1", 5, 0, 5, 45, [] {
+      return florr::store::CraftRoll{0.99, 1, 0.0};
+    });
+    require(saved1.committed && !saved1.success && saved1.consumed == 2 &&
+                missed1.committed && !missed1.success && missed1.consumed == 3 &&
+                floor1.committed && !floor1.success && floor1.consumed == 1,
+            "Craftsmanship1 saves 1 petal at 25% roll chance with a minimum loss of 1");
+    require(reopened.change_talents(token, "craft-talent-45", 45).committed,
+            "Cannot unlock craftsmanship2");
+    const auto saved2 = reopened.craft(token, "craft-save-hit2", 5, 0, 5, 44, [] {
+      return florr::store::CraftRoll{0.99, 4, 0.40};
+    });
+    const auto batch_save = reopened.craft(token, "craft-save-batch", 5, 0, 10, 41, [] {
+      return florr::store::CraftRoll{0.99, 4, 0.49};
+    });
+    require(saved2.committed && !saved2.success && saved2.consumed == 3 &&
+                batch_save.committed && !batch_save.success && batch_save.consumed == 6,
+            "Craftsmanship2 saves 1 petal at 50% roll chance in single and Craft All batches");
+  }
 }
 
 void deferred_equipment_slots(const std::filesystem::path& path) {

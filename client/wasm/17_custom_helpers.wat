@@ -5930,15 +5930,13 @@
     i32.sub
     local.tee $frame
     global.set $g0
-    ;; Draw localized section title at start_y + 8.0
+    ;; Draw localized section title at start_y + 0.0
     local.get $start_y
-    f32.const 34.0
+    f32.const 26.0
     f32.add
     local.get $clip_min_y
     f32.gt
     local.get $start_y
-    f32.const 8.0
-    f32.add
     local.get $clip_max_y
     f32.lt
     i32.and
@@ -5958,8 +5956,6 @@
       f32.const 0.5
       f32.mul
       local.get $start_y
-      f32.const 8.0
-      f32.add
       call $f_world_ui_translate_ctx
       local.get $st
       local.get $ctx
@@ -6031,7 +6027,7 @@
         drop
       end
       local.get $start_y
-      f32.const 38.0
+      f32.const 28.0
       f32.add
       local.get $i
       f32.convert_i32_u
@@ -6186,14 +6182,14 @@
       i32.lt_u
       br_if $link_loop
     end
-    ;; Draw localized open-source footer note at start_y + 442.0
+    ;; Draw localized open-source footer note at start_y + 432.0
     local.get $start_y
-    f32.const 464.0
+    f32.const 454.0
     f32.add
     local.get $clip_min_y
     f32.gt
     local.get $start_y
-    f32.const 442.0
+    f32.const 432.0
     f32.add
     local.get $clip_max_y
     f32.lt
@@ -6223,7 +6219,7 @@
       f32.const 0.5
       f32.mul
       local.get $start_y
-      f32.const 442.0
+      f32.const 432.0
       f32.add
       call $f_world_ui_translate_ctx
       local.get $st
@@ -6248,3 +6244,2386 @@
     i32.add
     global.set $g0)
 
+  ;; ============================================================================
+  ;; Custom Native Talents (5 branches, 15 nodes in slots 1..6, 20..21, 41..46, 89)
+  ;; ============================================================================
+  (func $f_world_draw_cached_talent_svg (type $t6) (param $inputAddress0 i32) (param $svg_ptr i32) (param $cache_base i32) (param $path_base i32)
+    (local $frame i32) (local $address2 i32) (local $address3 i32) (local $address4 i32) (local $address5 i32) (local $address6 i32) (local $v7 i32) (local $address8 i32) (local $v9 i32) (local $v10 f32) (local $v11 f32) (local $v12 f32) (local $v13 f32) (local $v14 f32) (local $v15 f32) (local $v16 f32) (local $v17 f32) (local $v18 f32) (local $v19 f32) (local $v20 f32) (local $v21 f32) (local $v22 f32) (local $v23 f32) (local $v24 f32) (local $v25 f64) (local $v26 f64)
+    global.get $g0
+    i32.const 480
+    i32.sub
+    local.tee $frame
+    global.set $g0
+    local.get $cache_base
+    i32.const 32
+    i32.add
+    i32.load8_u
+    i32.eqz
+    if $I0
+      local.get $cache_base
+      i32.const 21
+      i32.add
+      i64.const 0
+      i64.store align=1
+      local.get $cache_base
+      i32.const 16
+      i32.add
+      i64.const 0
+      i64.store align=4
+      local.get $cache_base
+      i32.const 8
+      i32.add
+      i64.const 0
+      i64.store align=4
+      local.get $cache_base
+      i64.const 0
+      i64.store align=4
+      local.get $cache_base
+      i32.const 32
+      i32.add
+      i32.const 1
+      i32.store8
+    end
+    block $B1
+      block $B2
+        block $B3
+          local.get $cache_base
+          i32.const 12
+          i32.add
+          f32.load
+          f32.const 0x1.9p+4 (;=25;)
+          f32.add
+          f32.abs
+          f64.promote_f32
+          f64.const 0x1.47ae147ae147bp-7 (;=0.01;)
+          f64.gt
+          br_if $B3
+          local.get $cache_base
+          i32.const 16
+          i32.add
+          f32.load
+          f32.const 0x1.9p+4 (;=25;)
+          f32.add
+          f32.abs
+          f64.promote_f32
+          f64.const 0x1.47ae147ae147bp-7 (;=0.01;)
+          f64.gt
+          br_if $B3
+          local.get $cache_base
+          i32.const 20
+          i32.add
+          f32.load
+          f32.const -0x1.9p+4 (;=-25;)
+          f32.add
+          f32.abs
+          f64.promote_f32
+          f64.const 0x1.47ae147ae147bp-7 (;=0.01;)
+          f64.gt
+          br_if $B3
+          local.get $cache_base
+          i32.const 24
+          i32.add
+          f32.load
+          f32.const -0x1.9p+4 (;=-25;)
+          f32.add
+          f32.abs
+          f64.promote_f32
+          f64.const 0x1.47ae147ae147bp-7 (;=0.01;)
+          f64.gt
+          br_if $B3
+          local.get $cache_base
+          i32.const 28
+          i32.add
+          i32.load8_u
+          local.set $address2
+          local.get $address2
+          block $B4 (result i32)
+            i32.const 1
+            i32.const 4649505
+            i32.load8_u
+            br_if $B4
+            drop
+            local.get $frame
+            i32.const 0
+            i32.store offset=32
+            i32.const 4614591
+            i32.const 303300
+            local.get $frame
+            i32.const 32
+            i32.add
+            call $f0000_emscripten_asm_const_int
+            i32.eqz
+            if $I5
+              i32.const 4649505
+              i32.load8_u
+              br $B4
+            end
+            i32.const 4649505
+            i32.const 1
+            i32.store8
+            i32.const 1
+          end
+          i32.const 1
+          i32.and
+          i32.eq
+          br_if $B2
+        end
+        local.get $cache_base
+        i32.const 20
+        i32.add
+        i64.const 4740038608911073280
+        i64.store align=4
+        local.get $cache_base
+        i32.const 12
+        i32.add
+        i64.const -4483333425796218880
+        i64.store align=4
+        local.get $cache_base
+        i32.const 28
+        i32.add
+        block $B6 (result i32)
+          i32.const 1
+          i32.const 4649505
+          i32.load8_u
+          br_if $B6
+          drop
+          local.get $frame
+          i32.const 0
+          i32.store offset=16
+          i32.const 4614591
+          i32.const 303300
+          local.get $frame
+          i32.const 16
+          i32.add
+          call $f0000_emscripten_asm_const_int
+          i32.eqz
+          if $I7
+            i32.const 4649505
+            i32.load8_u
+            br $B6
+          end
+          i32.const 4649505
+          i32.const 1
+          i32.store8
+          i32.const 1
+        end
+        i32.const 1
+        i32.and
+        i32.store8
+        local.get $cache_base
+        i32.load
+        local.tee $address3
+        if $I8
+          local.get $cache_base
+          i32.const 8
+          i32.add
+          i32.load
+          local.tee $address2
+          local.get $address3
+          i32.const 240
+          i32.mul
+          i32.add
+          local.set $address4
+          loop $L9
+            local.get $address2
+            i32.load offset=228
+            local.tee $address5
+            i32.const -1
+            i32.ne
+            if $I10
+              block $B11
+                local.get $address2
+                i32.load offset=200
+                local.tee $address3
+                if $I12
+                  local.get $address3
+                  local.get $address2
+                  i32.load offset=196
+                  i32.store offset=196
+                  br $B11
+                end
+                i32.const 4648936
+                i32.load
+                local.get $address2
+                i32.ne
+                br_if $B11
+                i32.const 4648936
+                local.get $address2
+                i32.load offset=196
+                i32.store
+              end
+              local.get $address2
+              i32.load offset=196
+              local.tee $address6
+              if $I13
+                local.get $address6
+                local.get $address3
+                i32.store offset=200
+              end
+              local.get $address2
+              i64.const 0
+              i64.store offset=196 align=4
+              local.get $address5
+              call $f0409_canvas_releaseContext
+              local.get $address2
+              i32.const -1
+              i32.store offset=228
+              i32.const 4648932
+              i32.const 4648932
+              i32.load
+              i32.const 1
+              i32.sub
+              i32.store
+            end
+            local.get $address2
+            i32.load offset=196
+            br_if $B1
+            local.get $address2
+            i32.load offset=200
+            br_if $B1
+            i32.const 4648936
+            i32.load
+            local.get $address2
+            i32.eq
+            br_if $B1
+            local.get $address2
+            i32.const 240
+            i32.add
+            local.tee $address2
+            local.get $address4
+            i32.ne
+            br_if $L9
+          end
+        end
+        local.get $cache_base
+        i32.const 0
+        i32.store
+      end
+      block $B14 (result f32)
+        local.get $inputAddress0
+        i32.load8_u offset=144
+        i32.eqz
+        if $I15
+          local.get $inputAddress0
+          f32.load offset=12
+          local.set $v12
+          local.get $inputAddress0
+          f32.load offset=8
+          local.set $v13
+          local.get $inputAddress0
+          f32.load offset=4
+          local.set $v11
+          local.get $inputAddress0
+          f32.load
+          br $B14
+        end
+        local.get $inputAddress0
+        f32.load offset=100
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v11
+        local.get $inputAddress0
+        f32.load offset=84
+        local.tee $v10
+        local.get $inputAddress0
+        f32.load offset=8
+        local.tee $v13
+        f32.mul
+        local.get $inputAddress0
+        f32.load offset=92
+        local.tee $v16
+        local.get $inputAddress0
+        f32.load offset=12
+        local.tee $v17
+        f32.mul
+        f32.add
+        f32.add
+        local.set $v12
+        local.get $inputAddress0
+        f32.load offset=96
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v14
+        local.get $inputAddress0
+        f32.load offset=80
+        local.tee $v15
+        local.get $v13
+        f32.mul
+        local.get $inputAddress0
+        f32.load offset=88
+        local.tee $v18
+        local.get $v17
+        f32.mul
+        f32.add
+        f32.add
+        local.set $v13
+        local.get $v11
+        local.get $v10
+        local.get $inputAddress0
+        f32.load
+        local.tee $v10
+        f32.mul
+        local.get $v16
+        local.get $inputAddress0
+        f32.load offset=4
+        local.tee $v16
+        f32.mul
+        f32.add
+        f32.add
+        local.set $v11
+        local.get $v14
+        local.get $v15
+        local.get $v10
+        f32.mul
+        local.get $v18
+        local.get $v16
+        f32.mul
+        f32.add
+        f32.add
+      end
+      local.set $v10
+      block $B16
+        local.get $cache_base
+        i32.const 20
+        i32.add
+        f32.load
+        local.get $cache_base
+        i32.const 12
+        i32.add
+        f32.load
+        f32.sub
+        local.get $v13
+        f32.abs
+        local.tee $v13
+        local.get $v11
+        f32.abs
+        local.tee $v11
+        local.get $v11
+        local.get $v13
+        f32.lt
+        select
+        local.tee $v13
+        local.get $v12
+        f32.abs
+        local.tee $v12
+        local.get $v10
+        f32.abs
+        local.tee $v11
+        local.get $v11
+        local.get $v12
+        f32.lt
+        select
+        local.tee $v12
+        local.get $v12
+        local.get $v13
+        f32.lt
+        select
+        local.tee $v12
+        f32.mul
+        f32.const 0x1p-1 (;=0.5;)
+        f32.lt
+        br_if $B16
+        local.get $v12
+        local.get $cache_base
+        i32.const 24
+        i32.add
+        f32.load
+        local.get $cache_base
+        i32.const 16
+        i32.add
+        f32.load
+        f32.sub
+        f32.mul
+        f32.const 0x1p-1 (;=0.5;)
+        f32.lt
+        br_if $B16
+        local.get $inputAddress0
+        i32.load8_u offset=192
+        local.set $v9
+        local.get $cache_base
+        i32.const 8
+        i32.add
+        i32.load
+        local.tee $address4
+        local.get $cache_base
+        i32.load
+        local.tee $v7
+        i32.const 240
+        i32.mul
+        i32.add
+        local.set $address6
+        local.get $address4
+        local.set $address2
+        block $B17
+          block $B18
+            local.get $v7
+            i32.eqz
+            br_if $B18
+            loop $L19
+              local.get $address2
+              i32.load offset=228
+              i32.const -1
+              i32.eq
+              br_if $B18
+              local.get $address2
+              i32.const 240
+              i32.add
+              local.tee $address2
+              local.get $address6
+              i32.ne
+              br_if $L19
+            end
+            local.get $address6
+            local.set $address3
+            br $B17
+          end
+          local.get $address2
+          local.get $address6
+          i32.eq
+          if $I20
+            local.get $address2
+            local.set $address3
+            br $B17
+          end
+          local.get $address6
+          local.get $address2
+          i32.const 240
+          i32.add
+          local.tee $address5
+          i32.eq
+          if $I21
+            local.get $address2
+            local.set $address3
+            br $B17
+          end
+          local.get $address2
+          local.set $address3
+          loop $L22
+            local.get $address2
+            i32.load offset=468
+            i32.const -1
+            i32.ne
+            if $I23
+              local.get $address3
+              local.get $address5
+              i32.ne
+              if $I24
+                local.get $address3
+                i32.load offset=228
+                local.tee $v7
+                i32.const -1
+                i32.ne
+                if $I25
+                  block $B26
+                    local.get $address3
+                    i32.load offset=200
+                    local.tee $address4
+                    if $I27
+                      local.get $address4
+                      local.get $address3
+                      i32.load offset=196
+                      i32.store offset=196
+                      br $B26
+                    end
+                    i32.const 4648936
+                    i32.load
+                    local.get $address3
+                    i32.ne
+                    br_if $B26
+                    i32.const 4648936
+                    local.get $address3
+                    i32.load offset=196
+                    i32.store
+                  end
+                  local.get $address3
+                  i32.load offset=196
+                  local.tee $address8
+                  if $I28
+                    local.get $address8
+                    local.get $address4
+                    i32.store offset=200
+                  end
+                  local.get $address3
+                  i64.const 0
+                  i64.store offset=196 align=4
+                  local.get $v7
+                  call $f0409_canvas_releaseContext
+                  local.get $address3
+                  i32.const -1
+                  i32.store offset=228
+                  i32.const 4648932
+                  i32.const 4648932
+                  i32.load
+                  i32.const 1
+                  i32.sub
+                  i32.store
+                end
+                local.get $address3
+                i32.load offset=196
+                br_if $B1
+                local.get $address3
+                i32.load offset=200
+                br_if $B1
+                i32.const 4648936
+                i32.load
+                local.get $address3
+                i32.eq
+                br_if $B1
+                local.get $address3
+                local.get $address5
+                call $f0485_moveCanvasState
+              end
+              local.get $address3
+              local.get $address2
+              i32.load8_u offset=476
+              i32.store8 offset=236
+              local.get $address3
+              local.get $address2
+              i32.load offset=472
+              i32.store offset=232
+              local.get $address3
+              i32.const 240
+              i32.add
+              local.set $address3
+            end
+            local.get $address5
+            local.tee $address2
+            i32.const 240
+            i32.add
+            local.tee $address5
+            local.get $address6
+            i32.ne
+            br_if $L22
+          end
+          local.get $cache_base
+          i32.load
+          local.set $v7
+          local.get $cache_base
+          i32.const 8
+          i32.add
+          i32.load
+          local.set $address4
+        end
+        local.get $address3
+        local.get $address4
+        local.get $v7
+        i32.const 240
+        i32.mul
+        i32.add
+        local.tee $address6
+        i32.ne
+        if $I29
+          local.get $address3
+          local.set $address2
+          loop $L30
+            local.get $address2
+            i32.load offset=228
+            local.tee $v7
+            i32.const -1
+            i32.ne
+            if $I31
+              block $B32
+                local.get $address2
+                i32.load offset=200
+                local.tee $address5
+                if $I33
+                  local.get $address5
+                  local.get $address2
+                  i32.load offset=196
+                  i32.store offset=196
+                  br $B32
+                end
+                i32.const 4648936
+                i32.load
+                local.get $address2
+                i32.ne
+                br_if $B32
+                i32.const 4648936
+                local.get $address2
+                i32.load offset=196
+                i32.store
+              end
+              local.get $address2
+              i32.load offset=196
+              local.tee $address8
+              if $I34
+                local.get $address8
+                local.get $address5
+                i32.store offset=200
+              end
+              local.get $address2
+              i64.const 0
+              i64.store offset=196 align=4
+              local.get $v7
+              call $f0409_canvas_releaseContext
+              local.get $address2
+              i32.const -1
+              i32.store offset=228
+              i32.const 4648932
+              i32.const 4648932
+              i32.load
+              i32.const 1
+              i32.sub
+              i32.store
+            end
+            local.get $address2
+            i32.load offset=196
+            br_if $B1
+            local.get $address2
+            i32.load offset=200
+            br_if $B1
+            i32.const 4648936
+            i32.load
+            local.get $address2
+            i32.eq
+            br_if $B1
+            local.get $address2
+            i32.const 240
+            i32.add
+            local.tee $address2
+            local.get $address6
+            i32.ne
+            br_if $L30
+          end
+        end
+        i32.const 0
+        local.set $address5
+        local.get $cache_base
+        local.get $address3
+        local.get $address4
+        i32.sub
+        i32.const 240
+        i32.div_s
+        i32.store
+        local.get $frame
+        i64.const 0
+        i64.store offset=272
+        local.get $frame
+        i64.const 4575657221408423936
+        i64.store offset=264
+        local.get $frame
+        i32.const 0
+        i32.store16 offset=300
+        local.get $frame
+        i64.const 4575657221408423936
+        i64.store offset=344
+        local.get $frame
+        i64.const 0
+        i64.store offset=328
+        local.get $frame
+        i64.const 4575657221408423936
+        i64.store offset=320
+        local.get $frame
+        i64.const 1065353216
+        i64.store offset=292 align=4
+        local.get $frame
+        i32.const 0
+        i32.store8 offset=288
+        local.get $frame
+        i32.const 0
+        i32.store offset=284
+        local.get $frame
+        i32.const 1
+        i32.store8 offset=280
+        local.get $frame
+        i64.const 1065353216
+        i64.store offset=256
+        local.get $frame
+        i64.const 0
+        i64.store offset=248
+        local.get $frame
+        i64.const 4575657221408423936
+        i64.store offset=240
+        local.get $frame
+        i64.const 1065353216
+        i64.store offset=232
+        local.get $frame
+        i64.const 1065353216
+        i64.store offset=336
+        local.get $frame
+        i64.const 1065353216
+        i64.store offset=312
+        local.get $frame
+        i32.const 0
+        i32.store16 offset=308
+        local.get $frame
+        i32.const 1092616192
+        i32.store offset=304
+        local.get $frame
+        i64.const 0
+        i64.store offset=360
+        local.get $frame
+        i64.const 0
+        i64.store offset=352
+        local.get $frame
+        i32.const 256
+        i32.store16 offset=420
+        local.get $frame
+        i32.const 0
+        i32.store8 offset=388
+        local.get $frame
+        i32.const 1148846080
+        i32.store offset=416
+        local.get $frame
+        i64.const -1
+        i64.store offset=368
+        local.get $frame
+        i64.const 0
+        i64.store offset=428 align=4
+        local.get $frame
+        i32.const 0
+        i32.store8 offset=424
+        local.get $frame
+        i32.const 0
+        i32.store8 offset=409
+        local.get $frame
+        i64.const 4607182418800017408
+        i64.store offset=400
+        local.get $frame
+        i32.const 0
+        i32.store offset=392
+        local.get $frame
+        i32.const 0
+        i32.store8 offset=380
+        local.get $frame
+        i32.const 0
+        i32.store8 offset=376
+        call $f0375_readClock
+        local.set $v25
+        local.get $frame
+        local.get $v9
+        i32.store8 offset=468
+        local.get $frame
+        i64.const -4294967295
+        i64.store offset=456
+        local.get $frame
+        i64.const 4294967296
+        i64.store offset=448
+        local.get $frame
+        local.get $v25
+        f64.store offset=440
+        local.get $frame
+        local.get $v12
+        f32.store offset=464
+        local.get $v12
+        f64.promote_f32
+        local.tee $v25
+        f64.const 0x1.199999999999ap+0 (;=1.1;)
+        f64.mul
+        local.set $v26
+        block $B35
+          local.get $cache_base
+          i32.load
+          local.tee $address3
+          if $I36
+            local.get $cache_base
+            i32.const 8
+            i32.add
+            i32.load
+            local.tee $address2
+            local.get $address3
+            i32.const 240
+            i32.mul
+            i32.add
+            local.set $address6
+            local.get $v25
+            f64.const 0x1.6db8bac710cb3p+0 (;=1.4286;)
+            f64.mul
+            f32.demote_f64
+            local.set $v11
+            local.get $v25
+            f64.const 0x1.aaa64c2f837b5p-1 (;=0.8333;)
+            f64.mul
+            f32.demote_f64
+            local.set $v10
+            i32.const 0
+            local.set $address4
+            loop $L37
+              block $B38
+                local.get $address2
+                i32.load8_u offset=236
+                local.get $v9
+                i32.ne
+                br_if $B38
+                local.get $address2
+                f32.load offset=232
+                local.tee $v13
+                local.get $v10
+                f32.lt
+                br_if $B38
+                local.get $v11
+                local.get $v13
+                f32.lt
+                br_if $B38
+                i32.const 2
+                i32.const 1
+                local.get $v26
+                local.get $v13
+                f64.promote_f32
+                f64.ge
+                select
+                i32.const 0
+                local.get $v12
+                local.get $v13
+                f32.le
+                select
+                local.set $address3
+                block $B39
+                  local.get $address4
+                  i32.eqz
+                  br_if $B39
+                  local.get $address3
+                  local.get $address5
+                  i32.gt_s
+                  br_if $B39
+                  local.get $address3
+                  local.get $address5
+                  i32.ne
+                  br_if $B38
+                  local.get $v13
+                  local.get $address4
+                  f32.load offset=232
+                  f32.gt
+                  i32.eqz
+                  br_if $B38
+                end
+                local.get $address2
+                local.set $address4
+                local.get $address3
+                local.set $address5
+              end
+              local.get $address2
+              i32.const 240
+              i32.add
+              local.tee $address2
+              local.get $address6
+              i32.ne
+              br_if $L37
+            end
+            local.get $address4
+            br_if $B35
+          end
+          local.get $cache_base
+          i32.const 16
+          i32.add
+          f32.load
+          local.set $v13
+          local.get $cache_base
+          i32.const 24
+          i32.add
+          f32.load
+          local.set $v11
+          local.get $frame
+          local.get $v26
+          f32.demote_f64
+          local.tee $v12
+          f32.store offset=464
+          block $B40 (result i32)
+            local.get $v11
+            local.get $v13
+            f32.sub
+            local.get $v12
+            f32.mul
+            f32.ceil
+            local.tee $v13
+            f32.abs
+            f32.const 0x1p+31 (;=2.14748e+09;)
+            f32.lt
+            if $I41
+              local.get $v13
+              i32.trunc_f32_s
+              br $B40
+            end
+            i32.const -2147483648
+          end
+          local.tee $address2
+          i32.const 1
+          local.get $address2
+          i32.const 1
+          i32.gt_s
+          select
+          local.set $address3
+          local.get $frame
+          i32.const 232
+          i32.add
+          local.tee $address2
+          block $B42 (result i32)
+            local.get $cache_base
+            i32.const 20
+            i32.add
+            f32.load
+            local.get $cache_base
+            i32.const 12
+            i32.add
+            f32.load
+            f32.sub
+            local.get $v12
+            f32.mul
+            f32.ceil
+            local.tee $v12
+            f32.abs
+            f32.const 0x1p+31 (;=2.14748e+09;)
+            f32.lt
+            if $I43
+              local.get $v12
+              i32.trunc_f32_s
+              br $B42
+            end
+            i32.const -2147483648
+          end
+          local.tee $address4
+          i32.const 1
+          local.get $address4
+          i32.const 1
+          i32.gt_s
+          select
+          local.get $address3
+          call $f0446_recreateCanvas
+          local.get $address2
+          call $f0442_resetAndClearCanvas
+          local.get $frame
+          local.get $frame
+          i32.load8_u offset=468
+          i32.store8 offset=424
+          local.get $frame
+          i32.load offset=460
+          call $f0408_canvas_save
+          local.get $frame
+          i32.const 40
+          i32.add
+          i32.const 4
+          i32.or
+          local.get $address2
+          i32.const 184
+          call $f0365_memcpy
+          local.set $address3
+          local.get $cache_base
+          i32.const 12
+          i32.add
+          f32.load
+          local.set $v10
+          local.get $cache_base
+          i32.const 16
+          i32.add
+          f32.load
+          local.set $v13
+          local.get $frame
+          i32.const 255
+          i32.store8 offset=14
+          local.get $frame
+          local.get $frame
+          f32.load offset=252
+          local.tee $v12
+          local.get $frame
+          f32.load offset=236
+          local.tee $v11
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v16
+          local.get $frame
+          f32.load offset=244
+          local.tee $v17
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v14
+          f32.add
+          f32.add
+          local.tee $v15
+          local.get $v12
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v18
+          local.get $v11
+          local.get $frame
+          f32.load offset=464
+          local.tee $v12
+          f32.mul
+          local.get $v14
+          f32.add
+          f32.add
+          local.tee $v11
+          local.get $v10
+          f32.neg
+          local.tee $v14
+          f32.mul
+          local.get $v13
+          local.get $v18
+          local.get $v16
+          local.get $v12
+          local.get $v17
+          f32.mul
+          f32.add
+          f32.add
+          local.tee $v10
+          f32.mul
+          f32.sub
+          f32.add
+          local.tee $v17
+          local.get $v15
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v16
+          local.get $v11
+          local.get $v10
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          f32.add
+          f32.add
+          local.tee $v15
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v18
+          local.get $v16
+          local.get $v11
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.get $v10
+          f32.add
+          f32.add
+          local.tee $v19
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v20
+          f32.add
+          f32.add
+          f32.store offset=252
+          local.get $frame
+          i32.const 1
+          i32.store8 offset=280
+          local.get $frame
+          i32.const 65535
+          i32.store16 offset=12
+          local.get $frame
+          f32.load offset=248
+          local.set $v11
+          local.get $frame
+          f32.load offset=232
+          local.set $v10
+          local.get $frame
+          f32.load offset=240
+          local.set $v16
+          local.get $frame
+          i32.const 65535
+          i32.store16 offset=472
+          local.get $frame
+          i32.const 255
+          i32.store8 offset=474
+          local.get $frame
+          local.get $v11
+          local.get $v10
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v21
+          local.get $v16
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v22
+          f32.add
+          f32.add
+          local.tee $v23
+          local.get $v11
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v24
+          local.get $v10
+          local.get $v12
+          f32.mul
+          local.get $v22
+          f32.add
+          f32.add
+          local.tee $v11
+          local.get $v14
+          f32.mul
+          local.get $v13
+          local.get $v24
+          local.get $v21
+          local.get $v12
+          local.get $v16
+          f32.mul
+          f32.add
+          f32.add
+          local.tee $v12
+          f32.mul
+          f32.sub
+          f32.add
+          local.tee $v13
+          local.get $v23
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v10
+          local.get $v11
+          local.get $v12
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          f32.add
+          f32.add
+          local.tee $v16
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v14
+          local.get $v10
+          local.get $v11
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.get $v12
+          f32.add
+          f32.add
+          local.tee $v12
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v11
+          f32.add
+          f32.add
+          f32.store offset=248
+          local.get $frame
+          local.get $v17
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v10
+          local.get $v18
+          local.get $v19
+          f32.const 0x1.9p+4 (;=25;)
+          f32.mul
+          f32.add
+          f32.add
+          f32.store offset=244
+          local.get $frame
+          local.get $v13
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v13
+          local.get $v14
+          local.get $v12
+          f32.const 0x1.9p+4 (;=25;)
+          f32.mul
+          f32.add
+          f32.add
+          f32.store offset=240
+          local.get $frame
+          local.get $v10
+          local.get $v15
+          f32.const 0x1.9p+4 (;=25;)
+          f32.mul
+          local.get $v20
+          f32.add
+          f32.add
+          f32.store offset=236
+          local.get $frame
+          local.get $v13
+          local.get $v16
+          f32.const 0x1.9p+4 (;=25;)
+          f32.mul
+          local.get $v11
+          f32.add
+          f32.add
+          f32.store offset=232
+          local.get $address2
+          local.get $frame
+          i32.const 12
+          i32.add
+          call $f0374_applyFillColor
+          local.get $frame
+          local.get $frame
+          f32.load offset=252
+          local.tee $v12
+          local.get $frame
+          f32.load offset=236
+          local.tee $v13
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v11
+          local.get $frame
+          f32.load offset=244
+          local.tee $v10
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v16
+          f32.add
+          f32.add
+          local.tee $v17
+          local.get $v12
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v14
+          local.get $v13
+          f32.const 0x1p-8 (;=0.00390625;)
+          f32.mul
+          local.get $v16
+          f32.add
+          f32.add
+          local.tee $v12
+          f32.const -0x1p+8 (;=-256;)
+          f32.mul
+          local.get $v14
+          local.get $v11
+          local.get $v10
+          f32.const 0x1p-8 (;=0.00390625;)
+          f32.mul
+          f32.add
+          f32.add
+          local.tee $v13
+          f32.const -0x1p+8 (;=-256;)
+          f32.mul
+          f32.add
+          f32.add
+          f32.store offset=252
+          local.get $frame
+          i32.const 1
+          i32.store8 offset=280
+          local.get $frame
+          local.get $frame
+          f32.load offset=248
+          local.tee $v11
+          local.get $frame
+          f32.load offset=232
+          local.tee $v10
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v16
+          local.get $frame
+          f32.load offset=240
+          local.tee $v14
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v15
+          f32.add
+          f32.add
+          local.tee $v18
+          local.get $v11
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v19
+          local.get $v10
+          f32.const 0x1p-8 (;=0.00390625;)
+          f32.mul
+          local.get $v15
+          f32.add
+          f32.add
+          local.tee $v11
+          f32.const -0x1p+8 (;=-256;)
+          f32.mul
+          local.get $v19
+          local.get $v16
+          local.get $v14
+          f32.const 0x1p-8 (;=0.00390625;)
+          f32.mul
+          f32.add
+          f32.add
+          local.tee $v10
+          f32.const -0x1p+8 (;=-256;)
+          f32.mul
+          f32.add
+          f32.add
+          f32.store offset=248
+          local.get $frame
+          local.get $v17
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v16
+          local.get $v12
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.get $v13
+          f32.add
+          f32.add
+          f32.store offset=244
+          local.get $frame
+          local.get $v18
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.tee $v17
+          local.get $v11
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          local.get $v10
+          f32.add
+          f32.add
+          f32.store offset=240
+          local.get $frame
+          local.get $v16
+          local.get $v12
+          local.get $v13
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          f32.add
+          f32.add
+          f32.store offset=236
+          local.get $frame
+          local.get $v17
+          local.get $v11
+          local.get $v10
+          f32.const 0x0p+0 (;=0;)
+          f32.mul
+          f32.add
+          f32.add
+          f32.store offset=232
+          local.get $path_base
+          i32.const 428
+          i32.add
+          i32.load8_u
+          i32.eqz
+          if $I44
+            local.get $path_base
+            local.get $svg_ptr
+            call $f0410_parseSvgPath
+            local.get $path_base
+            i32.const 428
+            i32.add
+            i32.const 1
+            i32.store8
+          end
+          local.get $path_base
+          call $f0382_buildCanvasPath
+          local.tee $address2
+          i32.load
+          i32.const -1
+          i32.ne
+          if $I45
+            local.get $frame
+            i32.const 232
+            i32.add
+            call $f0368_syncCanvasTransform
+            local.get $frame
+            i32.load offset=460
+            local.get $address2
+            i32.load
+            local.get $path_base
+            i32.const 388
+            i32.add
+            i32.load8_u
+            i32.eqz
+            call $f0385_canvas_fillPath
+          end
+          local.get $frame
+          i32.const 232
+          i32.add
+          local.tee $address2
+          local.get $address3
+          i32.const 178
+          call $f0365_memcpy
+          drop
+          local.get $frame
+          i32.load offset=460
+          call $f0376_canvas_beginPath
+          local.get $frame
+          i32.load offset=460
+          call $f0406_canvas_restore
+          local.get $cache_base
+          local.get $address2
+          call $f0532_appendCanvasRecord
+          local.get $cache_base
+          i32.const 8
+          i32.add
+          i32.load
+          local.get $cache_base
+          i32.load
+          i32.const 240
+          i32.mul
+          i32.add
+          i32.const 240
+          i32.sub
+          local.set $address4
+          local.get $frame
+          i32.load offset=460
+          local.tee $address5
+          i32.const -1
+          i32.eq
+          br_if $B35
+          block $B46
+            block $B47
+              local.get $frame
+              i32.load offset=432
+              local.tee $address3
+              if $I48
+                local.get $address3
+                local.get $frame
+                i32.load offset=428
+                i32.store offset=196
+                br $B47
+              end
+              i32.const 4648936
+              i32.load
+              local.get $frame
+              i32.const 232
+              i32.add
+              i32.ne
+              br_if $B47
+              i32.const 4648936
+              local.get $frame
+              i32.load offset=428
+              local.tee $address2
+              i32.store
+              br $B46
+            end
+            local.get $frame
+            i32.load offset=428
+            local.set $address2
+          end
+          local.get $address2
+          if $I49
+            local.get $address2
+            local.get $address3
+            i32.store offset=200
+          end
+          local.get $frame
+          i64.const 0
+          i64.store offset=428 align=4
+          local.get $address5
+          call $f0409_canvas_releaseContext
+          local.get $frame
+          i32.const -1
+          i32.store offset=460
+          i32.const 4648932
+          i32.const 4648932
+          i32.load
+          i32.const 1
+          i32.sub
+          i32.store
+        end
+        local.get $frame
+        i32.load offset=428
+        br_if $B1
+        local.get $frame
+        i32.load offset=432
+        br_if $B1
+        i32.const 4648936
+        i32.load
+        local.get $frame
+        i32.const 232
+        i32.add
+        i32.eq
+        br_if $B1
+        local.get $cache_base
+        i32.const 20
+        i32.add
+        f32.load
+        local.set $v17
+        local.get $cache_base
+        i32.const 12
+        i32.add
+        f32.load
+        local.set $v12
+        local.get $address4
+        f32.load offset=232
+        local.set $v11
+        local.get $cache_base
+        i32.const 24
+        i32.add
+        f32.load
+        local.set $v16
+        local.get $cache_base
+        i32.const 16
+        i32.add
+        f32.load
+        local.set $v13
+        local.get $frame
+        local.get $inputAddress0
+        i64.load offset=16
+        i64.store offset=56
+        local.get $frame
+        local.get $inputAddress0
+        i64.load offset=8
+        i64.store offset=48
+        local.get $frame
+        local.get $inputAddress0
+        i64.load
+        i64.store offset=40
+        local.get $inputAddress0
+        i32.const 1
+        i32.store8 offset=48
+        local.get $inputAddress0
+        local.get $inputAddress0
+        f32.load offset=16
+        local.tee $v10
+        local.get $inputAddress0
+        f32.load
+        local.tee $v14
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v15
+        local.get $inputAddress0
+        f32.load offset=8
+        local.tee $v18
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v19
+        f32.add
+        f32.add
+        local.tee $v20
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v21
+        local.get $v10
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v22
+        local.get $v14
+        local.get $v19
+        f32.add
+        f32.add
+        local.tee $v10
+        local.get $v22
+        local.get $v15
+        local.get $v18
+        f32.add
+        f32.add
+        local.tee $v14
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v15
+        f32.add
+        f32.add
+        f32.store
+        local.get $inputAddress0
+        local.get $v21
+        local.get $v10
+        f32.const -0x0p+0 (;=-0;)
+        f32.mul
+        local.get $v14
+        f32.add
+        f32.add
+        f32.store offset=8
+        local.get $inputAddress0
+        local.get $v20
+        local.get $v10
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.get $v15
+        f32.add
+        f32.add
+        f32.store offset=16
+        local.get $inputAddress0
+        local.get $inputAddress0
+        f32.load offset=20
+        local.tee $v10
+        local.get $inputAddress0
+        f32.load offset=4
+        local.tee $v14
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v15
+        local.get $inputAddress0
+        f32.load offset=12
+        local.tee $v18
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v19
+        f32.add
+        f32.add
+        local.tee $v20
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v21
+        local.get $v10
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v22
+        local.get $v14
+        local.get $v19
+        f32.add
+        f32.add
+        local.tee $v10
+        local.get $v22
+        local.get $v15
+        local.get $v18
+        f32.add
+        f32.add
+        local.tee $v14
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.tee $v15
+        f32.add
+        f32.add
+        f32.store offset=4
+        local.get $inputAddress0
+        local.get $v21
+        local.get $v10
+        f32.const -0x0p+0 (;=-0;)
+        f32.mul
+        local.get $v14
+        f32.add
+        f32.add
+        f32.store offset=12
+        local.get $inputAddress0
+        local.get $v20
+        local.get $v10
+        f32.const 0x0p+0 (;=0;)
+        f32.mul
+        local.get $v15
+        f32.add
+        f32.add
+        f32.store offset=20
+        local.get $inputAddress0
+        i32.load8_u offset=177
+        local.tee $address2
+        if $I50
+          local.get $inputAddress0
+          i32.const 0
+          i32.store8 offset=177
+          local.get $inputAddress0
+          i32.load offset=228
+          i32.const 0
+          call $f0431_canvas_setCompositeOperation
+        end
+        local.get $v11
+        local.get $v16
+        local.get $v13
+        f32.sub
+        local.tee $v10
+        f32.mul
+        local.set $v16
+        local.get $v17
+        local.get $v12
+        f32.sub
+        local.tee $v17
+        local.get $v11
+        f32.mul
+        local.set $v11
+        block $B51
+          block $B52
+            block $B53
+              block $B54
+                local.get $inputAddress0
+                i32.load8_u offset=219
+                if $I55
+                  local.get $frame
+                  i64.const 0
+                  i64.store offset=272
+                  local.get $frame
+                  i64.const 4575657221408423936
+                  i64.store offset=264
+                  i32.const 0
+                  local.set $address3
+                  local.get $frame
+                  i32.const 0
+                  i32.store16 offset=300
+                  local.get $frame
+                  i64.const 4575657221408423936
+                  i64.store offset=344
+                  local.get $frame
+                  i64.const 0
+                  i64.store offset=328
+                  local.get $frame
+                  i64.const 4575657221408423936
+                  i64.store offset=320
+                  local.get $frame
+                  i64.const 1065353216
+                  i64.store offset=292 align=4
+                  local.get $frame
+                  i32.const 0
+                  i32.store8 offset=288
+                  local.get $frame
+                  i32.const 0
+                  i32.store offset=284
+                  local.get $frame
+                  i32.const 1
+                  i32.store8 offset=280
+                  local.get $frame
+                  i64.const 1065353216
+                  i64.store offset=256
+                  local.get $frame
+                  i64.const 0
+                  i64.store offset=248
+                  local.get $frame
+                  i64.const 4575657221408423936
+                  i64.store offset=240
+                  local.get $frame
+                  i64.const 1065353216
+                  i64.store offset=232
+                  local.get $frame
+                  i64.const 1065353216
+                  i64.store offset=336
+                  local.get $frame
+                  i64.const 1065353216
+                  i64.store offset=312
+                  local.get $frame
+                  i32.const 0
+                  i32.store16 offset=308
+                  local.get $frame
+                  i32.const 1092616192
+                  i32.store offset=304
+                  local.get $frame
+                  i64.const 0
+                  i64.store offset=360
+                  local.get $frame
+                  i64.const 0
+                  i64.store offset=352
+                  local.get $frame
+                  i32.const 256
+                  i32.store16 offset=420
+                  local.get $frame
+                  i32.const 0
+                  i32.store8 offset=388
+                  local.get $frame
+                  i32.const -1082130432
+                  i32.store offset=416
+                  local.get $frame
+                  i64.const -1
+                  i64.store offset=368
+                  local.get $frame
+                  i64.const 0
+                  i64.store offset=428 align=4
+                  local.get $frame
+                  i32.const 0
+                  i32.store8 offset=424
+                  local.get $frame
+                  i32.const 0
+                  i32.store8 offset=409
+                  local.get $frame
+                  i64.const 4607182418800017408
+                  i64.store offset=400
+                  local.get $frame
+                  i32.const 0
+                  i32.store offset=392
+                  local.get $frame
+                  i32.const 0
+                  i32.store8 offset=380
+                  local.get $frame
+                  i32.const 0
+                  i32.store8 offset=376
+                  call $f0375_readClock
+                  local.set $v25
+                  local.get $frame
+                  i64.const -4294967295
+                  i64.store offset=456
+                  local.get $frame
+                  i64.const 4294967296
+                  i64.store offset=448
+                  local.get $frame
+                  local.get $v25
+                  f64.store offset=440
+                  i32.const 0
+                  local.set $address5
+                  local.get $address4
+                  i32.load offset=228
+                  i32.const -1
+                  i32.ne
+                  if $I56
+                    local.get $address4
+                    i32.load offset=224
+                    local.set $address5
+                    local.get $address4
+                    i32.load offset=220
+                    local.set $address3
+                  end
+                  local.get $frame
+                  i32.const 232
+                  i32.add
+                  local.tee $address6
+                  local.get $address3
+                  i32.const 1
+                  local.get $address3
+                  i32.const 1
+                  i32.gt_s
+                  select
+                  local.get $address5
+                  i32.const 1
+                  local.get $address5
+                  i32.const 1
+                  i32.gt_s
+                  select
+                  call $f0446_recreateCanvas
+                  local.get $address6
+                  call $f0442_resetAndClearCanvas
+                  local.get $address4
+                  i32.load offset=228
+                  i32.const -1
+                  i32.ne
+                  if $I57
+                    local.get $frame
+                    i32.const 232
+                    i32.add
+                    call $f0368_syncCanvasTransform
+                    local.get $frame
+                    i32.load offset=460
+                    local.get $address4
+                    i32.load offset=228
+                    call $f0508_canvas_drawCanvas
+                    local.get $address4
+                    call $f0375_readClock
+                    f64.store offset=208
+                  end
+                  local.get $frame
+                  i32.load8_u offset=409
+                  i32.const 2
+                  i32.ne
+                  if $I58
+                    local.get $frame
+                    i32.const 2
+                    i32.store8 offset=409
+                    local.get $frame
+                    i32.load offset=460
+                    i32.const 2
+                    call $f0431_canvas_setCompositeOperation
+                  end
+                  local.get $frame
+                  local.get $inputAddress0
+                  i32.load8_u offset=219
+                  local.tee $address4
+                  f64.convert_i32_u
+                  f64.const 0x1.fep+7 (;=255;)
+                  f64.div
+                  local.tee $v25
+                  f64.const 0x1p+0 (;=1;)
+                  f64.ne
+                  if $I59 (result i32)
+                    local.get $frame
+                    f64.const 0x0p+0 (;=0;)
+                    local.get $v25
+                    local.get $frame
+                    f64.load offset=400
+                    f64.mul
+                    local.tee $v25
+                    f64.const 0x1p+0 (;=1;)
+                    f64.min
+                    local.get $v25
+                    f64.const 0x0p+0 (;=0;)
+                    f64.lt
+                    select
+                    local.tee $v25
+                    f64.store offset=400
+                    local.get $frame
+                    i32.load offset=460
+                    local.get $v25
+                    f32.demote_f64
+                    call $f0390_canvas_setGlobalAlpha
+                    local.get $inputAddress0
+                    i32.load8_u offset=219
+                  else
+                    local.get $address4
+                  end
+                  i32.const 255
+                  i32.and
+                  local.tee $address4
+                  if $I60 (result i32)
+                    block $B61 (result i32)
+                      f64.const 0x1.fep+7 (;=255;)
+                      local.get $address4
+                      f64.convert_i32_u
+                      f64.div
+                      f32.demote_f64
+                      local.tee $v14
+                      local.get $inputAddress0
+                      i32.load8_u offset=217
+                      f32.convert_i32_u
+                      f32.mul
+                      local.tee $v15
+                      f32.const 0x1.fep+7 (;=255;)
+                      local.get $v15
+                      f32.const 0x1.fep+7 (;=255;)
+                      f32.lt
+                      select
+                      local.tee $v15
+                      f32.const 0x1p+32 (;=4.29497e+09;)
+                      f32.lt
+                      local.get $v15
+                      f32.const 0x0p+0 (;=0;)
+                      f32.ge
+                      i32.and
+                      if $I62
+                        local.get $v15
+                        i32.trunc_f32_u
+                        br $B61
+                      end
+                      i32.const 0
+                    end
+                    i32.const 8
+                    i32.shl
+                    block $B63 (result i32)
+                      local.get $v14
+                      local.get $inputAddress0
+                      i32.load8_u offset=218
+                      f32.convert_i32_u
+                      f32.mul
+                      local.tee $v15
+                      f32.const 0x1.fep+7 (;=255;)
+                      local.get $v15
+                      f32.const 0x1.fep+7 (;=255;)
+                      f32.lt
+                      select
+                      local.tee $v15
+                      f32.const 0x1p+32 (;=4.29497e+09;)
+                      f32.lt
+                      local.get $v15
+                      f32.const 0x0p+0 (;=0;)
+                      f32.ge
+                      i32.and
+                      if $I64
+                        local.get $v15
+                        i32.trunc_f32_u
+                        br $B63
+                      end
+                      i32.const 0
+                    end
+                    i32.const 16
+                    i32.shl
+                    i32.or
+                    local.set $address4
+                    block $B65 (result i32)
+                      local.get $v14
+                      local.get $inputAddress0
+                      i32.load8_u offset=216
+                      f32.convert_i32_u
+                      f32.mul
+                      local.tee $v14
+                      f32.const 0x1.fep+7 (;=255;)
+                      local.get $v14
+                      f32.const 0x1.fep+7 (;=255;)
+                      f32.lt
+                      select
+                      local.tee $v14
+                      f32.const 0x1p+32 (;=4.29497e+09;)
+                      f32.lt
+                      local.get $v14
+                      f32.const 0x0p+0 (;=0;)
+                      f32.ge
+                      i32.and
+                      if $I66
+                        local.get $v14
+                        i32.trunc_f32_u
+                        br $B65
+                      end
+                      i32.const 0
+                    end
+                    local.get $address4
+                    i32.or
+                  else
+                    i32.const 0
+                  end
+                  local.tee $address4
+                  i32.const 16
+                  i32.shr_u
+                  local.tee $address6
+                  i32.store8 offset=10
+                  local.get $frame
+                  local.get $address4
+                  i32.store16 offset=472
+                  local.get $frame
+                  local.get $address4
+                  i32.store16 offset=8
+                  local.get $frame
+                  local.get $address6
+                  i32.store8 offset=474
+                  local.get $frame
+                  i32.const 232
+                  i32.add
+                  local.tee $address4
+                  local.get $frame
+                  i32.const 8
+                  i32.add
+                  call $f0374_applyFillColor
+                  local.get $address4
+                  call $f0368_syncCanvasTransform
+                  local.get $frame
+                  i32.load offset=460
+                  f32.const 0x0p+0 (;=0;)
+                  f32.const 0x0p+0 (;=0;)
+                  local.get $address3
+                  f32.convert_i32_s
+                  local.get $address5
+                  f32.convert_i32_s
+                  call $f0430_canvas_fillRect
+                  local.get $frame
+                  i32.load offset=460
+                  i32.const -1
+                  i32.eq
+                  br_if $B52
+                  local.get $inputAddress0
+                  call $f0368_syncCanvasTransform
+                  local.get $inputAddress0
+                  i32.load offset=228
+                  local.get $frame
+                  i32.load offset=460
+                  f32.const 0x0p+0 (;=0;)
+                  f32.const 0x0p+0 (;=0;)
+                  local.get $v11
+                  local.get $v16
+                  local.get $v12
+                  local.get $v13
+                  local.get $v17
+                  local.get $v10
+                  call $f0455_canvas_drawCanvasRegion
+                  local.get $frame
+                  call $f0375_readClock
+                  f64.store offset=440
+                  local.get $frame
+                  i32.load offset=460
+                  local.tee $address5
+                  i32.const -1
+                  i32.eq
+                  br_if $B52
+                  local.get $frame
+                  i32.load offset=432
+                  local.tee $address4
+                  if $I67
+                    local.get $address4
+                    local.get $frame
+                    i32.load offset=428
+                    i32.store offset=196
+                    br $B54
+                  end
+                  i32.const 4648936
+                  i32.load
+                  local.get $frame
+                  i32.const 232
+                  i32.add
+                  i32.ne
+                  br_if $B54
+                  i32.const 4648936
+                  local.get $frame
+                  i32.load offset=428
+                  local.tee $address3
+                  i32.store
+                  br $B53
+                end
+                local.get $address4
+                i32.load offset=228
+                i32.const -1
+                i32.eq
+                br_if $B51
+                local.get $inputAddress0
+                call $f0368_syncCanvasTransform
+                local.get $inputAddress0
+                i32.load offset=228
+                local.get $address4
+                i32.load offset=228
+                f32.const 0x0p+0 (;=0;)
+                f32.const 0x0p+0 (;=0;)
+                local.get $v11
+                local.get $v16
+                local.get $v12
+                local.get $v13
+                local.get $v17
+                local.get $v10
+                call $f0455_canvas_drawCanvasRegion
+                local.get $address4
+                call $f0375_readClock
+                f64.store offset=208
+                br $B51
+              end
+              local.get $frame
+              i32.load offset=428
+              local.set $address3
+            end
+            local.get $address3
+            if $I68
+              local.get $address3
+              local.get $address4
+              i32.store offset=200
+            end
+            local.get $frame
+            i64.const 0
+            i64.store offset=428 align=4
+            local.get $address5
+            call $f0409_canvas_releaseContext
+            local.get $frame
+            i32.const -1
+            i32.store offset=460
+            i32.const 4648932
+            i32.const 4648932
+            i32.load
+            i32.const 1
+            i32.sub
+            i32.store
+          end
+          local.get $frame
+          i32.load offset=428
+          br_if $B1
+          local.get $frame
+          i32.load offset=432
+          br_if $B1
+          i32.const 4648936
+          i32.load
+          local.get $frame
+          i32.const 232
+          i32.add
+          i32.eq
+          br_if $B1
+        end
+        local.get $address2
+        local.get $inputAddress0
+        i32.load8_u offset=177
+        i32.ne
+        if $I69
+          local.get $inputAddress0
+          local.get $address2
+          i32.store8 offset=177
+          local.get $inputAddress0
+          i32.load offset=228
+          local.get $address2
+          call $f0431_canvas_setCompositeOperation
+        end
+        local.get $inputAddress0
+        local.get $frame
+        i64.load offset=40
+        i64.store
+        local.get $inputAddress0
+        local.get $frame
+        i64.load offset=56
+        i64.store offset=16
+        local.get $inputAddress0
+        local.get $frame
+        i64.load offset=48
+        i64.store offset=8
+        local.get $inputAddress0
+        i32.const 1
+        i32.store8 offset=48
+      end
+      local.get $frame
+      i32.const 480
+      i32.add
+      global.set $g0
+      return
+    end
+    call $f0001_abort
+    unreachable)
+  (func $f_world_draw_talent_swiftness (type $t1) (param $ctx i32)
+    local.get $ctx
+    i32.const 11833313
+    i32.const 11830592
+    i32.const 11830656
+    call $f_world_draw_cached_talent_svg)
+  (func $f_world_draw_talent_immovable (type $t1) (param $ctx i32)
+    local.get $ctx
+    i32.const 11833531
+    i32.const 11831104
+    i32.const 11831168
+    call $f_world_draw_cached_talent_svg)
+  (func $f_world_draw_talent_wisdom (type $t1) (param $ctx i32)
+    local.get $ctx
+    i32.const 11834043
+    i32.const 11831616
+    i32.const 11831680
+    call $f_world_draw_cached_talent_svg)
+  (func $f_world_draw_talent_craftsmanship (type $t1) (param $ctx i32)
+    local.get $ctx
+    i32.const 11834529
+    i32.const 11832128
+    i32.const 11832192
+    call $f_world_draw_cached_talent_svg)
+  (func $f_world_draw_talent_vampirism (type $t1) (param $ctx i32)
+    local.get $ctx
+    i32.const 11834965
+    i32.const 11832640
+    i32.const 11832704
+    call $f_world_draw_cached_talent_svg)
+  (func $f_world_patch_custom_talents_i18n (type $t11)
+    (local $idx i32) (local $desc i32) (local $entry i32)
+    (local $old_ptr i32) (local $old_len i32) (local $app_ptr i32) (local $app_len i32)
+    (local $new_len i32) (local $new_ptr i32)
+    i32.const 0
+    local.set $idx
+    block $done
+      loop $next_lang
+        local.get $idx
+        i32.const 7
+        i32.ge_u
+        br_if $done
+        i32.const 11830016
+        local.get $idx
+        i32.const 12
+        i32.mul
+        i32.add
+        local.tee $desc
+        i32.load offset=0
+        i32.const 16
+        i32.mul
+        i32.const 4418320
+        i32.add
+        local.tee $entry
+        i32.load offset=8
+        local.set $old_ptr
+        local.get $entry
+        i32.load offset=12
+        local.set $old_len
+        local.get $desc
+        i32.load offset=4
+        local.set $app_ptr
+        local.get $desc
+        i32.load offset=8
+        local.set $app_len
+        local.get $old_ptr
+        i32.const 0
+        i32.ne
+        local.get $app_len
+        i32.const 0
+        i32.ne
+        i32.and
+        if $do_append
+          local.get $old_len
+          local.get $app_len
+          i32.add
+          local.tee $new_len
+          call $f0369_malloc
+          local.tee $new_ptr
+          i32.const 0
+          i32.ne
+          if $alloc_ok
+            local.get $new_ptr
+            local.get $old_ptr
+            local.get $old_len
+            call $f0365_memcpy
+            drop
+            local.get $new_ptr
+            local.get $old_len
+            i32.add
+            local.get $app_ptr
+            local.get $app_len
+            call $f0365_memcpy
+            drop
+            local.get $entry
+            local.get $new_ptr
+            i32.store offset=8
+            local.get $entry
+            local.get $new_len
+            i32.store offset=12
+          end
+        end
+        local.get $idx
+        i32.const 1
+        i32.add
+        local.set $idx
+        br $next_lang
+      end
+    end)
+  (func $f_world_init_custom_talents (type $t11)
+    (local $i i32) (local $slot i32) (local $desc i32) (local $dep i32) (local $gx f32)
+    ;; 1) Shift all currently enabled native talents right by +2.0 (and Poison x>=27 by +3.0 total)
+    ;;    so Swiftness sits cleanly at x=0..1 (preserving min_x=0.0) and Craftsmanship sits in open col 29 next to Luck.
+    i32.const 1
+    local.set $i
+    block $shift_done
+      loop $shift_loop
+        local.get $i
+        i32.const 112
+        i32.ge_u
+        br_if $shift_done
+        local.get $i
+        i32.const 56
+        i32.mul
+        i32.const 5709364
+        i32.add
+        local.tee $slot
+        i32.load8_u offset=12
+        if $is_enabled
+          local.get $slot
+          f32.load offset=20
+          local.tee $gx
+          f32.const 27.0
+          f32.ge
+          if $is_poison
+            local.get $slot
+            local.get $gx
+            f32.const 3.0
+            f32.add
+            f32.store offset=20
+          else
+            local.get $slot
+            local.get $gx
+            f32.const 2.0
+            f32.add
+            f32.store offset=20
+          end
+        end
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
+        br $shift_loop
+      end
+    end
+    ;; 2) Populate all 15 custom talent slots from static table at 11830112
+    i32.const 0
+    local.set $i
+    block $init_done
+      loop $init_loop
+        local.get $i
+        i32.const 15
+        i32.ge_u
+        br_if $init_done
+        i32.const 11830112
+        local.get $i
+        i32.const 32
+        i32.mul
+        i32.add
+        local.tee $desc
+        i32.load offset=0
+        i32.const 56
+        i32.mul
+        i32.const 5709364
+        i32.add
+        local.set $slot
+        ;; +0 sid_ptr
+        local.get $slot
+        local.get $desc
+        i32.load offset=4
+        i32.store offset=0
+        ;; +4 id
+        local.get $slot
+        local.get $desc
+        i32.load offset=0
+        i32.store8 offset=4
+        ;; +8 tooltip formatter = NULL (renders Talents/<sid>/Description directly)
+        local.get $slot
+        i32.const 0
+        i32.store offset=8
+        ;; +12 enabled = 1
+        local.get $slot
+        i32.const 1
+        i32.store8 offset=12
+        ;; +16 cost
+        local.get $slot
+        local.get $desc
+        i32.load offset=8
+        i32.store offset=16
+        ;; +20 grid_x, +24 grid_y
+        local.get $slot
+        local.get $desc
+        f32.load offset=12
+        f32.store offset=20
+        local.get $slot
+        local.get $desc
+        f32.load offset=16
+        f32.store offset=24
+        ;; +28..+32 deps (clear 4 bytes, then set dep_count & dep_id if dep > 0)
+        local.get $slot
+        i32.const 0
+        i32.store offset=28
+        local.get $slot
+        i32.const 0
+        i32.store8 offset=32
+        local.get $desc
+        i32.load offset=20
+        local.tee $dep
+        if $has_dep
+          local.get $slot
+          i32.const 1
+          i32.store8 offset=28
+          local.get $slot
+          local.get $dep
+          i32.store8 offset=29
+        end
+        ;; +33 rarity
+        local.get $slot
+        local.get $desc
+        i32.load offset=24
+        i32.store8 offset=33
+        ;; +36 icon_fn_idx
+        local.get $slot
+        local.get $desc
+        i32.load offset=28
+        i32.store offset=36
+        ;; +40..+55 dynamic vector fields strictly zeroed
+        local.get $slot
+        i64.const 0
+        i64.store offset=40 align=4
+        local.get $slot
+        i64.const 0
+        i64.store offset=48 align=4
+        local.get $i
+        i32.const 1
+        i32.add
+        local.set $i
+        br $init_loop
+      end
+    end)

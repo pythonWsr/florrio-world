@@ -1160,6 +1160,13 @@ class WorldInstance {
   std::map<core::AccountId, std::size_t> rift_slots_;
   double rift_elapsed_{};
   std::map<core::AccountId, double> second_chance_ready_;
+  struct VampirismBucket {
+    double used{};
+    double last_time{};
+  };
+  std::map<core::LifeId, VampirismBucket> vampirism_buckets_;
+  void apply_vampirism_heal(core::LifeId life, double raw_heal, double shield_cap_ratio,
+                            core::EntityId source_entity);
   std::map<core::AccountId, std::string> names_, pending_names_;
   std::map<core::AccountId, CheckpointProgress> checkpoints_;
   struct PendingCheckpoint {

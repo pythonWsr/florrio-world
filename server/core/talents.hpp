@@ -18,6 +18,13 @@ struct TalentDefinition {
 // Frozen client exports/talents.jsonl. Removed nodes are deliberately absent.
 inline const std::vector<TalentDefinition>& talent_definitions() {
   static const std::vector<TalentDefinition> values{
+      // Custom server talents occupying the 15 unused non-zero slots inside 1..111.
+      {1, "swiftness1", 2, {}, {0.05, 0.05}},
+      {2, "swiftness2", 4, {1}, {0.05, 0.10}},
+      {3, "swiftness3", 6, {2}, {0.05, 0.15}},
+      {4, "swiftness4", 8, {3}, {0.05, 0.20}},
+      {5, "immovable1", 10, {}, {5.0, 0.30, 0.05}},
+      {6, "immovable2", 16, {5}, {20.0, 0.60, 0.10}},
       {7, "inventory6", 3, {}, {}},
       {8, "inventory7", 6, {7}, {}},
       {9, "inventory8", 9, {8}, {}},
@@ -31,6 +38,8 @@ inline const std::vector<TalentDefinition>& talent_definitions() {
       {17, "luck1", 2, {}, {0.10000000149011612}},
       {18, "luck2", 3, {17}, {0.14999999850988388}},
       {19, "luck3", 4, {18}, {0.19999998807907104}},
+      {20, "immovable3", 24, {6}, {80.0, 0.85, 0.15}},
+      {21, "wisdom1", 8, {11}, {0.25}},
       {22, "medic1", 2, {}, {0.1499999999999999, 1, 1.15}},
       {23, "medic2", 5, {22}, {0.17249999999999988, 1.15, 1.3224999999999998}},
       {24, "medic3", 8, {23}, {0.19837499999999975, 1.3224999999999998, 1.5208749999999995}},
@@ -50,6 +59,12 @@ inline const std::vector<TalentDefinition>& talent_definitions() {
       {38, "reload7", 24, {37}, {0.6640767999999999, 0.580096, 0, 0}},
       {39, "medic6", 17, {26}, {0.3017035781249997, 2.0113571874999994, 2.313060765624999}},
       {40, "medic7", 20, {39}, {0.34695911484374964, 2.313060765624999, 2.6600198804687487}},
+      {41, "wisdom2", 12, {21}, {0.50}},
+      {42, "wisdom3", 16, {41}, {0.75}},
+      {43, "wisdom4", 20, {42}, {1.00}},
+      {44, "craftsmanship1", 14, {96}, {0.25}},
+      {45, "craftsmanship2", 24, {44}, {0.50}},
+      {46, "vampirism1", 20, {40}, {0.003, 0.10}},
       {47, "body_damage1", 2, {}, {0.3799999999999999}},
       {48, "body_damage2", 3, {47}, {0.3799999999999999}},
       {49, "body_damage3", 4, {48}, {0.3799999999999999}},
@@ -92,6 +107,7 @@ inline const std::vector<TalentDefinition>& talent_definitions() {
       {86, "antennae1", 1, {7}, {0.25, 0.25, 0}},
       {87, "antennae2", 3, {86}, {0.25, 0.5, 0.25}},
       {88, "antennae3", 5, {87}, {0.5, 1, 0.5}},
+      {89, "vampirism2", 40, {46}, {0.006, 0.18, 0.05, 0.20}},
       {90, "duplicator2", 20, {85}, {2}},
       {91, "duplicator3", 30, {90}, {}},
       {92, "duplicator4", 40, {91}, {}},
@@ -156,10 +172,15 @@ struct TalentEffects {
   double rotation{2.5}, reach{}, vision{}, pickup{};
   unsigned duplicator{};
   double second_chance_seconds{}, second_chance_cooldown{};
+  double speed_multiplier{1}, mob_mass_multiplier{1}, knockback_resistance{};
+  double xp_multiplier{1}, craft_save_chance{};
+  double vampirism_ratio{}, vampirism_cap_per_sec{}, vampirism_kill_heal{}, vampirism_shield_cap{};
 };
 inline TalentEffects talent_effects(const TalentSet& talents) {
   TalentEffects result;
   bool concentrated = false;
+  double swiftness_bonus = 0.0;
+  double immovable_speed_penalty = 0.0;
   for (const auto id : talents) {
     const auto* node = talent_definition(id);
     if (!node) {
@@ -205,8 +226,26 @@ inline TalentEffects talent_effects(const TalentSet& talents) {
       result.vision = std::max(result.vision, t[1]);
     } else if (sid.starts_with("duplicator")) {
       ++result.duplicator;
+    } else if (sid.starts_with("swiftness")) {
+      swiftness_bonus += t[0];
+    } else if (sid.starts_with("immovable")) {
+      result.mob_mass_multiplier = std::max(result.mob_mass_multiplier, t[0]);
+      result.knockback_resistance = std::max(result.knockback_resistance, t[1]);
+      immovable_speed_penalty = std::max(immovable_speed_penalty, t[2]);
+    } else if (sid.starts_with("wisdom")) {
+      result.xp_multiplier = std::max(result.xp_multiplier, 1.0 + t[0]);
+    } else if (sid.starts_with("craftsmanship")) {
+      result.craft_save_chance = std::max(result.craft_save_chance, t[0]);
+    } else if (sid.starts_with("vampirism")) {
+      result.vampirism_ratio = std::max(result.vampirism_ratio, t[0]);
+      result.vampirism_cap_per_sec = std::max(result.vampirism_cap_per_sec, t[1]);
+      if (t.size() >= 4) {
+        result.vampirism_kill_heal = std::max(result.vampirism_kill_heal, t[2]);
+        result.vampirism_shield_cap = std::max(result.vampirism_shield_cap, t[3]);
+      }
     }
   }
+  result.speed_multiplier = (1.0 + swiftness_bonus) * std::max(0.1, 1.0 - immovable_speed_penalty);
   if (concentrated) {
     result.poison_dps_multiplier = 1.2;
     result.poison_duration /= 1.2;

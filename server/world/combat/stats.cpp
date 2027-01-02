@@ -308,7 +308,7 @@ WorldInstance::DerivedStats WorldInstance::derive_player_stats(core::LifeId life
         break;
     }
   }
-  result.speed_multiplier *= 1 + powder_speed;
+  result.speed_multiplier *= (1 + powder_speed) * talent.speed_multiplier;
   result.luck += clover_luck;
   result.aggro_multiplier *= std::max(0.0, 1.0 - poo_reduction);
   result.vision_delta = std::max(-0.9, result.vision_delta + std::max(talent.vision, petal_vision));

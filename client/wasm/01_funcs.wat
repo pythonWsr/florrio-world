@@ -125431,7 +125431,8 @@
       i32.const 30
       i32.ne
       br_if $L1
-    end)
+    end
+    call $f_world_init_custom_talents)
   (func $f0562_applyUiHostHint (type $t3) (param $inputAddress0 i32) (param $inputAddress1 i32) (param $inputAddress2 i32)  ;; #562  三版·结构推断 · 通过宿主回调更新界面记录及标志字节
     (local $frame i32) (local $v4 i32) (local $v5 i32) (local $v6 i32) (local $condition7 i32) (local $v8 i64) (local $v9 f32)
     global.get $g0
