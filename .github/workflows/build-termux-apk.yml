@@ -25,7 +25,8 @@ permissions:
   actions: read
 
 concurrency:
-  group: florrio-apk-build
+  # Bump this suffix if GitHub leaves a queued run stuck in an old group.
+  group: florrio-apk-build-v2
   cancel-in-progress: true
 
 jobs:
