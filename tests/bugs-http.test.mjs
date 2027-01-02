@@ -44,6 +44,9 @@ test('public bug reports, authenticated authorship, admin moderation and durable
   const register = (username) => accountFixture(database, username);
   try {
     host = await startWorldHost({ database });
+    // The fresh database is migrated to the newest schema by this binary; reuse that
+    // number below instead of a literal that must be bumped with every migration.
+    const latestSchema = db((connection) => connection.prepare('PRAGMA user_version').get().user_version);
     const player = await register('BugReporter');
     const admin = await register('BugAdmin');
     db((connection) => {
@@ -76,7 +79,8 @@ test('public bug reports, authenticated authorship, admin moderation and durable
       'DROP TABLE bug_reports; DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=19; PRAGMA user_version=18',
     ));
     host = await startWorldHost({ database });
-    assert.equal(db((connection) => connection.prepare('PRAGMA user_version').get().user_version), 50);
+    assert.ok(latestSchema > 18, 'legacy schema must predate the bug-report migrations');
+    assert.equal(db((connection) => connection.prepare('PRAGMA user_version').get().user_version), latestSchema);
     assert.deepEqual(await listing(), { bugs: [], nextBefore: null });
     for (const route of [
       'report-bug', 'report-bug/', 'report-bug.html', 'report-bug.js', 'report-bug.css',
@@ -237,6 +241,7 @@ test('all users reply; admin rewards are random, atomic, once-only and durable',
   const scalar = (sql, ...args) => db((connection) => Object.values(connection.prepare(sql).get(...args))[0]);
   try {
     host = await startWorldHost({ database });
+    const latestSchema = scalar('PRAGMA user_version');
     const reporter = await register('RewardUser');
     const other = await register('OtherUser');
     const admin = await register('RewardAdmin');
@@ -269,7 +274,8 @@ test('all users reply; admin rewards are random, atomic, once-only and durable',
       'DROP TABLE hel_confinement; DELETE FROM schema_migrations WHERE version>=20; PRAGMA user_version=19',
     ));
     host = await startWorldHost({ database });
-    assert.equal(scalar('PRAGMA user_version'), 50);
+    assert.ok(latestSchema > 19, 'legacy schema must predate the bug-reward migrations');
+    assert.equal(scalar('PRAGMA user_version'), latestSchema);
     assert.equal((await list())[0].id, id);
     assert.equal((await list())[0].replyCount, 0);
     assert.equal((await list())[0].reward, null);

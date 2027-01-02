@@ -301,10 +301,35 @@ std::string Session::request_transfer(std::string map, std::string warp, std::st
   if (!state_ || !state_->playing || !sessions_.current(state_) || !sessions_.router_) {
     return "{\"status\":\"rejected\",\"reason\":\"no-current-life\"}";
   }
+  // A newly identified socket becomes the logical controller before its queued
+  // join has been applied to the world. Transfers validate against the world's
+  // recorded controller, so prefer that one while it exists.
+  core::ConnectionId controller(state_->control_connection);
+  if (state_->world) {
+    if (const auto* player = state_->world->players().find_account(state_->account);
+        player && player->controller.valid()) {
+      controller = player->controller;
+    }
+  }
+  auto* source = state_->world;
   const auto result = sessions_.router_->transfer(
-      state_->account, core::ConnectionId(state_->control_connection), state_->life, std::move(map),
+      state_->account, controller, state_->life, std::move(map),
       std::move(warp), std::move(operation));
+  if (result.committed() && !result.replayed && source) {
+    // The detach applied immediately, while the newer socket's join was still
+    // queued in the source world. Move that pending reattach to the destination
+    // instead of letting the source spawn a second copy on its next step.
+    source->discard_pending_join(state_->account);
+  }
   sync_world();
+  if (result.committed() && !result.replayed && state_->world &&
+      state_->world != source && state_->control_connection != 0) {
+    const auto connection = core::ConnectionId(state_->control_connection);
+    const auto* player = state_->world->players().find_account(state_->account);
+    if (!player || player->controller != connection) {
+      (void)state_->world->try_enqueue_join(state_->account, connection);
+    }
+  }
   return "{\"status\":\"" + std::string(transfer_phase_name(result.phase)) + "\",\"operation\":\"" +
          result.key + "\",\"replayed\":" + (result.replayed ? "true" : "false") + ",\"mapId\":\"" +
          state_->world->map().map_id() +

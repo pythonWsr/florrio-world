@@ -59,7 +59,6 @@ try {
     await page.mouse.click(label.x, label.y, { delay: 60 });
   };
   const enter = async () => {
-    await clickLabel('Play as guest');
     await clickLabel('Ready');
     await until(player, Boolean, 'native flower');
     await page.mouse.move(640, 450);

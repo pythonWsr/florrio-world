@@ -40076,7 +40076,7 @@
       "status": "exported",
       "role": "mob",
       "simulation": {
-        "radius": 30.0
+        "radius": 33.5
       },
       "evidence": {
         "source": "data/catalog/rift-exports/mobs.jsonl",
@@ -55166,7 +55166,7 @@
       "idStatus": "name-order-inferred",
       "role": "npc",
       "simulation": {
-        "radius": 30.0
+        "radius": 25.0
       },
       "evidence": {
         "source": "reference/52618cae/analysis/catalog-candidates.json",
@@ -61646,7 +61646,7 @@
       "status": "exported",
       "role": "mob",
       "simulation": {
-        "radius": 30.0
+        "radius": 20.0
       },
       "evidence": {
         "source": "data/catalog/rift-exports/mobs.jsonl",
@@ -61998,7 +61998,7 @@
       "status": "exported",
       "role": "mob",
       "simulation": {
-        "radius": 30.0
+        "radius": 25.0
       },
       "evidence": {
         "source": "data/catalog/rift-exports/mobs.jsonl",

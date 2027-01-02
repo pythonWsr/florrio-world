@@ -1022,15 +1022,19 @@ export function travelCases({
           `resume after interrupted ${map} delivery`,
           20000,
         );
-        // Keep the recovered destination free of wild mobs during reconnect verification.
-        assert.equal((await fixture(observed, 'empty')).queued, true);
-        const recovered = await waitMapScene(observed.page, type, { timeout: 20000 });
+        // delivery=disconnect only marks the old sockets as closing; the state
+        // report still lists them until the close handshake finishes, so the
+        // check above can pass before any replacement socket exists. The
+        // destination projection receipt needs a live replacement socket.
         const receipts = await until(
           state,
           value => value.transfers.some(
             operation => operation.operation === key && operation.status === 'completed'),
           `destination receipt completed ${map}`,
         );
+        // Keep the recovered destination free of wild mobs during reconnect verification.
+        assert.equal((await fixture(observed, 'empty')).queued, true);
+        const recovered = await waitMapScene(observed.page, type, { timeout: 20000 });
         const receipt = receipts.transfers.find(operation => operation.operation === key);
         const recoveredLife = (await connected()).life;
         assert.equal(recoveredLife, receipt.destinationLife,

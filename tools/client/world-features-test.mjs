@@ -234,9 +234,6 @@ const run = async () => {
     }
   };
   const login = async () => {
-    await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Play as guest')),
-      Boolean, 'guest login');
-    await page.mouse.click(640, 397);
     await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Ready')),
       Boolean, 'Ready page');
   };

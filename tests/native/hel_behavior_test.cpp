@@ -158,14 +158,8 @@ void spider_immunity_poison_and_spin() {
   const auto* value = world->profile(spider);
   check(near(value->poison_on_hit, 30) && near(value->poison_seconds, 8.0 / 3, 1e-5),
         "Hel Spider contact poison preserves exported80 total at30 per second");
-  const auto web = world->spawn_entity(w::EntityKind::petal, "Electric Web fixture", {6400, 6000},
-                                        800, 1, player(*world).account, player(*world).life);
-  auto* web_profile = world->profile(web);
-  web_profile->petal = w::Petal::electric_web;
-  web_profile->native_web = true;
-  web_profile->effect_radius = 800;
-  web_profile->lifetime = 10;
-  web_profile->damage = 1000;
+  const auto web = world->spawn_ground_petal(w::Petal::electric_web, w::Rarity::common,
+                                              {6400, 6000}, 800, 10, 1000, player(*world).life);
   world->step(.05);
   check(near(world->profile(spider)->status.web_slow_factor, 1) &&
             near(world->profile(spider)->health, value->max_health),

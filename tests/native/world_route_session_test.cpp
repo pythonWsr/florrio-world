@@ -1257,6 +1257,23 @@ int main(int argc, char** argv) {
       resumed.tick();
       check(destination->players().find_account(account)->phase == florr::sim::PlayerPhase::alive,
             "A leave queued before the first join deleted the eventual Ready");
+
+      // A home-map select may refill the per-tick transition budget only once;
+      // repeatedly re-selecting must not bypass the Ready transition limit.
+      Client limited(sessions);
+      const auto limited_token = guests.identify("").token;
+      limited.hello(limited_token);
+      limited.send(request(1, client_command::ready, {1}));
+      limited.send(request(2, client_command::leave_run));
+      limited.send(request(3, client_command::select_map, {0}));
+      limited.send(request(4, client_command::ready, {1}));
+      limited.send(request(5, client_command::leave_run));
+      limited.send(request(6, client_command::select_map, {0}));
+      limited.send(request(7, client_command::ready, {1}));
+      check(!limited.state().at("playing").as_bool(),
+            "Repeated home-map selects bypassed the per-tick Ready transition limit");
+      limited.session.disconnect();
+
       Client visitor(sessions);
       const auto visiting_token = guests.identify("").token;
       visitor.hello(visiting_token);

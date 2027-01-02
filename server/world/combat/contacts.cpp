@@ -299,12 +299,15 @@ void WorldInstance::resolve_contacts(double dt, const TickTasks& tasks) {
       hit.poison_dps = first_profile->poison_on_hit;
       hit.poison_seconds = first_profile->poison_seconds;
       hit.poison_mob = first_profile->mob;
+      hit.poison_petal = first_profile->petal;
       if (const auto* source = profile(first_profile->projectile_source); source) {
         hit.poison_mob = source->mob;
       }
       if (player) {
         const auto talents = talent_stats(first_profile->owner);
-        hit.poison_dps = std::max(hit.poison_dps, first_profile->damage * talents.body_poison);
+        const double body_poison_scale = first_profile->status.undead(elapsed_) ? 0.25 : 1.0;
+        hit.poison_dps = std::max(
+            hit.poison_dps, first_profile->damage * talents.body_poison * body_poison_scale);
         if (talents.body_poison > 0) {
           hit.poison_seconds = talents.body_poison_seconds;
         }
@@ -353,6 +356,7 @@ void WorldInstance::resolve_contacts(double dt, const TickTasks& tasks) {
           retaliation.pvp_body_petal = pvp_body_petal;
           if (first_profile->petal == Petal::privet) {
             retaliation.amount = -std::max(first_profile->max_health, -retaliation.amount);
+            retaliation.pvp_body_petal = false;
           }
           retaliation.kind =
               second_profile->mob == Mob::jellyfish || second_profile->mob == Mob::spider_mecha ||
@@ -371,6 +375,7 @@ void WorldInstance::resolve_contacts(double dt, const TickTasks& tasks) {
           retaliation.poison_dps = second_profile->poison_on_hit;
           retaliation.poison_seconds = second_profile->poison_seconds;
           retaliation.poison_mob = second_profile->mob;
+          retaliation.poison_petal = second_profile->petal;
           if (target_projectile || enemy_player) {
             retaliation.slow_factor = second_profile->slow_on_hit;
             retaliation.slow_seconds = second_profile->slow_seconds;
@@ -387,8 +392,10 @@ void WorldInstance::resolve_contacts(double dt, const TickTasks& tasks) {
           }
           if (enemy_player && second_profile->kind == EntityKind::player) {
             const auto talents = talent_stats(second_profile->owner);
-            retaliation.poison_dps = std::max(retaliation.poison_dps,
-                                              second_profile->damage * talents.body_poison);
+            const double body_poison_scale = second_profile->status.undead(elapsed_) ? 0.25 : 1.0;
+            retaliation.poison_dps = std::max(
+                retaliation.poison_dps,
+                second_profile->damage * talents.body_poison * body_poison_scale);
             if (talents.body_poison > 0) {
               retaliation.poison_seconds = talents.body_poison_seconds;
             }

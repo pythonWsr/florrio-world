@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <vector>
 
 namespace florr::core {
 
@@ -19,6 +20,20 @@ struct AssemblerIngredient {
 struct AssemblerRecipe {
   std::array<AssemblerIngredient, 3> inputs{};
   std::array<AssemblerIngredient, 2> outputs{};
+};
+
+struct CustomAssemblerIngredient {
+  std::uint32_t type{};
+  std::uint8_t rarity{};
+  std::uint32_t count{};
+  bool operator==(const CustomAssemblerIngredient&) const = default;
+};
+
+struct CustomAssemblerRecipe {
+  static constexpr std::size_t max_ingredients = 5;
+  std::vector<CustomAssemblerIngredient> inputs;
+  std::vector<CustomAssemblerIngredient> outputs;
+  bool operator==(const CustomAssemblerRecipe&) const = default;
 };
 
 // Recipe IDs and petal constants come from the selected client's f761 table.

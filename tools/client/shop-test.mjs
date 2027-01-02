@@ -6,7 +6,7 @@ import path from 'node:path';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { startWorldHost } from './serve.mjs';
 import { accountFixture } from '../../tests/account-fixture.mjs';
-import { readNativeUi, skipNativePasskey, toolbarButton } from './native-ui.mjs';
+import { readNativeUi, toolbarButton } from './native-ui.mjs';
 
 // Use an isolated account and empty world. Every shop pixel, click, request
 // and account update below uses the unmodified client.
@@ -28,13 +28,29 @@ try {
   const offers = [[2, 4, 0], [5, 4, 1], [3, 5, 2], [6, 5, 3], [7, 5, 0],
     [8, 6, 0], [9, 6, 0], [10, 6, 0], [11, 7, 0], [12, 7, 0]];
   db(connection => {
-    connection.exec('UPDATE world_settings SET daily_login_stars=5000');
-    connection.prepare('INSERT INTO shop_rotation(id,rotation,refreshed_at) VALUES(1,?,?)')
+    // The host caches world_settings until the admin API changes them (a raw SQL
+    // UPDATE is invisible to it), so daily_login_stars goes through the API below.
+    // The host may already have created the single shop row (ensure_shop) while
+    // loading the account profile, so upsert instead of inserting a duplicate id.
+    connection.prepare('INSERT INTO shop_rotation(id,rotation,refreshed_at) VALUES(1,?,?)'
+      + ' ON CONFLICT(id) DO UPDATE SET rotation=excluded.rotation, refreshed_at=excluded.refreshed_at')
       .run(rotation, rotation * 72000);
+    connection.exec('DELETE FROM shop_offers');
     const insert = connection.prepare('INSERT INTO shop_offers VALUES(?,?,?,?)');
     offers.forEach((offer, slot) => insert.run(slot, ...offer));
     connection.prepare('INSERT INTO inventory(account,type,rarity,count) VALUES(?,1,7,1)').run(token);
+    connection.prepare('UPDATE guests SET is_admin=1 WHERE token=?').run(token);
   });
+  const adminHeaders = { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' };
+  const current = await (await fetch(host.url + 'world/admin/settings', {
+    headers: adminHeaders })).json();
+  const settings = await fetch(host.url + 'world/admin/settings', {
+    method: 'PUT', headers: adminHeaders,
+    body: JSON.stringify({ ...current, dailyLoginStars: 5000 }),
+  });
+  assert.equal(settings.status, 200,
+    'daily login stars must be applied through the settings API: ' + await settings.text());
+  db(connection => connection.prepare('UPDATE guests SET is_admin=0 WHERE token=?').run(token));
   browser = await launchBrowser();
   observed = await observedPage(browser, host.url, { storageState: {
     cookies: [], origins: [{ origin: new URL(host.url).origin,
@@ -72,8 +88,6 @@ try {
     locked: Module.HEAPU8[5661254],
   }));
   const enter = async () => {
-    await click('Play as guest');
-    await skipNativePasskey(page);
     await click('Ready');
     const player = await until(async () => (await (await fetch(host.url + 'world/test/state')).json())
       .connections.find(row => row.session?.playing && row.session.life), Boolean, 'native Ready');

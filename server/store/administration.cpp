@@ -625,16 +625,17 @@ Guests::CachedWorldSettings load_base_world_settings(
         db,
         "SELECT version,allow_guests,base_drop_multiplier,squad_level_limit,"
         "initial_level,forge_min_seconds,forge_max_seconds,super_spawn_cooldown_seconds,area_per_mob,daily_login_stars,"
-        "cancel_mark_confinement,shop_legendary_count,shop_mythic_count,"
-        "shop_ultra_count,shop_super_count,shop_refresh_seconds,gameplay_tuning,"
-        "level_cap,tp_multiplier "
+        "cancel_mark_confinement,shop_common_count,shop_unusual_count,shop_rare_count,"
+        "shop_epic_count,shop_legendary_count,shop_mythic_count,shop_ultra_count,"
+        "shop_super_count,shop_eternal_count,shop_unique_count,shop_refresh_seconds,"
+        "gameplay_tuning,level_cap,tp_multiplier "
         "FROM world_settings WHERE id=1");
     if (query.step() != SQLITE_ROW) {
       throw std::runtime_error("Missing world settings");
     }
     const std::uint32_t effective_level_cap =
-        sqlite3_column_type(query.value, 17) != SQLITE_NULL
-            ? static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 17))
+        sqlite3_column_type(query.value, 23) != SQLITE_NULL
+            ? static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 23))
             : current_level_cap;
     loaded = WorldSettings{static_cast<std::uint64_t>(sqlite3_column_int64(query.value, 0)),
                            sqlite3_column_int(query.value, 1) != 0,
@@ -653,19 +654,19 @@ Guests::CachedWorldSettings load_base_world_settings(
                            sqlite3_column_int(query.value, 10) != 0,
                            {},
                            {},
-                           core::GameplayTuning::parse_persisted_json(column_text(query.value, 16)),
-                           sqlite3_column_type(query.value, 17) != SQLITE_NULL
+                           core::GameplayTuning::parse_persisted_json(column_text(query.value, 22)),
+                           sqlite3_column_type(query.value, 23) != SQLITE_NULL
                                ? std::optional<std::uint32_t>(
-                                     static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 17)))
+                                     static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 23)))
                                : std::nullopt,
-                           sqlite3_column_type(query.value, 18) != SQLITE_NULL
+                           sqlite3_column_type(query.value, 24) != SQLITE_NULL
                                ? std::optional<std::uint32_t>(
-                                     static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 18)))
+                                     static_cast<std::uint32_t>(sqlite3_column_int64(query.value, 24)))
                                : std::nullopt};
     for (std::size_t i = 0; i < loaded.shop.rarity_counts.size(); ++i) {
       loaded.shop.rarity_counts[i] = sqlite3_column_int64(query.value, 11 + static_cast<int>(i));
     }
-    loaded.shop.refresh_seconds = sqlite3_column_int64(query.value, 15);
+    loaded.shop.refresh_seconds = sqlite3_column_int64(query.value, 21);
   }
   static std::atomic<std::uint64_t> next_cache_id{1};
   const auto id = next_cache_id.fetch_add(1, std::memory_order_relaxed);
@@ -840,10 +841,14 @@ AdminResult Guests::admin_update_settings(
   }
   if (shop) {
     run(db_,
-        "UPDATE world_settings SET shop_legendary_count=?1,shop_mythic_count=?2,"
-        "shop_ultra_count=?3,shop_super_count=?4,shop_refresh_seconds=?5 WHERE id=1",
+        "UPDATE world_settings SET shop_common_count=?1,shop_unusual_count=?2,"
+        "shop_rare_count=?3,shop_epic_count=?4,shop_legendary_count=?5,shop_mythic_count=?6,"
+        "shop_ultra_count=?7,shop_super_count=?8,shop_eternal_count=?9,shop_unique_count=?10,"
+        "shop_refresh_seconds=?11 WHERE id=1",
         shop->rarity_counts[0], shop->rarity_counts[1], shop->rarity_counts[2],
-        shop->rarity_counts[3], shop->refresh_seconds);
+        shop->rarity_counts[3], shop->rarity_counts[4], shop->rarity_counts[5],
+        shop->rarity_counts[6], shop->rarity_counts[7], shop->rarity_counts[8],
+        shop->rarity_counts[9], shop->refresh_seconds);
   }
   if (gameplay_tuning) {
     run(db_, "UPDATE world_settings SET gameplay_tuning=?1 WHERE id=1",
@@ -891,11 +896,17 @@ AdminResult Guests::admin_update_settings(
   }
   if (area_per_mob) summary += "，刷怪面积=" + std::to_string(*area_per_mob);
   if (shop) {
-    summary += "，商店L/M/U/S=" + std::to_string(shop->rarity_counts[0]) + "/" +
-               std::to_string(shop->rarity_counts[1]) + "/" +
-               std::to_string(shop->rarity_counts[2]) + "/" +
-               std::to_string(shop->rarity_counts[3]) +
-               "，刷新间隔=" + std::to_string(shop->refresh_seconds) + "秒";
+    static constexpr std::array<std::string_view, core::shop_rarity_count> kLabels{
+        "C", "Un", "R", "E", "L", "M", "U", "S", "Et", "Q"};
+    summary += "，商店配额=";
+    bool first_rarity = true;
+    for (std::size_t i = 0; i < shop->rarity_counts.size(); ++i) {
+      if (shop->rarity_counts[i] <= 0) continue;
+      if (!first_rarity) summary += "/";
+      first_rarity = false;
+      summary += std::string(kLabels[i]) + ":" + std::to_string(shop->rarity_counts[i]);
+    }
+    summary += "，刷新间隔=" + std::to_string(shop->refresh_seconds) + "秒";
   }
   if (cancel_mark_confinement) {
     summary += *cancel_mark_confinement ? "，取消Mark禁足" : "，启用Mark禁足";

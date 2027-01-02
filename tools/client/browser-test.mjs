@@ -504,7 +504,8 @@ const cases = {
       });
       const observed = await observedPage(browser, host.url);
       try {
-        await guest(observed);
+        // The current native client enters the guest title on load; discovery
+        // failure itself leaves no guest target or game socket to wait for.
         await observed.page.waitForTimeout(3500);
         const evidence = await capture(observed, `session-discovery-${discovery}`);
         const status = await observed.page.locator('#local-network-status').innerText();
@@ -697,16 +698,23 @@ const cases = {
         down.bodyY > downInput.before.bodyY + 5,
         `Down target did not move south: ${downInput.before.bodyY} -> ${down.bodyY}`,
       );
-      await observed.page.mouse.down({ button: 'left' });
-      await observed.page.waitForTimeout(350);
-      const attack = (await nativeSession()).session;
-      await observed.page.mouse.up({ button: 'left' });
-      assert.equal(attack.attack, true, 'Left button did not set the attack state');
-      await observed.page.mouse.down({ button: 'right' });
-      await observed.page.waitForTimeout(350);
-      const defend = (await nativeSession()).session;
-      await observed.page.mouse.up({ button: 'right' });
-      assert.equal(defend.defend, true, 'Right button did not set the defend state');
+      // A physical reconnect can move the logical controller while the held
+      // button state catches up on the next input; poll briefly for the state.
+      const heldButton = async (button, field, message) => {
+        await observed.page.mouse.down({ button });
+        const deadline = Date.now() + 2500;
+        let session;
+        do {
+          session = (await nativeSession()).session;
+          if (session?.[field]) break;
+          await observed.page.waitForTimeout(50);
+        } while (Date.now() < deadline);
+        await observed.page.mouse.up({ button });
+        assert.equal(session?.[field], true, message);
+        return session;
+      };
+      const attack = await heldButton('left', 'attack', 'Left button did not set the attack state');
+      const defend = await heldButton('right', 'defend', 'Right button did not set the defend state');
       await observed.page.mouse.move(640, 450);
       await observed.page.waitForTimeout(1200);
       const stoppedA = (await nativeSession()).session;

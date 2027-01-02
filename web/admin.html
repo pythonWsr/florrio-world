@@ -593,6 +593,7 @@
               </select>
               <button id="locked-shop-select-all" class="chip-btn" type="button">全选筛选结果</button>
               <button id="locked-shop-clear-sel" class="chip-btn" type="button">清空勾选</button>
+              <button id="locked-shop-toggle-all" class="chip-btn" type="button">全部展开</button>
               <button id="locked-shop-unlock-selected" class="danger" type="button" disabled>一键解锁已选</button>
             </div>
             <div id="locked-shop-last-undo" class="last-undo-banner" hidden>
@@ -608,7 +609,7 @@
             <div class="section-heading">
               <div>
                 <h3>花瓣自由定价 <span class="muted">支持 Common ～ Unique 全 10 稀有度按倍率或独立 Stars 价格上架</span></h3>
-                <p class="muted">手动编辑实时商店已支持 <strong>Common ～ Unique 全 10 个稀有度</strong>（随机轮换仍默认在 Legendary～Super 中抽取）；原版未定价花瓣设置大于 0 的倍率或对任意稀有度填入独立 Stars 后保存即可上架与购买，填 0 表示单独禁售。</p>
+                <p class="muted">手动编辑与随机轮换均已支持 <strong>Common ～ Unique 全 10 个稀有度</strong>；原版未定价花瓣设置大于 0 的倍率或对任意稀有度填入独立 Stars 后保存即可上架与购买，填 0 表示单独禁售。</p>
               </div>
               <button id="reset-shop-base-prices" class="chip-btn" type="button">恢复默认基准价</button>
             </div>
@@ -728,6 +729,22 @@
                   </div>
                 </div>
                 <div class="shop-rules-grid">
+                  <label class="tuning-field" for="shop-common-count">
+                    <span>Common 格数</span>
+                    <input id="shop-common-count" type="number" min="0" max="10" step="1" required />
+                  </label>
+                  <label class="tuning-field" for="shop-unusual-count">
+                    <span>Unusual 格数</span>
+                    <input id="shop-unusual-count" type="number" min="0" max="10" step="1" required />
+                  </label>
+                  <label class="tuning-field" for="shop-rare-count">
+                    <span>Rare 格数</span>
+                    <input id="shop-rare-count" type="number" min="0" max="10" step="1" required />
+                  </label>
+                  <label class="tuning-field" for="shop-epic-count">
+                    <span>Epic 格数</span>
+                    <input id="shop-epic-count" type="number" min="0" max="10" step="1" required />
+                  </label>
                   <label class="tuning-field" for="shop-legendary-count">
                     <span>Legendary 格数</span>
                     <input id="shop-legendary-count" type="number" min="0" max="10" step="1" required />
@@ -744,14 +761,24 @@
                     <span>Super 格数</span>
                     <input id="shop-super-count" type="number" min="0" max="10" step="1" required />
                   </label>
+                  <label class="tuning-field" for="shop-eternal-count">
+                    <span>Eternal 格数</span>
+                    <input id="shop-eternal-count" type="number" min="0" max="10" step="1" required />
+                  </label>
+                  <label class="tuning-field" for="shop-unique-count">
+                    <span>Unique 格数</span>
+                    <input id="shop-unique-count" type="number" min="0" max="10" step="1" required />
+                  </label>
+                </div>
+                <div class="shop-rules-refresh-row">
                   <label class="tuning-field" for="shop-refresh-seconds">
                     <span>刷新间隔（秒）</span>
                     <input id="shop-refresh-seconds" type="number" min="1" max="4294967295" step="1" required />
                   </label>
-                </div>
-                <div class="shop-rules-meta">
-                  <p id="shop-count-total" class="muted" role="status"></p>
-                  <p class="muted">默认 72000 秒（20 小时），从上次刷新时间计算。</p>
+                  <div class="shop-rules-meta">
+                    <p id="shop-count-total" class="muted" role="status"></p>
+                    <p class="muted">默认 72000 秒（20 小时），从上次刷新时间计算。</p>
+                  </div>
                 </div>
                 <div class="save-row compact-save">
                   <span id="shop-rules-dirty" class="muted"></span>
@@ -1263,6 +1290,10 @@
                           <span>玩家互撞弹开</span>
                           <input id="gt-player-player-kick" type="number" min="0" max="1000" step="any" value="0" required />
                         </label>
+                        <label class="tuning-field" for="gt-bubble-wall-bounce" title="0 为贴墙滑行不反弹，0.5 为 1/2 反弹（默认），1 为完全弹性反弹">
+                          <span>泡泡撞墙反弹系数</span>
+                          <input id="gt-bubble-wall-bounce" type="number" min="0" max="1" step="any" value="0.5" required />
+                        </label>
                       </div>
                     </div>
 
@@ -1581,6 +1612,61 @@
                           <button type="button" class="chip-btn" data-spawn-count="5">&times;5</button>
                           <button type="button" class="chip-btn" data-spawn-count="10">&times;10</button>
                           <button type="button" class="chip-btn" data-spawn-count="25">&times;25</button>
+                        </div>
+                      </div>
+                    </div>
+                    <div id="spawn-assembler-panel" class="spawn-assembler-panel" hidden>
+                      <div class="spawn-asm-head">
+                        <strong>转换机配置</strong>
+                        <span class="muted">全地图可用 · 任意配方</span>
+                      </div>
+                      <div class="spawn-asm-field">
+                        <label for="spawn-asm-ttl">存在时间（秒，0 = 永久）</label>
+                        <input id="spawn-asm-ttl" type="number" min="0" max="2592000" step="1" placeholder="默认 600 秒" />
+                        <div class="quick-chips">
+                          <button type="button" class="chip-btn" data-asm-ttl="0">永久</button>
+                          <button type="button" class="chip-btn" data-asm-ttl="60">1 分钟</button>
+                          <button type="button" class="chip-btn" data-asm-ttl="600">10 分钟</button>
+                          <button type="button" class="chip-btn" data-asm-ttl="3600">1 小时</button>
+                        </div>
+                      </div>
+                      <div class="spawn-asm-field">
+                        <label for="spawn-asm-uses">使用次数上限（0 = 不限）</label>
+                        <input id="spawn-asm-uses" type="number" min="0" max="1000000" step="1" placeholder="0（不限）" />
+                        <div class="quick-chips">
+                          <button type="button" class="chip-btn" data-asm-uses="0">不限</button>
+                          <button type="button" class="chip-btn" data-asm-uses="1">1 次</button>
+                          <button type="button" class="chip-btn" data-asm-uses="5">5 次</button>
+                          <button type="button" class="chip-btn" data-asm-uses="10">10 次</button>
+                          <button type="button" class="chip-btn" data-asm-uses="50">50 次</button>
+                        </div>
+                      </div>
+                      <div class="spawn-asm-field">
+                        <div class="spawn-asm-mode-row">
+                          <span>转换配方</span>
+                          <div class="quick-chips">
+                            <button id="spawn-asm-mode-preset" type="button" class="chip-btn active" aria-pressed="true">预设配方</button>
+                            <button id="spawn-asm-mode-custom" type="button" class="chip-btn" aria-pressed="false">自定义任意配方</button>
+                          </div>
+                        </div>
+                        <div id="spawn-asm-preset-wrap">
+                          <select id="spawn-asm-recipe" aria-label="选择转换机预设配方"></select>
+                        </div>
+                        <div id="spawn-asm-custom-wrap" class="spawn-asm-custom-wrap" hidden>
+                          <div class="spawn-asm-sub">
+                            <div class="spawn-asm-sub-head">
+                              <span>消耗花瓣（1~5 种）</span>
+                              <button id="spawn-asm-add-input" type="button" class="chip-btn">+ 添加消耗</button>
+                            </div>
+                            <div id="spawn-asm-inputs" class="spawn-asm-ing-list"></div>
+                          </div>
+                          <div class="spawn-asm-sub">
+                            <div class="spawn-asm-sub-head">
+                              <span>产出花瓣（1~5 种）</span>
+                              <button id="spawn-asm-add-output" type="button" class="chip-btn accent">+ 添加产出</button>
+                            </div>
+                            <div id="spawn-asm-outputs" class="spawn-asm-ing-list"></div>
+                          </div>
                         </div>
                       </div>
                     </div>

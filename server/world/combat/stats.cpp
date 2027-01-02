@@ -265,6 +265,7 @@ WorldInstance::DerivedStats WorldInstance::derive_player_stats(core::LifeId life
         result.reload_multiplier *= std::max(0.0, 1.0 - rarity_attribute(rules, "reload_perc", 0));
         break;
       case Petal::dead_leaf:
+        result.petal_health_bonus += rarity_attribute(rules, "petal_health_bonus", 0);
         result.reload_multiplier *= 1.0 + rarity_attribute(rules, "reload_perc_inc", 0);
         break;
       case Petal::cutter:
@@ -321,8 +322,27 @@ WorldInstance::DerivedStats WorldInstance::derive_player_stats(core::LifeId life
 
 void WorldInstance::apply_player_stats(core::LifeId life, const DerivedStats& derived) {
   const auto& result = derived.stats;
+  const double previous_petal_health_bonus =
+      stats_.contains(life) ? stats_.at(life).petal_health_bonus : 0.0;
   stats_[life] = result;
   if (const auto* player = players_.find_life(life)) {
+    if (result.petal_health_bonus != previous_petal_health_bonus) {
+      const double base_scale = talent_stats(player->account).petal_health;
+      const double next_scale = std::max(0.01, base_scale + result.petal_health_bonus);
+      for (const auto i : petal_indices(life)) {
+        const auto& slot = petal_slots_[i];
+        if (slot.crown_life.valid()) continue;
+        auto* petal_profile = profile(slot.entity);
+        if (!petal_profile || petal_profile->health <= 0) continue;
+        const double next_max = slot.health * next_scale;
+        const double prev_max = petal_profile->max_health;
+        petal_profile->max_health = next_max;
+        if (prev_max > 0 && next_max != prev_max) {
+          petal_profile->health *= next_max / prev_max;
+        }
+        petal_profile->health = std::clamp(petal_profile->health, 0.0, next_max);
+      }
+    }
     if (auto* value = profile(player->body)) {
       value->armor = result.armor;
       value->damage = derived.damage;

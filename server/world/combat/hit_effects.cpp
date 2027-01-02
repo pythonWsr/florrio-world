@@ -74,9 +74,10 @@ void WorldInstance::HealthPass::provoke_mob(Hit hit, bool digger_attack) {
     }
     // A colony reacts to damage to its own nest/queen, rather than
     // waking every ant of the same species elsewhere in the world.
-    const Mob defender = victim.mob == Mob::ant_hole    ? Mob::ant_worker
-                         : victim.mob == Mob::ant_queen ? Mob::ant_soldier
-                                                        : Mob::none;
+    const Mob defender = victim.mob == Mob::ant_hole         ? Mob::ant_worker
+                         : victim.mob == Mob::ant_queen      ? Mob::ant_soldier
+                         : victim.mob == Mob::fire_ant_queen ? Mob::fire_ant_soldier
+                                                             : Mob::none;
     if (defender != Mob::none) {
       for (const auto child_id : brain.summons) {
         const auto* child = world.profile(child_id);
@@ -116,13 +117,25 @@ void WorldInstance::HealthPass::provoke_mob(Hit hit, bool digger_attack) {
 void WorldInstance::HealthPass::apply_statuses(Hit hit, const TalentEffects& source_talents) {
   auto [change, body, victim] = hit;
   // Payload statuses apply even when the raw damage is fully mitigated.
-  if (change.poison_dps > 0 && victim.kind != EntityKind::petal) {
+  const auto* victim_brain =
+      victim.kind == EntityKind::mob ? world.mob_brains_.find(body.id) : nullptr;
+  const bool immune_poison = victim_brain && victim_brain->behavior &&
+                             victim_brain->behavior->defends(MobDefenseKind::immune_poison);
+  if (change.poison_dps > 0 && victim.kind != EntityKind::petal && !immune_poison) {
     const double duration = change.poison_seconds * source_talents.poison_duration;
-    PoisonEffect effect{change.poison_dps * source_talents.poison,
+    double scaled_dps = change.poison_dps * source_talents.poison;
+    if (change.poison_petal == Petal::iris &&
+        (victim.kind == EntityKind::player || victim.mob == Mob::mecha_flower ||
+         victim.mob == Mob::gambler || victim.mob == Mob::ghost)) {
+      scaled_dps *= 0.5;
+    }
+    const auto root_owner =
+        change.owner.valid() ? world.owner_account(change.owner) : core::AccountId{};
+    PoisonEffect effect{scaled_dps,
                         world.elapsed_ + duration,
                         change.attacker,
                         change.attacker_life,
-                        change.owner,
+                        root_owner,
                         change.poison_mob};
     auto& effects = victim.status.poison_effects;
     const auto same = std::find_if(effects.begin(), effects.end(), [&](const auto& previous) {
@@ -150,14 +163,30 @@ void WorldInstance::HealthPass::apply_statuses(Hit hit, const TalentEffects& sou
   }
   if (change.heal_reduction > 0) {
     // Frozen English tooltip: 20%, "Stacks with itself", duration 30s.
-    // Per-hit expiry is a local model; the client exports no timer algorithm.
-    victim.status.healing_debuffs.emplace_back(change.heal_reduction,
-                                               world.elapsed_ + change.heal_reduction_seconds);
+    // Deduplicate by attacking entity ID so a surviving Dandelion seed or petal
+    // cannot stack repeatedly across consecutive ticks or multihit exchanges.
+    const bool is_player = victim.kind == EntityKind::player;
+    const double reduction =
+        is_player && change.pvp_body_petal ? change.heal_reduction * 0.5 : change.heal_reduction;
+    const double expires_at = world.elapsed_ + change.heal_reduction_seconds;
+    auto& debuffs = victim.status.healing_debuffs;
+    const auto existing = change.attacker.valid()
+                              ? std::find_if(debuffs.begin(), debuffs.end(),
+                                             [&](const auto& item) {
+                                               return item.source == change.attacker;
+                                             })
+                              : debuffs.end();
+    if (existing != debuffs.end()) {
+      existing->until = std::max(existing->until, expires_at);
+      existing->fraction = std::max(existing->fraction, reduction);
+    } else {
+      debuffs.push_back({reduction, expires_at, change.attacker});
+    }
     if (change.heal_reduction_seconds > 0) {
       victim.status.heal_reduction_duration =
           std::max(victim.status.heal_reduction_duration, change.heal_reduction_seconds);
     }
-    victim.status.refresh_healing_debuffs(world.elapsed_);
+    victim.status.refresh_healing_debuffs(world.elapsed_, is_player);
   }
   if (change.slow_factor < 1 && change.slow_seconds > 0) {
     victim.status.slow_factor = std::min(victim.status.slow_factor, change.slow_factor);
@@ -298,10 +327,14 @@ void WorldInstance::HealthPass::commit_damage(Hit hit, double amount, bool digge
   if (victim.health == 0 && victim.kind == EntityKind::player) {
     victim.killer_mob.reset();
     victim.poison_death = change.kind == DamageKind::poison;
-    if (const auto* attacker = world.profile(change.attacker); !victim.poison_death && attacker &&
-                                                               attacker->kind == EntityKind::mob &&
-                                                               attacker->mob != Mob::none) {
-      victim.killer_mob.emplace(attacker->mob, attacker->rarity);
+    if (const auto* attacker = world.profile(change.attacker); !victim.poison_death && attacker) {
+      if (attacker->kind == EntityKind::petal && attacker->hostile &&
+          attacker->projectile_source.valid()) {
+        attacker = world.profile(attacker->projectile_source);
+      }
+      if (attacker && attacker->kind == EntityKind::mob && attacker->mob != Mob::none) {
+        victim.killer_mob.emplace(attacker->mob, attacker->rarity);
+      }
     }
   }
   if (victim.kind == EntityKind::player && change.amount < 0) {
@@ -318,8 +351,12 @@ void WorldInstance::HealthPass::commit_damage(Hit hit, double amount, bool digge
     }
   }
   if (victim.kind == EntityKind::mob) {
+    const auto* mob_brain = world.mob_brains_.find(change.target);
+    const bool queen_summoned = mob_brain && (mob_brain->summoner_kind == Mob::ant_queen ||
+                                              mob_brain->summoner_kind == Mob::fire_ant_queen);
     if (victim.rarity >= Rarity::super && applied < 0 && change.owner.valid() &&
-        !victim.owner.valid() && !victim.segment && victim.map_object == MapObjectKind::none) {
+        !victim.owner.valid() && !victim.segment && !queen_summoned &&
+        victim.map_object == MapObjectKind::none) {
       world.super_damage_[change.target][world.owner_account(change.owner)] += -applied;
     }
     credit_damage(hit, applied, digger_attack);

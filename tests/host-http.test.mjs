@@ -152,6 +152,7 @@ for (const name of ['catalog', 'summon-buff', 'balance']) {
         levelCap: 250,
         tpMultiplier: 2,
         cancelMarkConfinement: false,
+        crownSummonRarity: 6,
         catalog: JSON.parse(await readFile(catalog, 'utf8')),
       });
     } finally {

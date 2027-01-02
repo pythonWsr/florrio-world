@@ -123,6 +123,7 @@ class WorldRouter {
   // Shutdown can start a scheduled step now instead of waiting for its deadline.
   void wait_step(bool start_scheduled_now = false);
   [[nodiscard]] bool stepping() const { return stepping_; }
+  [[nodiscard]] std::uint64_t step_count() const { return step_count_; }
   [[nodiscard]] const StepTiming& last_step() const { return last_step_; }
   // Concurrent batches share a bounded pool; concurrent observers must be frozen.
   void project(std::span<const std::function<void()>> jobs, bool frozen = false);
@@ -234,6 +235,7 @@ class WorldRouter {
   std::unique_ptr<AsyncStep> async_;
   StepTiming last_step_;
   bool stepping_{};
+  std::uint64_t step_count_{};
   std::map<core::AccountId, std::uint32_t> pending_levels_;
 };
 

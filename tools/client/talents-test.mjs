@@ -61,9 +61,6 @@ try {
     await page.waitForTimeout(400);
   };
   const enter = async () => {
-    await until(labels, values => values.includes('Play as guest'), 'guest login');
-    await click(640, 397);
-    await skipNativePasskey(page);
     const title = await until(labels, values => values.includes('Ready') ||
       values.includes('This pretty little flower is called...'), 'Ready or nickname view');
     if (title.includes('This pretty little flower is called...')) {

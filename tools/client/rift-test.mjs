@@ -95,7 +95,6 @@ async function open(viewport, storageState) {
   const client = await observedPage(browser, host.url, { storageState });
   clients.push(client);
   if (viewport) await client.page.setViewportSize(viewport);
-  await click(client, 'Play as guest');
   await until(() => labels(client), values => values.includes('Ready'), 'native title');
   await click(client, 'Ready');
   const snapshot = await until(() => state(),

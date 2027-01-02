@@ -89,6 +89,7 @@ WorldSnapshot::WorldSnapshot(const WorldInstance& world, std::uint64_t event_flo
     const auto account = record.account;
     auto& value = players_.try_emplace(account).first->second;
     value.record = record;
+    value.owner_account = world.owner_account(account);
     value.stats = world.player_stats(record.life);
     value.effects = world.talent_stats(account);
     if (const auto found = world.talents_.find(account); found != world.talents_.end()) {
@@ -244,6 +245,11 @@ const Loadout* WorldRead::loadout(core::AccountId account) const {
   if (!frozen_) return live_->loadout(account);
   const auto* value = frozen_->player(account);
   return value && value->loadout ? &*value->loadout : nullptr;
+}
+core::AccountId WorldRead::owner_account(core::AccountId account) const {
+  if (!frozen_) return live_->owner_account(account);
+  const auto* value = frozen_->player(account);
+  return value && value->owner_account.valid() ? value->owner_account : account;
 }
 const TalentSet& WorldRead::player_talents(core::AccountId account) const {
   if (!frozen_) return live_->player_talents(account);

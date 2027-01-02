@@ -30,10 +30,10 @@ struct PoisonEffect {
   core::AccountId owner;
   Mob mob{Mob::none};
 
-  // A flower's poison does not stack with itself. Wild poison stacks across
-  // species, but repeated Spiders of one species share their strongest effect.
+  // A flower's poison does not stack with itself (including across Splitter parts).
+  // Wild poison stacks across species, but repeated Spiders of one species share their strongest effect.
   [[nodiscard]] auto group() const {
-    return std::tuple{owner.valid() ? life : core::LifeId{},
+    return std::tuple{owner.valid() ? owner : core::AccountId{},
                       owner.valid() ? Mob::none : mob,
                       !owner.valid() && mob == Mob::none ? source : core::EntityId{}};
   }
@@ -116,24 +116,44 @@ struct StatusEffects {
     armor_debuff += strongest;
   }
 
+  struct HealingDebuff {
+    double fraction{};
+    double until{};
+    core::EntityId source{};
+  };
   double heal_reduction{};
   double heal_reduction_until{};
   double heal_reduction_duration{};
-  std::vector<std::pair<double, double>> healing_debuffs;  // fraction, expiration
+  bool heal_reduction_multiplicative{};
+  std::vector<HealingDebuff> healing_debuffs;
+
+  void refresh_healing_debuffs(double now, bool multiplicative) {
+    heal_reduction_multiplicative = multiplicative;
+    refresh_healing_debuffs(now);
+  }
 
   void refresh_healing_debuffs(double now) {
-    std::erase_if(healing_debuffs, [now](const auto& effect) { return effect.second <= now; });
+    std::erase_if(healing_debuffs, [now](const auto& effect) { return effect.until <= now; });
     heal_reduction = 0;
     heal_reduction_until = 0;
     if (healing_debuffs.empty()) {
       heal_reduction_duration = 0;
       return;
     }
-    for (const auto& [fraction, until] : healing_debuffs) {
-      heal_reduction += fraction;
-      heal_reduction_until = std::max(heal_reduction_until, until);
+    if (heal_reduction_multiplicative) {
+      double remaining = 1.0;
+      for (const auto& effect : healing_debuffs) {
+        remaining *= std::clamp(1.0 - effect.fraction, 0.0, 1.0);
+        heal_reduction_until = std::max(heal_reduction_until, effect.until);
+      }
+      heal_reduction = std::clamp(1.0 - remaining, 0.0, 1.0);
+    } else {
+      for (const auto& effect : healing_debuffs) {
+        heal_reduction += effect.fraction;
+        heal_reduction_until = std::max(heal_reduction_until, effect.until);
+      }
+      heal_reduction = std::clamp(heal_reduction, 0.0, 1.0);
     }
-    heal_reduction = std::clamp(heal_reduction, 0.0, 1.0);
   }
 
   double undead_until{};
@@ -241,6 +261,7 @@ struct PlayerStats {
   double shield{};
   double evasion{};
   double max_health_bonus{};
+  double petal_health_bonus{};
   double orbit_speed_multiplier{1};
   double collision_resistance{};
   double petal_attraction{};

@@ -31,10 +31,8 @@ bool WorldInstance::populate_termite_mound(Rarity rarity) {
   }
   const auto* index = &live_index();
   const auto& bounds = map_->playable_region();
-  const double max_interior_radius =
-      behavior(Mob::termite_mound).mechanic("interiorOvermindMaxRadius", 720);
   const auto place = [&](Mob kind, Rarity tier) {
-    const double radius = std::min(sample_mob_radius(kind, tier), max_interior_radius);
+    const double radius = sample_mob_radius(kind, tier);
     for (unsigned attempt = 0; attempt < limits::spawn_random_attempts; ++attempt) {
       const core::Vec2 point{
           bounds.min_x + rng_.unit(core::RngStream::ecology) * (bounds.max_x - bounds.min_x),
@@ -43,11 +41,12 @@ bool WorldInstance::populate_termite_mound(Rarity rarity) {
         return spawn_mob_with_radius(kind, tier, point, radius);
       }
     }
-    // Ultra-sized Overminds fit only a few chambers. A bounded grid fallback
-    // keeps an unlucky random sample from making a valid entrance unusable.
+    // Ultra/Super/Eternal Overminds fit large chambers; terrain clearance uses
+    // mob_wall_radius so the bounded grid scan stays aligned with reachable().
     const double stride = map_->tile_size() / limits::termite_grid_stride_divisor;
-    for (double y = bounds.min_y + radius; y < bounds.max_y - radius; y += stride) {
-      for (double x = bounds.min_x + radius; x < bounds.max_x - radius; x += stride) {
+    const double margin = GardenMap::mob_wall_radius(radius);
+    for (double y = bounds.min_y + margin; y < bounds.max_y - margin; y += stride) {
+      for (double x = bounds.min_x + margin; x < bounds.max_x - margin; x += stride) {
         if (position_available({x, y}, radius, {}, index)) {
           return spawn_mob_with_radius(kind, tier, {x, y}, radius);
         }
@@ -159,7 +158,8 @@ bool WorldInstance::evacuate_termite_mound(
     }
     status.heal_reduction_until = remap_time(status.heal_reduction_until);
     for (auto& effect : status.healing_debuffs) {
-      effect.second = remap_time(effect.second);
+      effect.until = remap_time(effect.until);
+      effect.source = {};
     }
     status.undead_until = remap_time(status.undead_until);
     status.invulnerable_until = remap_time(status.invulnerable_until);

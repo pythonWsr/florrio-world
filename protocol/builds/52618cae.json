@@ -646,6 +646,10 @@
       "id": 55,
       "type": "f"
     },
+    "petal_health_bonus": {
+      "id": 57,
+      "type": "f"
+    },
     "assembler_offer": {
       "id": 54,
       "type": "assembler_offer"

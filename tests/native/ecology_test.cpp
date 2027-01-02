@@ -1,4 +1,5 @@
 #include "world/world_instance.hpp"
+#include "world/natural_spawn_rarity.hpp"
 
 #include <cmath>
 #include <iostream>
@@ -256,12 +257,13 @@ void pool_contract() {
 
   const auto jungle = fixture("jungle", "jungle");
   const auto& forest = jungle.spawn_areas().front();
-  constexpr double jungle_total = 989.1;
+  constexpr double jungle_total = 990.6;
   check(std::abs(weight(forest, w::Mob::termite_mound) - 9.1 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::bush) - 125 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::leafbug) - 165 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::mantis) - 226 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::firefly) - 91 / jungle_total) < 1e-12 &&
+            std::abs(weight(forest, w::Mob::firefly_magic) - 1.5 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::wasp) - 220 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::centipede_evil) - 23 / jungle_total) < 1e-12 &&
             std::abs(weight(forest, w::Mob::ladybug_dark) - 127 / jungle_total) < 1e-12 &&
@@ -311,14 +313,27 @@ void pool_contract() {
   check(std::abs(weight(entrance.spawn_areas().front(), w::Mob::wasp_mecha) - 4) < 1e-12 &&
             std::abs(weight(entrance.spawn_areas().front(), w::Mob::barrel) - .2) < 1e-12,
         "the named factory pool does not rewrite the explicit Garden entrance list");
-  for (const auto pool : {"ocean", "sewers"}) {
-    const auto map = fixture("fixture", pool);
-    const auto& choices = map.spawn_areas().front().mobs;
-    for (const auto& choice : choices) {
-      check(std::abs(choice.weight * static_cast<double>(choices.size()) - 1) < 1e-12,
-            "other biome pools retain their existing equal weights");
-    }
+  const auto ocean = fixture("ocean", "ocean");
+  const auto& sea = ocean.spawn_areas().front();
+  constexpr double ocean_total = 180.0 * 7 + 2.0;
+  for (const auto kind : {w::Mob::bubble, w::Mob::jellyfish, w::Mob::sponge, w::Mob::shell,
+                          w::Mob::starfish, w::Mob::crab, w::Mob::leech}) {
+    check(std::abs(weight(sea, kind) - 180.0 / ocean_total) < 1e-12,
+          "Ocean base biome mobs retain equal relative weights alongside rare divers");
   }
+  check(std::abs(weight(sea, w::Mob::ant_soldier_diver) - 2.0 / ocean_total) < 1e-12,
+        "Ocean biome pool includes rare Ant Soldier Diver spawns");
+  const auto sewers = fixture("fixture", "sewers");
+  const auto& sewer_choices = sewers.spawn_areas().front().mobs;
+  for (const auto& choice : sewer_choices) {
+    check(std::abs(choice.weight * static_cast<double>(sewer_choices.size()) - 1) < 1e-12,
+          "other biome pools retain their existing equal weights");
+  }
+  const auto dedup = fixture("garden", "ladybug:1;bee:2;ladybug:0.5");
+  check(dedup.spawn_areas().front().mobs.size() == 2 &&
+            std::abs(weight(dedup.spawn_areas().front(), w::Mob::ladybug) - 1.5) < 1e-12 &&
+            std::abs(weight(dedup.spawn_areas().front(), w::Mob::bee) - 2.0) < 1e-12,
+        "duplicate spawn mob entries in an area merge into one combined weight");
 }
 
 void sample_pool(std::string_view biome, std::size_t expected_capacity,
@@ -516,6 +531,49 @@ int main() {
       }
       check(spawned_ladybugs == 6 && spawned_others == 0,
             "per-zone mob_weights override must disable 0-weight mobs and spawn added/weighted mobs exclusively");
+    }
+    // Natural Ghost & Square spawning on maps with ghosts=true property.
+    {
+      auto ghost_map = std::make_shared<const w::GardenMap>(w::GardenMap::load_from_text(R"({
+        "schema":"world.compiled-map/1","mapId":"ghost_fixture","source":{"sha256":"test"},
+        "properties":[{"name":"ghosts","type":"bool","value":true}],
+        "grid":{"width":64,"height":64,"tileWidth":64},
+        "bounds":{"minX":0,"minY":0,"maxX":8192,"maxY":8192},
+        "playableRegion":{"minX":0,"minY":0,"maxX":8192,"maxY":8192},
+        "spawn":[500,500],"collision":[],
+        "spawnAreas":[{
+          "id":"g/1","mobs":"ladybug:1;","density":4,"difficulty":0,"team":0,"extraSpawnDelay":0,
+          "bounds":{"minX":400,"minY":400,"maxX":7600,"maxY":7600},
+          "points":[[400,400],[7600,400],[7600,7600],[400,7600]],
+          "shape":{"kind":"polygon","points":[[400,400],[7600,400],[7600,7600],[400,7600]]}
+        }],
+        "checkpoints":[],"warps":[],"respawnAreas":[]
+      })"));
+      check(ghost_map->ghosts_enabled(),
+            "map properties ghosts=true must enable natural ghost/square spawns");
+      check(w::natural_square_replace_chance == 0.00001,
+            "Square natural spawn replacement chance must match official 0.001% (1/100,000)");
+      check(w::resolve_natural_rare_variant(w::Mob::ladybug, 0.001499) == w::Mob::ghost &&
+                w::resolve_natural_rare_variant(w::Mob::ladybug, 0.001500) == w::Mob::square &&
+                w::resolve_natural_rare_variant(w::Mob::ladybug, 0.0015099) == w::Mob::square &&
+                w::resolve_natural_rare_variant(w::Mob::ladybug, 0.001510) == w::Mob::ladybug,
+            "resolve_natural_rare_variant must select Ghost (<0.15%) and Square (next 0.001%)");
+      bool saw_ghost = false;
+      int total_mobs = 0;
+      int total_squares = 0;
+      for (std::uint64_t seed = 1; seed <= 30; ++seed) {
+        w::WorldInstance gw(core::WorldInstanceId(10 + seed), ghost_map, seed, catalog);
+        gw.step(0.05);
+        for (const auto& e : gw.visible_entities()) {
+          if (e.kind != w::EntityKind::mob) continue;
+          ++total_mobs;
+          if (e.mob == w::Mob::ghost) saw_ghost = true;
+          if (e.mob == w::Mob::square) ++total_squares;
+        }
+      }
+      check(saw_ghost, "ghosts-enabled maps must naturally spawn Ghost rare mobs");
+      check(total_mobs > 500 && total_squares <= 2,
+            "Square natural spawn rate must remain ultra-rare (~1/100,000)");
     }
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

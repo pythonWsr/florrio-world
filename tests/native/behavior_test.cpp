@@ -2213,13 +2213,8 @@ void oracle_combat_immunity_and_drift() {
         "Oracle contact cannot hurt a flower");
   instance->bodies().find(flower)->position = {3000, 3000};
   for (const auto kind : {w::Petal::web, w::Petal::electric_web, w::Petal::pollen}) {
-    const auto patch = instance->spawn_entity(w::EntityKind::petal, "Oracle ground effect probe",
-        position, 150, 1000, player(*instance).account, player(*instance).life);
-    auto* value = instance->profile(patch);
-    value->petal = kind;
-    value->effect_radius = 150;
-    value->damage = 50;
-    value->lifetime = instance->elapsed() + 10;
+    instance->spawn_ground_petal(kind, w::Rarity::common, position, 150, 10, 50,
+                                 player(*instance).life);
   }
   const auto rock = instance->spawn_mob_from_catalog(w::Mob::rock, w::Rarity::common,
                                                      position + core::Vec2{170, 0});

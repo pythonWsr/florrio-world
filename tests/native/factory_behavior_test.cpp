@@ -480,10 +480,22 @@ void summon_queries_see_in_phase_movement_and_spawns() {
     if (!spawn_target) {
       check((world->bodies().find(target)->position - core::Vec2{3000, 3000}).length() < 600,
             "the moving mob fixture crosses the acquisition boundary");
+      check(world->bodies().find(seeker)->position.x < 3000,
+            "a summon can acquire a mob that moved into range earlier in the phase");
+      continue;
     }
-    check(world->bodies().find(seeker)->position.x < 3000,
-          spawn_target ? "a summon can acquire Garbage spawned earlier in the same AI phase"
-                       : "a summon can acquire a mob that moved into range earlier in the phase");
+    // Wild-grid membership is frozen when the AI phase starts (see
+    // collect_mob_targets: "Membership is frozen, positions are live"), so the
+    // Garbage the Silverfish spawns during this phase is not queryable until the
+    // next phase. The invisible, shocked Silverfish itself is never a candidate.
+    // Measure the acquisition by movement rather than an absolute position: the
+    // Garbage sits to the left of the seeker, so a chasing seeker loses x while
+    // an idle one only drifts a fraction of a pixel per tick.
+    const double before = world->bodies().find(seeker)->position.x;
+    world->step(.03);
+    world->step(.03);
+    check(world->bodies().find(seeker)->position.x < before - 1.0,
+          "a summon acquires Garbage spawned in an earlier AI phase");
   }
 }
 

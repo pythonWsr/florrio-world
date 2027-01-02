@@ -2055,7 +2055,10 @@
       "idlePulseMinSeconds": 2.8,
       "idlePulseMaxSeconds": 3.6,
       "idlePulsePower": 2,
-      "retainTargetUntilDeath": true
+      "retainTargetUntilDeath": true,
+      "eggHatchSeconds": 1.0,
+      "eggLayPauseSeconds": 0.3,
+      "soldierSummonCap": 20
     },
     "segments": null,
     "family": "ant",
@@ -2634,8 +2637,7 @@
       "selfDestructSecondsAreaPage": 300,
       "mobsEjectedOnSelfDestruct": true,
       "areaMobTotal": 40,
-      "diggerSpawnChancePercent": 10,
-      "interiorOvermindMaxRadius": 720
+      "diggerSpawnChancePercent": 10
     },
     "segments": null,
     "family": "termite"
@@ -4545,8 +4547,7 @@
     "pursuit": "direct",
     "speedClass": "moderate",
     "attackKinds": [
-      "contact",
-      "pea"
+      "contact"
     ],
     "defenseKinds": [
       "invisible",
@@ -4561,7 +4562,10 @@
       "phasesThroughMobsAndPlayers": true,
       "spawnChancePercent": 0.1,
       "chaseSpeed": 300,
-      "idleSpeed": 120
+      "idleSpeed": 120,
+      "petalCountCommon": 5,
+      "petalCountPerRarity": 1,
+      "petalCountMax": 10
     },
     "segments": null,
     "family": "ghost"

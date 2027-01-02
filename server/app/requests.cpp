@@ -80,7 +80,7 @@ std::optional<world::WorldEntityView> usable_npc(const LogicalSession& state,
       (kind == world::MapObjectKind::trader && map == "desert") ||
       (kind == world::MapObjectKind::oracle && map == "ocean") ||
       (kind == world::MapObjectKind::titan && map == "jungle") ||
-      (kind == world::MapObjectKind::assembler && map == "factory") ||
+      kind == world::MapObjectKind::assembler ||
       (kind == world::MapObjectKind::crystal && map == "crystal_room");
   return correct_map ? state.world->nearby_npc(active, kind) : std::nullopt;
 }
@@ -442,7 +442,8 @@ void Session::handle_request(const wire::ClientRequest& request, Feedback& feedb
       if (request.payload == Bytes{1} && !state_->playing) {
         auto& world = *state_->world;
         const auto current_tick = world.tick();
-        if (state_->world_transition_tick == current_tick &&
+        const auto transition = transition_clock();
+        if (state_->world_transition_tick == transition &&
             state_->world_transitions_in_tick >= 2) {
           feedback.reject("too-many-transitions");
           return;
@@ -476,8 +477,8 @@ void Session::handle_request(const wire::ClientRequest& request, Feedback& feedb
           feedback.reject("world-busy");
           return;
         }
-        if (state_->world_transition_tick != current_tick) {
-          state_->world_transition_tick = current_tick;
+        if (state_->world_transition_tick != transition) {
+          state_->world_transition_tick = transition;
           state_->world_transitions_in_tick = 1;
         } else {
           ++state_->world_transitions_in_tick;
@@ -535,10 +536,10 @@ void Session::handle_request(const wire::ClientRequest& request, Feedback& feedb
       break;
     case client_command::leave_run:
       if (state_->playing) {
-        if (auto* world = state_->world) {
-          const auto current_tick = world->tick();
-          if (state_->world_transition_tick != current_tick) {
-            state_->world_transition_tick = current_tick;
+        if (state_->world) {
+          const auto transition = transition_clock();
+          if (state_->world_transition_tick != transition) {
+            state_->world_transition_tick = transition;
             state_->world_transitions_in_tick = 1;
           } else if (state_->world_transitions_in_tick < 255) {
             ++state_->world_transitions_in_tick;
@@ -666,6 +667,12 @@ void Session::handle_request(const wire::ClientRequest& request, Feedback& feedb
               talent);
         }
         state_->last_auto_saved_loadout.reset();
+        const int active_slot = state_->ui_preferences.active_talent_preset;
+        if (active_slot >= 0 && active_slot < 20) {
+          sessions_.guests_.save_talent_preset(state_->identity,
+                                               static_cast<std::uint32_t>(active_slot),
+                                               std::nullopt, false);
+        }
         if (state_->world) {
           state_->world->enqueue_talents(state_->account,
                                          sessions_.guests_.talents(state_->identity));
@@ -695,7 +702,16 @@ void Session::handle_request(const wire::ClientRequest& request, Feedback& feedb
 void Session::handle_input(const wire::ClientRequest& request) {
   ++state_->input_requests;
   wire::Reader fields(request.payload);
-  const auto buttons = fields.varuint();
+  auto buttons = fields.varuint();
+  // Native 52618cae f2416 sets bits 28..30 (Y/J/N admin hotkeys; J toggles a
+  // persistent static byte that survives OK-reconnects) whenever component 29
+  // (admin_channels, world+6) is present on the client. Strip those three bits
+  // for admin sessions instead of disconnecting with ProtocolError.
+  constexpr std::uint32_t kNativeAdminInputMask = 0x70000000u;
+  if (state_->administrator || state_->admin_channels_handle != 0 ||
+      state_->admin_channels_ever_sent) {
+    buttons &= ~kNativeAdminInputMask;
+  }
   if (buttons > std::numeric_limits<std::uint8_t>::max()) {
     throw std::runtime_error("Unsupported input button flags");
   }
@@ -810,6 +826,7 @@ void Session::handle_passkey(const wire::ClientRequest& request, Feedback& feedb
 void Session::handle_settings(const wire::ClientRequest& request, Feedback& feedback) {
   const auto settings = wire::parse_player_settings(request.payload);
   const auto previous_social = state_->social_settings;
+  const bool previous_equip_drops = state_->equip_drops;
   const bool previous_hide_other_petals = state_->hide_other_petals;
   auto social = state_->social_settings;
   const auto merge = [](bool& value, const std::optional<bool>& update) {
@@ -859,7 +876,7 @@ void Session::handle_settings(const wire::ClientRequest& request, Feedback& feed
     loadouts.push_back(std::move(loadout));
   }
   if (!loadouts.empty() || settings.auto_save || settings.auto_activate_bonus ||
-      !settings.extra_fields.empty()) {
+      settings.equip_drops || !settings.extra_fields.empty()) {
     const auto previous_settings =
         !loadouts.empty() && state_->ui_preferences.auto_switch_talents
             ? std::optional<store::PlayerSettings>{sessions_.guests_.settings(state_->identity)}
@@ -878,6 +895,9 @@ void Session::handle_settings(const wire::ClientRequest& request, Feedback& feed
     if (!outcome.error.empty()) {
       feedback.reject(outcome.error);
     } else {
+      if (settings.equip_drops) {
+        state_->equip_drops = *settings.equip_drops;
+      }
       if (settings.hide_other_petals) {
         state_->hide_other_petals = *settings.hide_other_petals;
       }
@@ -886,6 +906,8 @@ void Session::handle_settings(const wire::ClientRequest& request, Feedback& feed
         constexpr std::uint32_t kMaxTalentPresetSlots = 20;
         const bool other_setting_changed =
             social_changed ||
+            (settings.equip_drops.has_value() &&
+             *settings.equip_drops != previous_equip_drops) ||
             (settings.hide_other_petals.has_value() &&
              *settings.hide_other_petals != previous_hide_other_petals) ||
             (previous_settings && settings.auto_save.has_value() &&
@@ -1276,6 +1298,12 @@ bool Session::handle_split_talents(const wire::ClientRequest& request,
         state_->identity, key, talent, request.command != client_command::refund_talent,
         locked_minimum_slots(locked));
     if (outcome.committed) {
+      const int active_slot = state_->ui_preferences.active_talent_preset;
+      if (active_slot >= 0 && active_slot < 20) {
+        sessions_.guests_.save_talent_preset(state_->identity,
+                                             static_cast<std::uint32_t>(active_slot),
+                                             std::nullopt, false);
+      }
       const auto updated_talents = sessions_.guests_.talents(state_->identity);
       state_->split_parts[0].talents = updated_talents;
       if (state_->world) {
@@ -1645,9 +1673,27 @@ void Session::handle_npc(const wire::ClientRequest& request, Feedback& feedback)
     log_recipe = recipe;
     log_rarity = static_cast<int>(rarity);
     log_count = count;
+    const bool is_custom =
+        npc && recipe == wire::limits::custom_assembler_recipe && npc->custom_assembler_recipe;
     if (!npc || npc->assembler_recipe != recipe ||
-        world::client_rarity(npc->rarity) != rarity) {
+        (!is_custom && world::client_rarity(npc->rarity) != rarity)) {
       outcome.error = "assembler-offer-unavailable";
+    } else if (npc->assembler_uses_remaining &&
+               (count == 0 || count > *npc->assembler_uses_remaining)) {
+      outcome.error = "assembler-uses-exceeded";
+    } else if (is_custom) {
+      outcome = sessions_.guests_.assemble_custom(
+          state_->identity, key, *npc->custom_assembler_recipe, count, now);
+      if (outcome.committed && !outcome.replayed && outcome.success) {
+        for (const auto& output : npc->custom_assembler_recipe->outputs) {
+          if (!output.type) continue;
+          sessions_.announce_craft(*state_, output.type, static_cast<int>(output.rarity),
+                                   output.count * count);
+        }
+        if (state_->world && npc->assembler_uses_remaining) {
+          state_->world->consume_assembler_uses(npc->id, count);
+        }
+      }
     } else {
       outcome = sessions_.guests_.assemble(state_->identity, key, recipe,
                                            static_cast<int>(rarity), count, now);
@@ -1657,9 +1703,13 @@ void Session::handle_npc(const wire::ClientRequest& request, Feedback& feedback)
           sessions_.announce_craft(*state_, output.type, static_cast<int>(rarity),
                                    output.count * count);
         }
+        if (state_->world && npc->assembler_uses_remaining) {
+          state_->world->consume_assembler_uses(npc->id, count);
+        }
       }
     }
-    if (recipe < core::assembler_recipes.size() && rarity <= wire::limits::maximum_rarity) {
+    if (recipe <= wire::limits::maximum_assembler_recipe &&
+        rarity <= wire::limits::maximum_rarity) {
       feedback.send(wire::assemble_result_command(outcome.success, recipe,
                                                   static_cast<std::uint8_t>(rarity), count));
     }

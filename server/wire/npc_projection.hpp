@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/math.hpp"
+#include "core/npc_rules.hpp"
 #include "entity_record.hpp"
 #include "localized_chat.hpp"
 #include "protocol_limits.hpp"
@@ -129,6 +130,36 @@ inline std::vector<std::uint8_t> assemble_result_command(
   }
   return Writer{}.varuint(protocol::server_command::assemble_result).u8(success ? 1 : 0)
       .u8(recipe).varuint(rarity).varuint(count).bytes;
+}
+
+inline constexpr std::uint32_t custom_assembler_recipe_command_id = 101U;
+
+inline std::vector<std::uint8_t> custom_assembler_recipe_command(
+    const core::CustomAssemblerRecipe& recipe) {
+  if (recipe.inputs.empty() || recipe.outputs.empty() ||
+      recipe.inputs.size() > core::CustomAssemblerRecipe::max_ingredients ||
+      recipe.outputs.size() > core::CustomAssemblerRecipe::max_ingredients) {
+    throw std::runtime_error("Invalid custom Assembler recipe");
+  }
+  Writer writer;
+  writer.varuint(custom_assembler_recipe_command_id)
+      .u8(static_cast<std::uint8_t>(recipe.inputs.size()));
+  for (const auto& item : recipe.inputs) {
+    if (!item.type || item.type > limits::maximum_item_type ||
+        item.rarity > limits::maximum_rarity || !item.count) {
+      throw std::runtime_error("Invalid custom Assembler input");
+    }
+    writer.u8(static_cast<std::uint8_t>(item.type)).u8(item.rarity).varuint(item.count);
+  }
+  writer.u8(static_cast<std::uint8_t>(recipe.outputs.size()));
+  for (const auto& item : recipe.outputs) {
+    if (!item.type || item.type > limits::maximum_item_type ||
+        item.rarity > limits::maximum_rarity || !item.count) {
+      throw std::runtime_error("Invalid custom Assembler output");
+    }
+    writer.u8(static_cast<std::uint8_t>(item.type)).u8(item.rarity).varuint(item.count);
+  }
+  return writer.bytes;
 }
 
 inline std::vector<std::uint8_t> absorb_result_command(

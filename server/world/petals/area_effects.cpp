@@ -168,9 +168,10 @@ void WorldInstance::apply_radiation(std::vector<core::EntityId>& radiation_sourc
   });
   struct RadiationHit {
     double distance{};
+    double raw_dps{};
     DamageEvent event;
   };
-  std::map<std::pair<core::LifeId, core::EntityId>, RadiationHit> radiation_hits;
+  std::map<std::pair<core::AccountId, core::EntityId>, RadiationHit> radiation_hits;
   std::vector<std::size_t> radiation_candidates;
   for (const auto source : radiation_sources) {
     const auto* value = profile(source);
@@ -188,6 +189,7 @@ void WorldInstance::apply_radiation(std::vector<core::EntityId>& radiation_sourc
       continue;
     }
     const double damage = rate->second * petal_behavior(value->petal).param("tickScale", 1.0);
+    const auto root_owner = value->owner.valid() ? owner_account(value->owner) : core::AccountId{};
     live_index().query_if(core::aabb_around(body->position, value->effect_radius),
                           radiation_candidates, [&](std::size_t slot) {
       const auto* entry = profiles_.find_slot(slot);
@@ -206,22 +208,44 @@ void WorldInstance::apply_radiation(std::vector<core::EntityId>& radiation_sourc
       if (distance >= value->effect_radius) {
         continue;
       }
-      const auto key = std::pair{value->owner_life, other->id};
+      const double raw_dps = damage * (1.0 - distance / value->effect_radius);
+      const auto key = std::pair{root_owner, other->id};
       if (const auto found = radiation_hits.find(key);
           found != radiation_hits.end() && found->second.distance <= distance) {
         continue;
       }
       auto event = area_hit(source, *value, other->id, elapsed_, dt);
-      event.amount = -damage * dt * (1.0 - distance / value->effect_radius);
+      event.amount = -raw_dps * dt;
       event.kind = DamageKind::poison;
       event.cause = DamageCause::radiation;
-      radiation_hits.insert_or_assign(key, RadiationHit{distance, std::move(event)});
+      radiation_hits.insert_or_assign(key, RadiationHit{distance, raw_dps, std::move(event)});
     }
   }
   for (const auto& [key, hit] : radiation_hits) {
-    (void)key;
-    apply_damage(hit.event);
+    const auto root_owner = key.first;
     auto* target = profile(hit.event.target);
+    auto event = hit.event;
+    if (target && root_owner.valid() && !target->status.poison_effects.empty()) {
+      const double talent_scale = talent_stats(root_owner).poison_damage;
+      double own_debuff_dps = 0.0;
+      for (const auto& effect : target->status.poison_effects) {
+        if (effect.until > elapsed_ && effect.owner == root_owner) {
+          own_debuff_dps = std::max(own_debuff_dps, effect.dps);
+        }
+      }
+      const double effective_rad_dps = hit.raw_dps * talent_scale;
+      if (own_debuff_dps > 0.0) {
+        if (own_debuff_dps >= effective_rad_dps) {
+          event.amount = 0.0;
+        } else {
+          event.amount = -((effective_rad_dps - own_debuff_dps) / talent_scale) * dt;
+        }
+      }
+    }
+    if (event.amount < 0.0) {
+      apply_damage(event);
+    }
+    target = profile(hit.event.target);
     if (target && target->kind == EntityKind::player) {
       target->status.uranium_radiation_until =
           std::max(target->status.uranium_radiation_until,

@@ -213,7 +213,7 @@ void configurable_rotation(const std::filesystem::path& path, const world::World
   store::Guests reopened(path);
   require(reopened.world_settings().shop.refresh_seconds == 120 &&
               reopened.world_settings().shop.rarity_counts ==
-                  std::array<std::int64_t, 4>{10, 0, 0, 0} &&
+                  std::array<std::int64_t, florr::core::shop_rarity_count>{0, 0, 0, 0, 10, 0, 0, 0, 0, 0} &&
               reopened.shop({}, rules, 845.999).offers == legendary.offers &&
               reopened.shop(account, rules, 846).offers == first.offers,
           "Settings, deadline and locked offers must survive restarting the store");
@@ -449,8 +449,8 @@ void custom_pricing_and_live_offers(const std::filesystem::path& path,
     for (int rarity = 4; rarity <= 7; ++rarity) {
       require(store::shop_price({unpriced, rarity, 0}, catalog.shop_rules()) == 0 &&
                   store::shop_price({unpriced, rarity, 0}, default_rules) == 0 &&
-                  !catalog.shop_rules().at(unpriced).random_eligible[rarity - 4] &&
-                  !default_rules.at(unpriced).random_eligible[rarity - 4],
+                  !catalog.shop_rules().at(unpriced).random_eligible[rarity] &&
+                  !default_rules.at(unpriced).random_eligible[rarity],
               "Unpriced petals must default to unpurchasable (price 0) instead of 1x base price");
     }
   }
@@ -475,13 +475,15 @@ void custom_pricing_and_live_offers(const std::filesystem::path& path,
               store::shop_price({80, 6, 3}, rules_manual) == 112500 &&
               store::shop_price({2, 4, 0}, rules_manual) == 120,
           "Custom base prices and petal multipliers must compute exact Stars prices");
-  require(!rules_manual.at(80).random_eligible[2] && rules_manual.at(80).random_eligible[3] &&
-              !rules_manual.at(4).random_eligible[0] && !rules_manual.at(74).random_eligible[0],
-          "Non-native or unpriced custom-priced petals must stay out of random shop until explicitly enabled");
+  require(!rules_manual.at(80).random_eligible[6] && rules_manual.at(80).random_eligible[7] &&
+              !rules_manual.at(4).random_eligible[4] && !rules_manual.at(74).random_eligible[4] &&
+              rules_manual.at(2).random_eligible[0] && rules_manual.at(2).random_eligible[8] &&
+              rules_manual.at(2).random_eligible[9],
+          "Non-native or unpriced custom-priced petals must stay out of random shop while native shoppables cover all 10 rarities");
   tuning.custom_priced_petals_in_random_shop = true;
   const auto rules_random = catalog.effective_shop_rules(tuning);
-  require(rules_random.at(80).random_eligible[2] && rules_random.at(4).random_eligible[0] &&
-              rules_random.at(74).random_eligible[0],
+  require(rules_random.at(80).random_eligible[6] && rules_random.at(4).random_eligible[4] &&
+              rules_random.at(74).random_eligible[4],
           "Enabling customPricedPetalsInRandomShop must admit custom-priced non-native tiers");
 
   store::Guests guests(path);

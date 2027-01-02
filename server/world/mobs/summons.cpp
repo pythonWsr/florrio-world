@@ -15,6 +15,18 @@ Rarity lower_summon_rarity(Rarity rarity, int levels = 1) {
   const int tier = static_cast<int>(client_rarity(std::min(rarity, Rarity::eternal)));
   return *rarity_from_client(std::max(0, tier - levels));
 }
+
+bool is_ant_queen(Mob kind) {
+  return kind == Mob::ant_queen || kind == Mob::fire_ant_queen;
+}
+
+Mob queen_egg_kind(Mob queen) {
+  return queen == Mob::fire_ant_queen ? Mob::fire_ant_egg : Mob::ant_egg;
+}
+
+Mob queen_soldier_kind(Mob queen) {
+  return queen == Mob::fire_ant_queen ? Mob::fire_ant_soldier : Mob::ant_soldier;
+}
 }  // namespace
 
 void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBrain& brain) {
@@ -30,7 +42,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
   const auto facing = core::normalized_or(body->facing, {1, 0}, 1e-9);
   const bool ant_egg = mob.mob == Mob::ant_egg || mob.mob == Mob::fire_ant_egg ||
                        mob.mob == Mob::termite_egg;
-  if (mob.mob == Mob::ant_queen && !brain.target.valid()) {
+  if (is_ant_queen(mob.mob) && !brain.target.valid()) {
     return;
   }
   const auto spawn_child = [&](Mob kind, Rarity rarity, int ordinal, int count) {
@@ -41,6 +53,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
                              ? rng_.unit(core::RngStream::ecology) * tau
                              : tau * static_cast<double>(ordinal) /
                                    static_cast<double>(std::max(1, count));
+    const bool laid_egg = is_ant_queen(mob.mob) && kind == queen_egg_kind(mob.mob);
     const auto position =
         mob.mob == Mob::fire_ant_burrow
             ? origin + core::Vec2{std::cos(angle), std::sin(angle)} *
@@ -50,12 +63,11 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
             ? origin + core::Vec2{std::cos(angle), std::sin(angle)} *
                            (std::sqrt(rng_.unit(core::RngStream::ecology)) *
                             brain.behavior->mechanic("summonRadius", 1800))
-        : mob.mob == Mob::ant_queen && kind == Mob::ant_egg
+        : laid_egg
             ? origin - facing * mob.radius
             : origin + core::Vec2{std::cos(angle), std::sin(angle)} * (mob.radius + 18);
     // Recorded hole births share the hole's exact centre, even for a full
     // damage wave. Body overlap is intentional; normal collision resolves it.
-    const bool laid_egg = mob.mob == Mob::ant_queen && kind == Mob::ant_egg;
     const bool exact_position =
         ant_egg || laid_egg || mob.mob == Mob::ant_hole || mob.mob == Mob::fire_ant_burrow ||
         mob.mob == Mob::tomb || mob.mob == Mob::beetle_pharaoh;
@@ -73,7 +85,6 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
     child.owner = mob.owner;
     child.owner_life = mob.owner_life;
     child.spawn_root = mob.spawn_root.valid() ? mob.spawn_root : entity;
-    if (!child.owner.valid()) announce_spawn(kind, rarity);
     auto& child_brain = mob_brains_[spawned];
     child_brain.behavior = &catalog_->mob_behavior(kind);
     child_brain.home = origin;
@@ -97,7 +108,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
       child_brain.special_cooldown = elapsed_ + minimum +
           rng_.unit(core::RngStream::ecology) * std::max(0.0, maximum - minimum);
     }
-    if (mob.mob == Mob::ant_queen && kind == Mob::ant_egg) {
+    if (laid_egg) {
       child_brain.hatch_at = elapsed_ + brain.behavior->mechanic("eggHatchSeconds", 1.0);
     }
     if (mob.mob == Mob::beetle_pharaoh && kind == Mob::beetle_mummy) {
@@ -123,12 +134,24 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
   if (ant_egg) {
     if (mob.health > 0 || brain.summons_released.contains(mob.mob)) return;
     brain.summons_released[mob.mob] = 1;
-    if (rng_.unit(core::RngStream::ecology) >= .1) return;
-    const auto baby = mob.mob == Mob::fire_ant_egg ? Mob::fire_ant_baby
-                      : mob.mob == Mob::termite_egg ? Mob::termite_baby : Mob::ant_baby;
-    const auto spawned = spawn_child(baby, mob.rarity, 0, 1);
+    const bool queen_laid = is_ant_queen(brain.summoner_kind) &&
+                            mob.mob == queen_egg_kind(brain.summoner_kind);
+    if (!queen_laid && rng_.unit(core::RngStream::ecology) >= .1) return;
+    const auto hatchling = queen_laid
+                               ? queen_soldier_kind(brain.summoner_kind)
+                               : (mob.mob == Mob::fire_ant_egg ? Mob::fire_ant_baby
+                                  : mob.mob == Mob::termite_egg ? Mob::termite_baby
+                                                                : Mob::ant_baby);
+    const auto spawned = spawn_child(hatchling, mob.rarity, 0, 1);
     auto* child = mob_brains_.find(spawned);
     if (!child) return;
+    if (queen_laid) {
+      child->summoner = brain.summoner;
+      child->summoner_kind = brain.summoner_kind;
+      if (auto* mother = mob_brains_.find(brain.summoner)) {
+        mother->summons.push_back(spawned);
+      }
+    }
     const auto last_hit = last_damage_.find(entity);
     if (last_hit == last_damage_.end()) return;
     const auto& damage = last_hit->second;
@@ -452,7 +475,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
   if (has_shooter_specials(mob.mob) || mob.mob == Mob::bush) {
     // Ultra offspring cannot recursively use the Super+ summoning special.
     child_rarity = Rarity::ultra;
-  } else if (mob.mob == Mob::ant_queen) {
+  } else if (is_ant_queen(mob.mob)) {
     child_rarity = lower_summon_rarity(mob.rarity);
   } else if (mob.mob == Mob::rock || mob.mob == Mob::bubble) {
     child_rarity = mob.rarity == Rarity::super && rng_.unit(core::RngStream::ecology) < 0.5
@@ -465,7 +488,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
     return;
   }
   const int maximum =
-      mob.mob == Mob::ant_queen ? static_cast<int>(brain.behavior->mechanic("soldierSummonCap", 20))
+      is_ant_queen(mob.mob) ? static_cast<int>(brain.behavior->mechanic("soldierSummonCap", 20))
       : has_shooter_specials(mob.mob) ? static_cast<int>(brain.behavior->mechanic("maxSummons", 2))
       : mob.mob == Mob::rock ? static_cast<int>(maximum_entities)
       : summon->maximum > 0
@@ -481,7 +504,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
     const auto* child = profile(child_id);
     if (child && child->health > 0 &&
         (matches_summon_option(child->mob) ||
-         (mob.mob == Mob::ant_queen && child->mob == Mob::ant_soldier))) {
+         (is_ant_queen(mob.mob) && child->mob == queen_soldier_kind(mob.mob)))) {
       ++alive;
     }
   }
@@ -489,7 +512,7 @@ void WorldInstance::mob_summon(core::EntityId entity, EntityProfile& mob, MobBra
     brain.egg_pending = false;
     return;
   }
-  if (mob.mob == Mob::ant_queen) {
+  if (is_ant_queen(mob.mob)) {
     if (!brain.egg_pending) {
       // Native state bit 2 starts before the egg exists. The egg appears at
       // the rear on the first tick after the roughly 0.3s laying pause.
@@ -523,10 +546,12 @@ bool WorldInstance::hatch_ant_egg(core::EntityId egg) {
   auto* found = mob_brains_.find(egg);
   const auto* egg_profile = profile(egg);
   const auto* egg_body = store_.find(egg);
-  if (!found || !egg_profile || !egg_body || egg_profile->mob != Mob::ant_egg ||
-      found->summoner_kind != Mob::ant_queen) {
+  if (!found || !egg_profile || !egg_body || !is_ant_queen(found->summoner_kind) ||
+      egg_profile->mob != queen_egg_kind(found->summoner_kind)) {
     return false;
   }
+  const auto queen_kind = found->summoner_kind;
+  const auto soldier_kind = queen_soldier_kind(queen_kind);
   const auto parent = found->summoner;
   const auto spawn_root = egg_profile->spawn_root.valid() ? egg_profile->spawn_root : parent;
   const auto home = found->home;
@@ -534,25 +559,24 @@ bool WorldInstance::hatch_ant_egg(core::EntityId egg) {
   const auto rarity = egg_profile->rarity;
   const auto owner = egg_profile->owner;
   const auto life = egg_profile->owner_life;
-  const double radius = sample_mob_radius(Mob::ant_soldier, rarity);
+  const double radius = sample_mob_radius(soldier_kind, rarity);
   if (map_->mob_blocked(position, radius)) {
     return false;
   }
   // The shell and hatchling share a position in Ant-Hell-2. A free-space
   // search sees the still-present shell as a blocker and incorrectly ejects
   // the Soldier to another position.
-  const auto soldier = spawn_mob_with_radius(Mob::ant_soldier, rarity, position, radius);
+  const auto soldier = spawn_mob_with_radius(soldier_kind, rarity, position, radius);
   if (!soldier.valid()) {
     return false;
   }
   profiles_.at(soldier).owner = owner;
   profiles_.at(soldier).owner_life = life;
   profiles_.at(soldier).spawn_root = spawn_root;
-  if (!owner.valid()) announce_spawn(Mob::ant_soldier, rarity);
   auto& brain = mob_brains_[soldier];
-  brain.behavior = &catalog_->mob_behavior(Mob::ant_soldier);
+  brain.behavior = &catalog_->mob_behavior(soldier_kind);
   brain.summoner = parent;
-  brain.summoner_kind = Mob::ant_queen;
+  brain.summoner_kind = queen_kind;
   if (auto* mother = mob_brains_.find(parent)) {
     mother->summons.push_back(soldier);
   }

@@ -146,12 +146,13 @@ std::vector<MapMobWeight> parse_mob_weights(std::string_view value) {
       {"factory",
        {{"wasp_mecha", 613}, {"spider_mecha", 516}, {"crab_mecha", 298},
         {"mecha_flower", 108}, {"barrel", 35}}},
-      {"ocean", {{"bubble", 1}, {"jellyfish", 1}, {"sponge", 1}, {"shell", 1},
-                 {"starfish", 1}, {"crab", 1}, {"leech", 1}}},
+      {"ocean", {{"bubble", 180}, {"jellyfish", 180}, {"sponge", 180}, {"shell", 180},
+                 {"starfish", 180}, {"crab", 180}, {"leech", 180},
+                 {"ant_soldier_diver", 2}}},
       {"jungle",
        {{"bush", 125}, {"leafbug", 165}, {"mantis", 226}, {"firefly", 91},
         {"wasp", 220}, {"centipede_evil", 23}, {"ladybug_dark", 127},
-        {"termite_mound", 9.1}, {"leafbug_shiny", 3}}},
+        {"termite_mound", 9.1}, {"leafbug_shiny", 3}, {"firefly_magic", 1.5}}},
       {"sewers", {{"roach", 1}, {"silverfish", 1}, {"garbage", 1}, {"spider", 1},
                   {"moth", 1}}}};
   std::vector<MapMobWeight> choices;
@@ -176,6 +177,16 @@ std::vector<MapMobWeight> parse_mob_weights(std::string_view value) {
         throw core::JsonError("Invalid spawn mob weight: " + std::string(entry));
       }
     }
+    const auto append_choice = [&](MapMobWeight next) {
+      for (auto& existing : choices) {
+        if (existing.kind == next.kind && existing.map_object == next.map_object &&
+            existing.source_sid == next.source_sid) {
+          existing.weight += next.weight;
+          return;
+        }
+      }
+      choices.push_back(std::move(next));
+    };
     if (const auto pool = pools.find(sid); pool != pools.end()) {
       double pool_weight = 0;
       for (const auto& member : pool->second) pool_weight += member.weight;
@@ -184,13 +195,12 @@ std::vector<MapMobWeight> parse_mob_weights(std::string_view value) {
         if (!kind) {
           throw core::JsonError("Invalid configured biome pool member: " + std::string(member.sid));
         }
-        choices.push_back(
-            {*kind, weight * member.weight / pool_weight, std::string(member.sid)});
+        append_choice({*kind, weight * member.weight / pool_weight, std::string(member.sid)});
       }
     } else if (const auto object = map_object_from_sid(sid)) {
-      choices.push_back({Mob::none, weight, std::string(sid), *object});
+      append_choice({Mob::none, weight, std::string(sid), *object});
     } else if (const auto kind = mob_from_sid(sid)) {
-      choices.push_back({*kind, weight, std::string(sid)});
+      append_choice({*kind, weight, std::string(sid)});
     } else {
       throw core::JsonError("Unknown spawn mob or pool: " + std::string(sid));
     }
@@ -484,6 +494,17 @@ GardenMap GardenMap::load_from_text(std::string_view text_value, std::string_vie
   }
   GardenMap map;
   map.map_id_ = text(require(root, "mapId", "root"), "mapId", core::map_id_bytes);
+  if (const auto* props = root.find("properties"); props && props->is_array()) {
+    for (const auto& prop : props->items()) {
+      if (!prop.is_object()) continue;
+      const auto* pname = prop.find("name");
+      const auto* pval = prop.find("value");
+      if (pname && pname->is_string() && pname->as_string() == "ghosts" && pval &&
+          pval->is_boolean()) {
+        map.ghosts_enabled_ = pval->as_bool();
+      }
+    }
+  }
   const auto& source = require(root, "source", "root");
   map.source_sha256_ = text(require(source, "sha256", "source"), "source.sha256", 64);
   const auto& grid = require(root, "grid", "root");
@@ -1131,30 +1152,51 @@ core::Vec2 GardenMap::resolve_movement(core::Vec2 from, core::Vec2 delta, double
 }
 
 GardenMap::BounceResult GardenMap::resolve_bounce(core::Vec2 from, core::Vec2 delta,
-                                                  double radius) const {
+                                                  double radius, bool mob_walls,
+                                                  double restitution) const {
   const auto initial_direction = core::normalized_or(delta, {1, 0}, 1e-9);
+  const double bounce_e = std::isfinite(restitution) ? std::clamp(restitution, 0.0, 1.5) : 1.0;
   if (delta == core::Vec2{} || !std::isfinite(radius) || radius < 0) {
-    return {from, initial_direction, false};
+    return {from, initial_direction, 1.0, false};
   }
   const double total_length = delta.length();
   const auto target = from + delta;
   if (!(total_length > 0) || !std::isfinite(total_length) || !target.finite()) {
-    return {from, initial_direction, false};
+    return {from, initial_direction, 1.0, false};
   }
+  const auto extra_wall_hits = [&](const std::vector<CollisionShape>& shapes, core::Vec2 start,
+                                   core::Vec2 end, bool swept) {
+    if (!mob_walls) return false;
+    const auto area = swept ? swept_bounds(start, end, radius) : core::aabb_around(start, radius);
+    for (const auto& shape : shapes) {
+      if (!shape.bounds.intersects(area)) continue;
+      if (swept ? (shape_hits(shape, start, radius) || swept_circle_hits(shape, start, end, radius))
+                : shape_hits(shape, start, radius)) {
+        return true;
+      }
+    }
+    return false;
+  };
   const auto path_blocked = [&](core::Vec2 start, core::Vec2 end) {
     if (!bounds_.contains(core::aabb_around(end, radius))) {
       return true;
     }
-    return any_collision(swept_bounds(start, end, radius), [&](const CollisionShape& shape) {
-      return swept_circle_hits(shape, start, end, radius);
-    });
+    if (any_collision(swept_bounds(start, end, radius), [&](const CollisionShape& shape) {
+          return swept_circle_hits(shape, start, end, radius);
+        })) {
+      return true;
+    }
+    return extra_wall_hits(shortcuts_, start, end, true) ||
+           extra_wall_hits(disabled_petals_, start, end, true);
   };
   // Fast path: unobstructed open flight requires only a single broad-phase query.
   if (bounds_.contains(core::aabb_around(target, radius)) &&
       !any_collision(swept_bounds(from, target, radius), [&](const CollisionShape& shape) {
         return shape_hits(shape, from, radius) || swept_circle_hits(shape, from, target, radius);
-      })) {
-    return {target, initial_direction, false};
+      }) &&
+      !extra_wall_hits(shortcuts_, from, target, true) &&
+      !extra_wall_hits(disabled_petals_, from, target, true)) {
+    return {target, initial_direction, 1.0, false};
   }
   const auto opposing_normal = [&](core::Vec2 pos, double tolerance, core::Vec2 dir) {
     core::Vec2 sum{};
@@ -1166,12 +1208,7 @@ GardenMap::BounceResult GardenMap::resolve_bounce(core::Vec2 from, core::Vec2 de
         sum += unit;
       }
     };
-    if (pos.x - radius <= bounds_.min_x + tolerance) accumulate({1, 0});
-    if (pos.x + radius >= bounds_.max_x - tolerance) accumulate({-1, 0});
-    if (pos.y - radius <= bounds_.min_y + tolerance) accumulate({0, 1});
-    if (pos.y + radius >= bounds_.max_y - tolerance) accumulate({0, -1});
-    (void)any_collision(core::aabb_around(pos, radius + tolerance),
-                        [&](const CollisionShape& shape) {
+    const auto scan_shape = [&](const CollisionShape& shape) {
       for (std::size_t a = 0, b = shape.points.size() - 1; a < shape.points.size(); b = a++) {
         const auto edge = shape.points[a] - shape.points[b];
         const double squared = edge.squared_length();
@@ -1187,28 +1224,58 @@ GardenMap::BounceResult GardenMap::resolve_bounce(core::Vec2 from, core::Vec2 de
           accumulate(normal);
         }
       }
+    };
+    if (pos.x - radius <= bounds_.min_x + tolerance) accumulate({1, 0});
+    if (pos.x + radius >= bounds_.max_x - tolerance) accumulate({-1, 0});
+    if (pos.y - radius <= bounds_.min_y + tolerance) accumulate({0, 1});
+    if (pos.y + radius >= bounds_.max_y - tolerance) accumulate({0, -1});
+    const auto query_box = core::aabb_around(pos, radius + tolerance);
+    (void)any_collision(query_box, [&](const CollisionShape& shape) {
+      scan_shape(shape);
       return false;
     });
+    if (mob_walls) {
+      for (const auto& shape : shortcuts_) {
+        if (shape.bounds.intersects(query_box)) scan_shape(shape);
+      }
+      for (const auto& shape : disabled_petals_) {
+        if (shape.bounds.intersects(query_box)) scan_shape(shape);
+      }
+    }
     return core::normalized_or(sum, {}, 1e-9);
   };
 
   core::Vec2 position = from;
   auto current_dir = initial_direction;
-  double remaining = total_length;
+  double remaining_time = 1.0;
+  double speed_scale = 1.0;
   bool bounced = false;
-  if (blocked(from, radius)) {
+  const bool starts_blocked = blocked(from, radius) ||
+                              extra_wall_hits(shortcuts_, from, from, false) ||
+                              extra_wall_hits(disabled_petals_, from, from, false);
+  if (starts_blocked) {
     const auto normal = opposing_normal(from, std::max(1.0, radius), current_dir);
     if (normal.squared_length() > 1e-12) {
       const double inward = current_dir.dot(normal);
       if (inward < 0) {
-        current_dir = core::normalized_or(current_dir - normal * (2.0 * inward), normal, 1e-9);
+        const auto reflected = current_dir - normal * ((1.0 + bounce_e) * inward);
+        const double next_scale = reflected.length();
         bounced = true;
+        if (next_scale > 1e-9) {
+          speed_scale = next_scale;
+          current_dir = reflected * (1.0 / next_scale);
+        } else {
+          speed_scale = 0.0;
+          current_dir = normal;
+        }
       }
     }
-    return {from + current_dir * remaining, current_dir, bounced};
+    return {from + current_dir * (total_length * speed_scale), current_dir, speed_scale, bounced};
   }
-  for (int bounce = 0; bounce < 4 && remaining > 1e-6; ++bounce) {
-    const auto step_delta = current_dir * remaining;
+  for (int bounce = 0; bounce < 4 && remaining_time > 1e-6 && speed_scale > 1e-6; ++bounce) {
+    const double step_length = total_length * speed_scale * remaining_time;
+    if (!(step_length > 1e-6)) break;
+    const auto step_delta = current_dir * step_length;
     if (!path_blocked(position, position + step_delta)) {
       position += step_delta;
       break;
@@ -1223,23 +1290,33 @@ GardenMap::BounceResult GardenMap::resolve_bounce(core::Vec2 from, core::Vec2 de
         low = mid;
       }
     }
-    const double safe_low = std::max(0.0, low - 1e-5 / remaining);
+    const double safe_low = std::max(0.0, low - 1e-5 / step_length);
     position += step_delta * safe_low;
-    remaining *= (1.0 - safe_low);
-    const double probe = std::max(1e-3, remaining * (high - safe_low) + 1e-3);
+    remaining_time *= (1.0 - safe_low);
+    const double probe = std::max(1e-3, step_length * (high - safe_low) + 1e-3);
     auto normal = opposing_normal(position, probe, current_dir);
     if (normal.squared_length() <= 1e-12) {
       normal = current_dir * -1;
     }
-    const double inward = current_dir.dot(normal);
+    const auto velocity_unit = current_dir * speed_scale;
+    const double inward = velocity_unit.dot(normal);
     if (inward < 0) {
-      current_dir = core::normalized_or(current_dir - normal * (2.0 * inward), normal, 1e-9);
+      const auto reflected = velocity_unit - normal * ((1.0 + bounce_e) * inward);
+      const double next_scale = reflected.length();
       bounced = true;
+      if (next_scale > 1e-9) {
+        speed_scale = next_scale;
+        current_dir = reflected * (1.0 / next_scale);
+      } else {
+        speed_scale = 0.0;
+        current_dir = normal;
+        break;
+      }
     } else {
       break;
     }
   }
-  return {position, current_dir, bounced};
+  return {position, current_dir, speed_scale, bounced};
 }
 
 }  // namespace florr::world

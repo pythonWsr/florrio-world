@@ -78,7 +78,22 @@ try {
             Object.assign(raw, displayed.rarities[rarity]);
             Object.assign(derived, expected.rarities[rarity].derived);
             for (const [key, ...values] of raw.tooltip || []) {
-              const value = derived.attributes[keyOf(key)];
+              let value = derived.attributes[keyOf(key)];
+              if (kind === 'petals' && displayed.id === 104 && key === 'Petal/Attribute/Spawn' &&
+                  Number.isInteger(actual.policy.crownSummonRarity) &&
+                  actual.policy.crownSummonRarity >= 0 && actual.policy.crownSummonRarity < 10) {
+                const rarityNames = ['common', 'unusual', 'rare', 'epic', 'legendary', 'mythic', 'ultra', 'super', 'eternal', 'unique'];
+                const targetRarity = rarityNames[actual.policy.crownSummonRarity];
+                if (Array.isArray(value) && value.length >= 3 && value[0] === 'm') {
+                  value = [value[0], value[1], targetRarity];
+                } else if (Array.isArray(value)) {
+                  value = value.map((arg) =>
+                    Array.isArray(arg) && arg.length >= 3 && arg[0] === 'm'
+                      ? [arg[0], arg[1], targetRarity]
+                      : arg,
+                  );
+                }
+              }
               const expectedValues = value === true && values.length === 0 ? []
                 : Array.isArray(value) && typeof value[0] !== 'string' ? value : [value];
               equal(values, expectedValues, `${name}/${kind}/${displayed.sid}/${rarity}/${key}`);
@@ -115,7 +130,6 @@ try {
           await page.mouse.move(label.x, label.y);
           await page.mouse.click(label.x, label.y, { delay: 80 });
         };
-        await clickLabel('Play as guest');
         await clickLabel('Ready');
         await until(() => readCombatScene(page), (s) => s.entities.some((e) => e.player), 'native flower');
         await page.mouse.click(33, 742, { delay: 80 });

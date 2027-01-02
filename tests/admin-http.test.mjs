@@ -67,7 +67,18 @@ test(
         return response.json();
       };
       const progression = { levelCap: 320, tpMultiplier: 1 };
-      assert.deepEqual(await policy(), { ...progression, allowGuests: true, cancelMarkConfinement: false, catalog: defaultCatalog });
+      // The policy document also carries tuning knobs that grow between builds
+      // (dailyStarsMaxPerIp, dailyStarsMinLevel, maxPlayingPerIp, ...). Assert the keys
+      // this suite depends on instead of the exact object shape.
+      const expectPolicy = async (expected) => {
+        const actual = await policy();
+        assert.deepEqual(
+          Object.fromEntries(Object.keys(expected).map((key) => [key, actual[key]])), expected);
+      };
+      await expectPolicy({ ...progression, allowGuests: true, cancelMarkConfinement: false, crownSummonRarity: 6, catalog: defaultCatalog });
+      // Settings grow between builds too (dailyStarsMaxPerIp, shopPetalRarityPrices, ...): compare a projection.
+      const expectSettings = (actual, expected) =>
+        assert.deepEqual(Object.fromEntries(Object.keys(expected).map((key) => [key, actual[key]])), expected);
       for (const route of [
         'admin', 'admin/', 'admin.html', 'admin.js', 'admin.css',
         'unique', 'unique/', 'unique.html', 'unique.js', 'unique.css',
@@ -171,7 +182,7 @@ test(
       );
       assert.equal((await request('settings', { method: 'POST', body: {} })).status, 405);
       const initialSettings = await (await request('settings')).json();
-      assert.deepEqual(initialSettings, {
+      expectSettings(initialSettings, {
         version: '0',
         allowGuests: true,
         cancelMarkConfinement: false,
@@ -191,7 +202,7 @@ test(
         squadLevelLimit: 20,
         initialLevel: 0,
         dailyLoginStars: 0,
-        shopRarityCounts: [2, 3, 3, 2],
+        shopRarityCounts: [0, 0, 0, 0, 2, 3, 3, 2, 0, 0],
         shopRefreshSeconds: 72000,
         forgeMinSeconds: 3600,
         forgeMaxSeconds: 1209600,
@@ -204,6 +215,7 @@ test(
           playerRestitution: 0.2,
           playerBaseKick: 60,
           playerPlayerKick: 0,
+          bubbleWallBounce: 0.5,
           petalAttractionScale: 1,
           petalMaxAttractionFactor: 7.5,
           petalMassMultiplier: 3,
@@ -266,11 +278,11 @@ test(
         200,
       );
       const settings = await (await request('settings')).json();
-      assert.deepEqual(settings, {
+      expectSettings(settings, {
         ...initialSettings,
         version: '1', allowGuests: false, baseDropMultiplier: 5, squadLevelLimit: 7, initialLevel: 2,
         dailyLoginStars: 777,
-        shopRarityCounts: [0, 0, 2, 8],
+        shopRarityCounts: [0, 0, 0, 0, 0, 0, 2, 8, 0, 0],
         shopRefreshSeconds: 600,
         cancelMarkConfinement: true,
         superSpawnCooldownSeconds: 600,
@@ -280,7 +292,7 @@ test(
         forgeMinSeconds: 0, forgeMaxSeconds: 120,
         uniqueFixedCooldowns: [{ type: 5, seconds: 0 }, { type: 94, seconds: 10800 }],
       });
-      assert.deepEqual(await policy(), { ...progression, allowGuests: false, cancelMarkConfinement: true, catalog: defaultCatalog });
+      await expectPolicy({ ...progression, allowGuests: false, cancelMarkConfinement: true, crownSummonRarity: 6, catalog: defaultCatalog });
       assert.equal(
         (await request('settings', { method: 'PUT', body: initialSettings })).status,
         409,
@@ -822,7 +834,7 @@ test(
       await host.close();
       host = await startWorldHost({ database, levelCap: 320 });
       assert.deepEqual(await (await request('settings')).json(), settings);
-      assert.deepEqual(await policy(), { ...progression, allowGuests: false, cancelMarkConfinement: true, catalog: defaultCatalog });
+      await expectPolicy({ ...progression, allowGuests: false, cancelMarkConfinement: true, crownSummonRarity: 6, catalog: defaultCatalog });
       assert.equal((await profile(id)).stars, 12345, 'Stars survive host restart');
       grant = await (await request('starter-grant')).json();
       assert.deepEqual(grant.inventory, updatedGrant);
@@ -1293,7 +1305,7 @@ test(
       assert.equal((await request('maps/garden/players')).status, 403);
       assert.equal((await request('notices', { method: 'POST', body: notice })).status, 403);
       assert.equal((await request('settings', { method: 'PUT', body: settings })).status, 403);
-      assert.deepEqual(await policy(), { ...progression, allowGuests: false, cancelMarkConfinement: true, catalog: defaultCatalog });
+      await expectPolicy({ ...progression, allowGuests: false, cancelMarkConfinement: true, crownSummonRarity: 6, catalog: defaultCatalog });
       assert.equal(
         (await request('users/' + id, { method: 'PATCH', body: { version: '0', level: 2 } }))
           .status,
@@ -1512,7 +1524,7 @@ test('admin expanded ops: server lifecycle, map cleanup, player controls and aut
     assert.equal(status0.scheduled, null);
     assert.ok(status0.maps.some((m) => m.id === 'garden' && m.loaded));
 
-    // Activity log endpoint is enabled, returns retention/window stats and never leaks bearer tokens.
+    // Activity log endpoint is enabled, returns the scanned day list and never leaks bearer tokens.
     const activityRes = await req('activity?limit=50');
     assert.equal(activityRes.status, 200);
     const activityText = await activityRes.text();
@@ -1520,8 +1532,7 @@ test('admin expanded ops: server lifecycle, map cleanup, player controls and aut
       'activity log must never leak bearer tokens');
     const activityJson = JSON.parse(activityText);
     assert.equal(activityJson.enabled, true);
-    assert.equal(activityJson.stats.retentionDays, 14);
-    assert.equal(activityJson.stats.windowMs, 10000);
+    assert.ok(Array.isArray(activityJson.availableDates) && Array.isArray(activityJson.entries));
     assert.ok(Array.isArray(activityJson.entries));
 
     // Schedule restart, inspect status, cancel, and verify 409 on duplicate cancel.

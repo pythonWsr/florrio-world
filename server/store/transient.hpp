@@ -122,7 +122,9 @@ struct TransientStore {
   }
   PickupResult pickup(const PickupClaim& claim, const std::string& rules, OperationCache& cache,
                       std::int64_t maximum) {
-    const auto& [token, key, type, rarity, quantity] = claim;
+    const auto& [token, key, type, rarity, quantity, auto_equip, stackable] = claim;
+    (void)auto_equip;
+    (void)stackable;
     if (token.empty() || token.size() > limits::token_bytes || key.empty() ||
         key.size() > limits::drop_key_bytes || key.find('\0') != std::string::npos ||
         rules.empty() || rules.size() > limits::rules_version_bytes || type == 0 ||

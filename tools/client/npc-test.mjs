@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { startWorldHost } from './serve.mjs';
-import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
+import { readNativeUi } from './native-ui.mjs';
 
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'world-npc-browser-'));
 const database = path.join(temporary, 'guests.sqlite');
@@ -72,8 +72,6 @@ const selectRock = () => clickLabel('Rock', value => value.y > 800 && value.x < 
 const command = text => clickLabel(text,
   value => value.x > 390 && value.x < 500 && value.y < 750, true);
 const enter = async () => {
-  await clickLabel('Play as guest');
-  await skipNativePasskey(observed.page);
   for (let attempt = 0; attempt < 5; ++attempt) {
     await clickLabel('Ready', () => true, false);
     await observed.page.waitForTimeout(400);

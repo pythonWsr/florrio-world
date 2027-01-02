@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { startWorldHost } from './serve.mjs';
-import { readNativeUi, skipNativePasskey, toolbarButton } from './native-ui.mjs';
+import { readNativeUi, toolbarButton } from './native-ui.mjs';
 
 // Use a disposable profile and an empty world. Bonus controls, requests and
 // pixels belong to the original client.
@@ -65,8 +65,6 @@ try {
     streak: Module.HEAPU32[5661280 / 4],
   }));
   const title = async () => {
-    await click('Play as guest');
-    await skipNativePasskey(page);
     await label('Ready');
   };
   const enter = async () => {

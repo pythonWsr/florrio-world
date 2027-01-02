@@ -460,8 +460,25 @@ void mass_rewards_and_summons() {
       }
     }
   }
-  step(.25);
-  step(.25);
+  step(.06);
+  step(.06);
+  // Crowded merges are budgeted (drops.cpp max_drop_merges_per_tick = 512 and
+  // the crowded sweep gate), so 8192 stacks need several sweeps to fold into
+  // one stack per owner. Keep stepping (with the serial/parallel parity check
+  // above) until the merge settles instead of assuming a single sweep.
+  for (int sweeps = 0; serial.drops().size() != 64 && sweeps < 40; ++sweeps) {
+    const auto before = serial.drops().size();
+    step(.06);
+    check(serial.drops().size() <= before, "drop merge added stacks");
+    check(before - serial.drops().size() <= 512, "drop merge exceeded its per-tick budget");
+  }
+  if (serial.drops().size() != 64) {
+    std::map<core::AccountId, std::size_t> per_owner;
+    for (const auto& drop : serial.drops()) ++per_owner[drop.owner];
+    std::cerr << "drops merged to " << serial.drops().size() << " stacks:";
+    for (const auto& [owner, count] : per_owner) std::cerr << ' ' << owner.value() << "x" << count;
+    std::cerr << '\n';
+  }
   check(serial.drops().size() == 64, "different owners merged or compatible drops missed");
   for (const auto& drop : serial.drops()) {
     const auto sequence = 8192 - 64 + 1 + (drop.owner.value() - 100);
@@ -578,12 +595,8 @@ void projectiles_and_overlapping_webs() {
       value.homing = true;
       value.velocity = {0, 100};
       if (i % 16 == 0) {
-        last_web = instance->spawn_entity(world::EntityKind::petal, "Web", point, 80, 1,
-                                           account, life);
-        auto& web = *instance->profile(last_web);
-        web.petal = world::Petal::electric_web;
-        web.damage = i == 1008 ? 80 : 20;
-        web.lifetime = instance->elapsed() + .09;
+        last_web = instance->spawn_ground_petal(world::Petal::electric_web, world::Rarity::common,
+                                                point, 80, .09, i == 1008 ? 80 : 20, life);
       }
     }
   }

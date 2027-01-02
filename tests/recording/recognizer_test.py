@@ -79,12 +79,13 @@ class RecognitionTests(unittest.TestCase):
             extracted[group].update(shop[group])
         for field in shop['entityFields'].values():
             extracted['unnamedFieldTypes'].pop(str(field['id']), None)
-        reload_field = next(field for field in projection['fields']
-                            if field['name'] == 'petal_reload_multiplier')
-        extracted['entityFields']['petal_reload_multiplier'] = {
-            'id': reload_field['id'], 'type': reload_field['wireType'],
-        }
-        extracted['unnamedFieldTypes'].pop(str(reload_field['id']), None)
+        for field_name in ('petal_reload_multiplier', 'petal_health_bonus'):
+            reviewed_field = next(field for field in projection['fields']
+                                  if field['name'] == field_name)
+            extracted['entityFields'][field_name] = {
+                'id': reviewed_field['id'], 'type': reviewed_field['wireType'],
+            }
+            extracted['unnamedFieldTypes'].pop(str(reviewed_field['id']), None)
         for path in (f'plinko-{BUILD}.json', 'evidence/hel-teleport-transform.json',
                      f'hel-scoreboard-{BUILD}.json', f'selected-loadout-{BUILD}.json'):
             reviewed = read_json(f'docs/protocol/{path}')

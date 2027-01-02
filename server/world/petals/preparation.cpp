@@ -153,6 +153,7 @@ void WorldInstance::prepare_petals(PetalPass& pass, double dt, const TickTasks& 
     if (slot.kind == Petal::none) {
       continue;
     }
+    slot.just_materialized = false;
     const auto* player = players_.find_life(slot.owner_life);
     auto* owner = player ? store_.find(player->body) : nullptr;
     if (!player || !owner || player->phase != sim::PlayerPhase::alive) {
@@ -235,12 +236,23 @@ void WorldInstance::prepare_petals(PetalPass& pass, double dt, const TickTasks& 
         continue;
       }
       slot.placed = {};
-      slot.reload_remaining = std::max(0.0, slot.reload_remaining - dt);
+      const bool bubble_slot = slot.kind == Petal::bubble || slot.kind == Petal::magic_bubble;
+      const double step_budget = dt + (bubble_slot ? slot.activation_carry : 0.0);
+      const double before_reload = slot.reload_remaining;
+      slot.reload_remaining = std::max(0.0, before_reload - step_budget);
+      if (bubble_slot) {
+        slot.activation_carry = 0.0;
+      }
       if (slot.reload_remaining > 1e-9) {
         continue;
       }
+      const double surplus = std::max(0.0, step_budget - before_reload);
       const auto entity = materialize_petal(slot);
       if (entity.valid()) {
+        slot.just_materialized = true;
+        if (bubble_slot && surplus > 0.0) {
+          slot.active_seconds = surplus;
+        }
         const auto* spawned = store_.find(entity);
         record(event::PetalRecharged{}, entity, slot.owner_life,
                spawned ? spawned->position : owner->position);

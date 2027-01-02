@@ -38,8 +38,11 @@ void validate() {
   rejects([] { wire::snap_transform_command(0); }, "Zero transform snap handle accepted");
   rejects([] { wire::npc_interaction_delta(0, 0); }, "Zero player accepted");
   rejects([] { wire::npc_interaction_delta(1, 1024); }, "Unsupported effect flags accepted");
-  rejects([] { wire::npc_interaction_delta(1, 0, wire::AssemblerOffer{20, 0}); },
+  rejects([] { wire::npc_interaction_delta(1, 0, wire::AssemblerOffer{21, 0}); },
           "Invalid Assembler recipe accepted");
+  (void)wire::npc_interaction_delta(1, 0, wire::AssemblerOffer{20, 0});
+  (void)wire::custom_assembler_recipe_command(
+      {{{1, 7, 2}}, {{2, 8, 1}}});
   rejects([] { wire::assemble_result_command(true, 0, 10, 1); },
           "Invalid Assembler rarity accepted");
   rejects([] { wire::absorb_result_command(1, 1, 8, true); },

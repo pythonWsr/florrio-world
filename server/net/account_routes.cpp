@@ -35,6 +35,8 @@ AccountResponse handle_account_request(std::string_view method, std::string_view
                      ",\"tpMultiplier\":" + std::to_string(guests.progression().tp_multiplier) +
                      ",\"cancelMarkConfinement\":" +
                      (settings->cancel_mark_confinement ? "true" : "false") +
+                     ",\"crownSummonRarity\":" +
+                     std::to_string(settings->gameplay_tuning.crown_summon_rarity) +
                      (catalog ? ",\"catalog\":" + catalog->json() : "") + "}"};
   }
   if (method != "POST") {

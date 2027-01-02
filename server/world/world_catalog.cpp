@@ -483,8 +483,8 @@ WorldCatalog WorldCatalog::load(const std::filesystem::path& path,
         const auto price = std::floor(shop_prices[static_cast<std::size_t>(tier)] * mult);
         if (price > 0 && price <= std::numeric_limits<std::uint32_t>::max()) {
           shop.prices[static_cast<std::size_t>(tier)] = static_cast<std::uint32_t>(price);
-          if (tier >= 4 && tier <= 7 && shoppable) {
-            shop.random_eligible[static_cast<std::size_t>(tier - 4)] = true;
+          if ((tier >= 4 && tier <= 7) ? shoppable : true) {
+            shop.random_eligible[static_cast<std::size_t>(tier)] = true;
           }
         }
       }
@@ -672,31 +672,28 @@ core::ShopRules WorldCatalog::effective_shop_rules(const core::GameplayTuning& t
       const auto r_idx = static_cast<std::size_t>(tier);
       const auto& row = petal.rarities[static_cast<Rarity>(tier)];
       if (!row) continue;
-      const bool is_random_tier = tier >= 4 && tier <= 7;
-      const auto random_slot = is_random_tier ? static_cast<std::size_t>(tier - 4) : 0u;
+      const bool is_native_tier = tier >= 4 && tier <= 7;
+      const auto native_slot = is_native_tier ? static_cast<std::size_t>(tier - 4) : 0u;
       if (has_rarity_override && rarity_override->second[r_idx].has_value()) {
         const std::uint32_t exact = *rarity_override->second[r_idx];
         if (exact >= 1) {
           shop.prices[r_idx] = exact;
-          if (is_random_tier) {
-            shop.random_eligible[random_slot] =
-                native_shoppable[random_slot] || tuning.custom_priced_petals_in_random_shop;
-          }
+          shop.random_eligible[r_idx] =
+              (is_native_tier ? native_shoppable[native_slot] : has_default_price) ||
+              tuning.custom_priced_petals_in_random_shop;
         }
         continue;
       }
       if (multiplier <= 0.0f) continue;
-      if (is_random_tier && !has_custom && !native_shoppable[random_slot]) continue;
+      if (is_native_tier && !has_custom && !native_shoppable[native_slot]) continue;
       const double raw = std::floor(
           static_cast<double>(tuning.shop_rarity_base_prices[r_idx]) *
           static_cast<double>(multiplier));
       if (raw >= 1.0 && raw <= static_cast<double>(std::numeric_limits<std::uint32_t>::max())) {
         shop.prices[r_idx] = static_cast<std::uint32_t>(raw);
-        if (is_random_tier) {
-          shop.random_eligible[random_slot] =
-              native_shoppable[random_slot] ||
-              (has_custom && tuning.custom_priced_petals_in_random_shop);
-        }
+        shop.random_eligible[r_idx] =
+            (is_native_tier ? native_shoppable[native_slot] : has_default_price) ||
+            (has_custom && tuning.custom_priced_petals_in_random_shop);
       }
     }
     rules.emplace(type, shop);

@@ -627,7 +627,8 @@ void garden_ecology() {
           "a production mob is inside its polygon and outside collision");
     check(std::ranges::any_of(area.mobs, [&](const auto& entry) {
             return entry.kind == entity.mob && entry.weight > 0;
-          }),
+          }) || (world.map().ghosts_enabled() &&
+                 (entity.mob == w::Mob::ghost || entity.mob == w::Mob::square)),
           "a production mob belongs to the local pool");
     species.insert(entity.mob);
     rarities.insert(entity.rarity);

@@ -76,16 +76,9 @@ async function openTitle(account) {
   return observed;
 }
 async function login(observed) {
-  const values = await until(() => readNativeUi(observed.page), value =>
-    value.some(label => label.text === 'Play as guest'), 'original guest login');
-  const guest = values.find(label => label.text === 'Play as guest');
-  await observed.page.mouse.move(guest.x, guest.y);
-  await observed.page.evaluate(() => new Promise(resolve =>
-    requestAnimationFrame(() => requestAnimationFrame(resolve))));
-  await observed.page.mouse.click(guest.x, guest.y, { delay: 60 });
   await until(() => labels(observed), value => value.includes('Ready') ||
     value.includes('This pretty little flower is called...') ||
-    value.some(label => /^Skip(?: \(\d+\))?$/.test(label)), 'original title after guest login');
+    value.some(label => /^Skip(?: \(\d+\))?$/.test(label)), 'original title');
 }
 async function submitName(observed, nickname) {
   await until(() => labels(observed), (value) =>

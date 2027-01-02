@@ -76,7 +76,9 @@ core::EntityId WorldInstance::materialize_petal(PetalSlot& slot) {
   }
   const auto* credited = slot.crown_life.valid() ? players_.find_life(slot.crown_life) : player;
   if (!credited || credited->phase != sim::PlayerPhase::alive) return {};
-  const double health = slot.health * talent_stats(credited->account).petal_health;
+  const double health_scale =
+      talent_stats(credited->account).petal_health + player_stats(credited->life).petal_health_bonus;
+  const double health = slot.health * health_scale;
   auto& value = spawn_equipped_petal(slot, {slot.kind, slot.rarity},
                                     {position, slot.radius, health, slot.damage,
                                      credited->life, credited->account});

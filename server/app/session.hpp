@@ -105,6 +105,7 @@ struct LogicalSession {
   std::uint32_t guild_handle{}, squad_handle{};
   std::uint32_t admin_channels_handle{};
   bool administrator{};
+  bool admin_channels_ever_sent{};
   std::shared_ptr<const GuildRoster> projected_roster;
   std::shared_ptr<wire::SocialGuildProjection> projected_guild_value;
   std::shared_ptr<wire::SocialSquadProjection> projected_squad_value;
@@ -118,7 +119,9 @@ struct LogicalSession {
   std::vector<core::AccountId> squad_accounts, guild_accounts;
   store::SocialSettings social_settings;
   store::PlayerUiPreferences ui_preferences;
+  bool equip_drops{true};
   bool hide_other_petals{};
+  std::shared_ptr<const core::CustomAssemblerRecipe> last_custom_assembler_recipe;
   double chat_credit{8};
   std::chrono::steady_clock::time_point chat_refilled{std::chrono::steady_clock::now()};
   std::string client_ip;
@@ -164,6 +167,8 @@ struct LogicalSession {
   std::optional<std::uint64_t> join_requested_at;
   std::uint64_t world_transition_tick{};
   std::uint8_t world_transitions_in_tick{};
+  std::uint64_t start_map_transition_tick{};
+  bool start_map_transition_reset{};
   core::AccountId account;
   std::uint64_t control_connection{};
   // The physical socket currently elected to publish this logical group's
@@ -900,6 +905,7 @@ class Session {
                              bool allow_throttle = false,
                              std::optional<std::uint64_t> known_version = std::nullopt);
   void refresh_equipment();
+  [[nodiscard]] std::uint64_t transition_clock() const;
   std::string select_start_map(std::uint32_t selector);
   void sync_world(bool force_home_reset = false);
   void settle_equipment_slots();

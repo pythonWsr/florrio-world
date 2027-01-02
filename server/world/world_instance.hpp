@@ -461,6 +461,9 @@ class WorldInstance {
                       core::LifeId target_life);
   void enqueue_expire(core::AccountId account);
   void expire_account(core::AccountId account);
+  // Drop a queued join that a newer controller superseded or that a transfer
+  // migrated to another world, so it cannot resurrect this player here.
+  void discard_pending_join(core::AccountId account);
   [[nodiscard]] core::AccountId owner_account(core::AccountId account) const {
     if (split_part_owner_.empty()) return account;
     const auto found = split_part_owner_.find(account);
@@ -572,6 +575,12 @@ class WorldInstance {
     std::vector<core::Vec2> positions;
     std::vector<core::EntityId> entities;
   };
+  struct AdminAssemblerOptions {
+    std::optional<std::uint32_t> recipe;
+    std::optional<double> ttl_seconds;
+    std::optional<std::uint32_t> max_uses;
+    std::shared_ptr<const core::CustomAssemblerRecipe> custom_recipe;
+  };
   struct AdminEntityCounts {
     std::size_t players{};
     std::size_t mobs{};
@@ -604,6 +613,10 @@ class WorldInstance {
                                                     core::Vec2 position, std::size_t count);
   [[nodiscard]] AdminSpawnBatch spawn_mobs_at_tracked(Mob kind, Rarity rarity,
                                                       core::Vec2 position, std::size_t count);
+  [[nodiscard]] AdminSpawnBatch spawn_admin_assembler(Rarity rarity, core::Vec2 position,
+                                                      std::size_t count,
+                                                      const AdminAssemblerOptions& options);
+  bool consume_assembler_uses(core::EntityId entity, std::uint32_t uses);
   std::size_t despawn_mobs(std::span<const core::EntityId> heads);
   std::size_t clear_wild_mobs(bool include_rare = false);
   std::size_t trim_excess_spawn_mobs(std::optional<std::string_view> area_id = std::nullopt,
@@ -632,6 +645,8 @@ class WorldInstance {
   core::EntityId spawn_petal_from_catalog(core::LifeId owner_life, Petal kind, Rarity rarity,
                                           core::Vec2 position, double orbit_radius,
                                           double orbit_phase);
+  core::EntityId spawn_ground_petal(Petal kind, Rarity rarity, core::Vec2 position, double radius,
+                                    double lifetime, double damage, core::LifeId owner_life = {});
   core::EntityId spawn_drop(Petal kind, Rarity rarity, core::Vec2 position, core::AccountId owner = {},
                             std::uint64_t count = 1);
   void spread_drops(std::size_t first_drop, core::Vec2 center);
@@ -705,6 +720,8 @@ class WorldInstance {
     double reload_seconds{};
     double reload_remaining{};
     double reload_duration{};
+    double activation_carry{};
+    bool just_materialized{};
     bool pending_swap_reload{};
     // Swaps/forced suppression pause healing; breakage and Shovel preserve it.
     bool healing_ready{};
@@ -821,8 +838,6 @@ class WorldInstance {
                        core::Vec2 position, double damage, int bounces, double radius,
                        double shock_seconds, core::EntityId first_target = {});
   void apply_damage(const DamageEvent& event);
-  core::EntityId spawn_ground_petal(Petal kind, Rarity rarity, core::Vec2 position, double radius,
-                                    double lifetime, double damage, core::LifeId owner_life = {});
   core::EntityId spawn_effect_petal(Petal kind, Rarity rarity, std::string name,
                                     core::Vec2 position, double radius, core::Vec2 velocity,
                                     double lifetime, core::LifeId owner_life,

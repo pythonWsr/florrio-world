@@ -30,34 +30,24 @@ test('local startup completes the tutorial before the frozen runtime loads', () 
   assert.equal(environment().storage.get('florrio_tutorial'), 'complete');
 });
 
-test('local frames suppress the Passkey reminder after account resets and heap growth', () => {
+test('local preMainLoop preserves upstream chain without JS heap patching', () => {
   assert.equal(buildHash, runtimeLayout.buildHash);
-  const { passkeySkipped, hasPasskey } = runtimeLayout.globals;
   let calls = 0;
   const runtime = {
     preMainLoop(...args) {
       assert.equal(this, runtime);
       assert.deepEqual(args, ['frame']);
-      assert.equal(this.HEAPU8[passkeySkipped], 1);
       calls++;
       return false;
     },
   };
   environment('http://localhost:8490/', runtime);
-  // The adapter is installed before Wasm provides its first heap view.
-  for (const bound of [false, true]) {
-    runtime.HEAPU8 = new Uint8Array(hasPasskey + 1).fill(0x55);
-    runtime.HEAPU8[passkeySkipped] = 0;
-    runtime.HEAPU8[hasPasskey] = Number(bound);
-    const expected = runtime.HEAPU8.slice();
-    expected[passkeySkipped] = 1;
-    assert.equal(runtime.preMainLoop('frame'), false);
-    assert.deepEqual(runtime.HEAPU8, expected);
-  }
-  assert.equal(calls, 2);
+  runtime.HEAPU8 = new Uint8Array(64);
+  assert.equal(runtime.preMainLoop('frame'), false);
+  assert.equal(calls, 1);
 });
 
-test('only the frozen JS can produce an auditable network adaptation', () => {
+test('source-built v3 client produces an auditable network and canvas adaptation', () => {
   const { source, audit } = adaptClient();
   assert.equal(audit.changes.length, 5);
   assert.deepEqual(
@@ -70,11 +60,11 @@ test('only the frozen JS can produce an auditable network adaptation', () => {
       'pooled-layer-canvases',
     ],
   );
-  assert.match(source, /new URL\(a\)\)\.hostname!=\s*\(new URL\(b.url\)\)\.hostname/);
-  assert.ok(source.includes('window.__worldLocal.acquireCanvas(I,S,B)'));
-  assert.ok(source.includes('window.__worldLocal.releaseCanvas(x[ha])'));
-  assert.ok(source.includes('window.__worldLocal.beginLayer(x[wc],xc,yc,Rh,Sh)'));
-  assert.ok(source.includes('window.__worldLocal.endLayer(x[zc])'));
+  assert.match(source, /new URL\(urlOrSlot\)\.hostname\s*!=\s*new URL\(socket\.url\)\.hostname/);
+  assert.ok(source.includes('window.__worldLocal.acquireCanvas(width0, height0, flags0)'));
+  assert.ok(source.includes('window.__worldLocal.releaseCanvas(canvasContexts[ctx1])'));
+  assert.ok(source.includes('window.__worldLocal.beginLayer('));
+  assert.ok(source.includes('window.__worldLocal.endLayer(canvasContexts[ctx76])'));
   const original = readFileSync(
     new URL(`../reference/${buildHash.slice(0, 8)}/client.js`, import.meta.url),
   );
@@ -96,7 +86,7 @@ test('IP pages use their own origin while only the startup hostname bridge is no
     const { window } = environment(origin);
     const page = new URL(origin);
     const methods = vm.runInNewContext('({' + source.slice(begin, end) + '})', {
-      R: (value) => value,
+      allocateStringIfValid: (value) => value,
       location: page,
     });
     assert.equal(methods[bridgeIds.startupHostname](), 'localhost');
@@ -109,8 +99,8 @@ test('IP pages use their own origin while only the startup hostname bridge is no
     assert.equal(window.__worldLocal.socket('ws://127.0.0.1:443/'), socket.href);
     assert.equal(page.href, origin);
   }
-  // This separate frozen bridge must keep the actual hostname for Passkey RP selection.
-  assert.ok(source.includes('4632611:()=>{var a=location.hostname;'));
+  // This separate bridge must keep the actual hostname for Passkey RP selection.
+  assert.match(source, /4632611:\s*\(\)\s*=>\s*\{\s*var normalizedHostname = location\.hostname;/);
   assert.throws(() => environment('file:///tmp/index.html'), /requires HTTP or HTTPS/);
 });
 
@@ -168,8 +158,8 @@ test('the actual adapted socket bridge retains hostname validation and message q
   const { window } = environment();
   const original = adaptClient().source;
   const begin = original.indexOf(`${bridgeIds.websocketConstruct}:`);
-  const end = original.indexOf(`,${bridgeIds.websocketClose}:`, begin);
-  const bridge = original.slice(begin, end);
+  const end = original.indexOf(`${bridgeIds.websocketClose}:`, begin);
+  const bridge = original.slice(begin, end).replace(/,\s*$/, '');
   const buffers = new Uint8Array(64);
   const sockets = [];
   let signals = 0;
@@ -189,11 +179,12 @@ test('the actual adapted socket bridge retains hostname validation and message q
     URL,
     WebSocket: Socket,
     document,
-    pa: [],
-    y: (v) => v,
-    ba: () => 8,
-    X: buffers,
-    Xa: () => signals++,
+    sockets: [],
+    UTF8ToString: (v) => v,
+    _malloc: () => 8,
+    HEAP8: buffers,
+    HEAPU8: buffers,
+    _cp6_check_ws: () => signals++,
   };
   const methods = vm.runInNewContext('({' + bridge + '})', context);
   assert.equal(methods[bridgeIds.websocketConstruct]('ws://127.0.0.1:443'), 0);
@@ -237,95 +228,212 @@ test('local routes preserve comma groups and fail closed for unimplemented world
   assert.equal(discoveryResponse('/world/discovery/endpoint/florrio-map-0-blue/findEach/'), null);
 });
 
-test('preRun patches embedded Corruption petal descriptions without mutating archived assets', () => {
-  let priorCalled = false;
-  const heapSize = 4600000;
-  const buffer = new ArrayBuffer(heapSize);
-  const bytes = new Uint8Array(buffer);
-  const words = new Uint32Array(buffer);
-  let nextAlloc = 4500000;
-  const runtime = {
-    preRun: () => {
-      priorCalled = true;
-    },
-    HEAPU8: bytes,
-    HEAPU32: words,
-    asm: {
-      Qf(size) {
-        const ptr = nextAlloc;
-        nextAlloc = (nextAlloc + size + 15) & ~15;
-        return ptr;
-      },
-    },
+test('native WASM handles Corruption descriptions/vtable, Passkey skip, Guild slash commands, Passive Mimics, and Split Teammate Minimap Dots with zero JS patching', async () => {
+  const { wasm } = adaptClient();
+  const compiled = await WebAssembly.compile(wasm);
+  let mem = null;
+  let clockMs = 1000;
+  const imports = { a: {} };
+  for (const imp of WebAssembly.Module.imports(compiled)) {
+    imports.a[imp.name] = (...args) => {
+      if (imp.name === 'l') {
+        // emscripten_resize_heap
+        const cur = mem.buffer.byteLength;
+        const need = Math.ceil((args[0] - cur) / 65536);
+        if (need > 0) mem.grow(need);
+        return 1;
+      }
+      if (imp.name === 'm') return clockMs; // readClock (emscripten_get_now)
+      if (imp.name === 'Ka') {
+        // emscripten_memcpy_big
+        const b = new Uint8Array(mem.buffer);
+        b.copyWithin(args[0], args[1], args[1] + args[2]);
+        return;
+      }
+      if (imp.name === 'Ja') {
+        // environ_sizes_get -> 0 env vars
+        const dv = new DataView(mem.buffer);
+        dv.setUint32(args[0], 0, true);
+        dv.setUint32(args[1], 0, true);
+        return 0;
+      }
+      return 0;
+    };
+  }
+  const inst = await WebAssembly.instantiate(compiled, imports);
+  const ex = inst.exports;
+  mem = ex.Nf;
+  const u8 = () => new Uint8Array(mem.buffer);
+  const u32 = () => new Uint32Array(mem.buffer);
+  const f32 = () => new Float32Array(mem.buffer);
+  const f64 = () => new Float64Array(mem.buffer);
+  const readStr = (ptr, len) => Buffer.from(u8().subarray(ptr, ptr + len)).toString('utf8');
+  const readSso = (addr) => {
+    const b = u8();
+    const w = u32();
+    const flag = b[addr + 11];
+    if (flag & 0x80) return readStr(w[addr >>> 2], w[(addr + 4) >>> 2]);
+    return readStr(addr, flag);
   };
-  const writeBytes = (offset, text) => {
-    const encoded = Buffer.from(text, 'utf8');
-    bytes.set(encoded, offset);
-    return encoded.length;
+  const writeSso = (addr, text) => {
+    const enc = Buffer.from(text, 'utf8');
+    const b = u8();
+    const w = u32();
+    b.fill(0, addr, addr + 12);
+    if (enc.length <= 11) {
+      b.set(enc, addr);
+      b[addr + 11] = enc.length;
+    } else {
+      const p = ex.Qf(enc.length + 1);
+      u8().set(enc, p);
+      u8()[p + enc.length] = 0;
+      u32()[addr >>> 2] = p;
+      u32()[(addr + 4) >>> 2] = enc.length;
+      u32()[(addr + 8) >>> 2] = (enc.length + 1) | 0x80000000;
+    }
   };
-  const tableStart = 4418320;
-  const corruptionTooltipSlot = 4537632 >>> 2;
-  words[corruptionTooltipSlot] = 16682;
-  const fixtures = [
-    {
-      index: 0,
-      path: 'i18n/zh_CN/petals.txt',
-      pathPtr: 368122,
-      contentPtr: 1363648,
-      body:
-        'Petals/corruption/Name=腐化\n' +
-        'Petals/corruption/Description=腐蚀花朵的灵魂，堕落的自我让他们与同类为敌。\n' +
-        'Petals/corruption/Py=fuhua\n',
-      expected: '仅唯一（Unique）稀有度可腐化周围花朵并允许之间互相 PvP；其他稀有度不可开启 PvP。',
-    },
-    {
-      index: 1,
-      path: 'i18n/en_US/petals.txt',
-      pathPtr: 368034,
-      contentPtr: 523760,
-      body:
-        'Petals/corruption/Name=Corruption\n' +
-        "Petals/corruption/Description=Corrupts one's soul, turning them against their own kind.\n",
-      expected: 'Only Unique rarity corrupts nearby flowers and enables mutual PvP; other rarities do not enable PvP.',
-    },
+
+  // 1. Corruption tooltip vtable slot (4537632) is statically patched to 1863 in 20_data.wat.
+  assert.equal(u32()[4537632 >>> 2], 1863);
+
+  // 2. Calling native static constructor Of() patches all 7 embedded i18n/*/petals.txt descriptions!
+  ex.Of();
+  const expectedByIndex = [
+    [11, 'Only Unique rarity corrupts nearby flowers and enables mutual PvP; other rarities do not enable PvP.'],
+    [81, '仅唯一（Unique）稀有度可腐化周围花朵并允许之间互相 PvP；其他稀有度不可开启 PvP。'],
+    [95, '僅唯一（Unique）稀有度可腐化周圍花朵並允許之間互相 PvP；其他稀有度不可開啟 PvP。'],
   ];
-  for (const item of fixtures) {
-    const pathLen = writeBytes(item.pathPtr, item.path);
-    const contentLen = writeBytes(item.contentPtr, item.body);
-    const entry = (tableStart + item.index * 16) >>> 2;
-    words[entry] = item.pathPtr;
-    words[entry + 1] = pathLen;
-    words[entry + 2] = item.contentPtr;
-    words[entry + 3] = contentLen;
+  for (const [assetIdx, expected] of expectedByIndex) {
+    const entry = (4418320 + assetIdx * 16) >>> 2;
+    const content = readStr(u32()[entry + 2], u32()[entry + 3]);
+    assert.ok(content.includes(`Petals/corruption/Description=${expected}`), `Missing patched description for asset[${assetIdx}]`);
+    assert.ok(!content.includes("Corrupts one's soul"));
+    assert.ok(!content.includes('腐蚀花朵的灵魂'));
   }
-  environment('http://localhost:8490/', runtime);
-  assert.ok(Array.isArray(runtime.preRun));
-  for (const fn of runtime.preRun) fn();
-  assert.equal(priorCalled, true);
-  assert.equal(words[corruptionTooltipSlot], 1863);
-  for (const item of fixtures) {
-    const entry = (tableStart + item.index * 16) >>> 2;
-    const ptr = words[entry + 2];
-    const len = words[entry + 3];
-    const updated = Buffer.from(bytes.subarray(ptr, ptr + len)).toString('utf8');
-    assert.ok(updated.includes(`Petals/corruption/Description=${item.expected}\n`));
-    assert.ok(!updated.includes('腐蚀花朵的灵魂'));
-    assert.ok(!updated.includes("Corrupts one's soul"));
-  }
+
+  // 3. Native __world_per_frame_sync(): Passkey skip flag (4663825) + Guild slash commands (EN & ZH) + Passive Mimics!
+  u8()[4663825] = 0;
+  writeSso(5989556, 'en_US');
+  u8()[5989568] = 1;
+  ex.__world_per_frame_sync();
+  assert.equal(u8()[4663825], 1, 'Native per_frame_sync must keep Passkey reminder skipped');
+  const slot0 = 5311984;
+  assert.equal(readStr(u32()[slot0 >>> 2], u32()[(slot0 + 4) >>> 2]), 'guild-merge');
+  assert.equal(u8()[slot0 + 8], 0, 'guild-merge must be public (admin_only=0)');
+  assert.ok(readSso(slot0 + 32).includes('Invite guild as sub-guild'));
+  assert.equal(readSso(slot0 + 60), 'gm');
+
+  // Switching native client language to zh_CN updates guild slash help strings natively.
+  writeSso(5989556, 'zh_CN');
+  ex.__world_per_frame_sync();
+  assert.ok(readSso(slot0 + 32).includes('邀请对方公会成为附属公会'));
+  const slot18 = 5311984 + 18 * 80;
+  assert.equal(readStr(u32()[slot18 >>> 2], u32()[(slot18 + 4) >>> 2]), 'officer');
+  assert.ok(readSso(slot18 + 32).includes('设置或取消官员'));
+
+  // 4. Native Passive Mimic fix: Mimic (93) at slot 1 following passive petal (15, non-Corruption) -> f32[widget+304] = 1.0!
+  const fakeView = ex.Qf(128);
+  const fakeViewList = ex.Qf(16);
+  const fakeSelfEnt = ex.Qf(128);
+  const fakePlayer = ex.Qf(128);
+  const fakeWidget = ex.Qf(384);
+  u8().fill(0, fakeView, fakeView + 128);
+  u8().fill(0, fakeSelfEnt, fakeSelfEnt + 128);
+  u8().fill(0, fakePlayer, fakePlayer + 128);
+  u8().fill(0, fakeWidget, fakeWidget + 384);
+  u8()[5440332] = 1;
+  u32()[5440920 >>> 2] = 1;
+  u32()[5440928 >>> 2] = fakeViewList;
+  u32()[fakeViewList >>> 2] = fakeView;
+  u32()[(fakeView + 12) >>> 2] = fakeSelfEnt;
+  u32()[(fakeSelfEnt + 68) >>> 2] = fakePlayer;
+  u8()[fakePlayer + 52 + 0] = 15; // slot 0 = passive source petal
+  u8()[fakePlayer + 52 + 2] = 93; // slot 1 = Mimic
+  u8()[5716260 + 40 * 15] = 1;    // mark petal 15 passive
+  u32()[5189044 >>> 2] = 1;
+  u32()[5189052 >>> 2] = fakeWidget;
+  u8()[fakeWidget] = 93;
+  u32()[(fakeWidget + 4) >>> 2] = 1;
+  f32()[(fakeWidget + 304) >>> 2] = 0;
+  ex.__world_per_frame_sync();
+  assert.equal(f32()[(fakeWidget + 304) >>> 2], 1, 'Native passive Mimic sync must set widget+304 to 1.0');
+
+  // 5. Native Split Teammate Minimap Dots: guildmate SplitMate (SUB) skin 9 + missing sibling skin 10!
+  const chunk = ex.Qf(408 * 4);
+  u8().fill(0, chunk, chunk + 408 * 4);
+  const entA = chunk + 1 * 408; // handle 0x10001 (chunk 0, idx 1)
+  const entB = chunk + 2 * 408; // handle 0x10002 (chunk 0, idx 2)
+  const txA = ex.Qf(400), txB = ex.Qf(400);
+  const pcA = ex.Qf(32), pcB = ex.Qf(32);
+  const nmA = ex.Qf(32), nmB = ex.Qf(32);
+  u8().fill(0, txA, txA + 400); u8().fill(0, txB, txB + 400);
+  u32()[(5440344 + 1504) >>> 2] = chunk;
+  u32()[(entA + 28) >>> 2] = 0x10001; u32()[(entA + 68) >>> 2] = pcA; u32()[(entA + 84) >>> 2] = txA;
+  u32()[(entB + 28) >>> 2] = 0x10002; u32()[(entB + 68) >>> 2] = pcB; u32()[(entB + 84) >>> 2] = txB;
+  u32()[pcA >>> 2] = entA; u8()[pcA + 16] = 9;  // Part 0
+  u32()[pcB >>> 2] = entB; u8()[pcB + 16] = 10; // Part 1 (missing sibling)
+  f32()[(txA + 12) >>> 2] = 100; f32()[(txA + 16) >>> 2] = 200;
+  f32()[(txB + 12) >>> 2] = 130; f32()[(txB + 16) >>> 2] = 210;
+  u32()[nmA >>> 2] = entA; writeSso(nmA + 12, 'SplitMate');
+  u32()[nmB >>> 2] = entB; writeSso(nmB + 12, 'SplitMate');
+  const plArr = ex.Qf(16); u32()[plArr >>> 2] = pcA; u32()[(plArr + 4) >>> 2] = pcB;
+  const nmArr = ex.Qf(16); u32()[nmArr >>> 2] = nmA; u32()[(nmArr + 4) >>> 2] = nmB;
+  u32()[(5440344 + 84) >>> 2] = 2; u32()[(5440344 + 92) >>> 2] = plArr;
+  u32()[(5440344 + 636) >>> 2] = 2; u32()[(5440344 + 644) >>> 2] = nmArr;
+  const guildObj = ex.Qf(13680);
+  const guildList = ex.Qf(16);
+  u8().fill(0, guildObj, guildObj + 13680);
+  u32()[guildList >>> 2] = guildObj;
+  u32()[(5440344 + 1028) >>> 2] = 1; u32()[(5440344 + 1036) >>> 2] = guildList;
+  u32()[(5440344 + 1096) >>> 2] = 0;
+  u8()[guildObj + 2444 + 0] = 1;
+  u32()[(guildObj + 3568 + 0) >>> 2] = entA;
+  writeSso(guildObj + 32 + 0, 'SplitMate');
+
+  const dotCount = ex.__world_split_minimap_sync(fakeView, 1);
+  const mmPtr = ex.__world_split_minimap_ptr();
+  assert.equal(dotCount, 1, 'Expected 1 sibling dot from native WASM split minimap scanner');
+  assert.equal(u32()[(mmPtr + 8) >>> 2], 1);
+  assert.equal(u32()[(mmPtr + 16) >>> 2], 0x10002, 'Expected sibling Part 1 handle 0x10002');
+  assert.equal(u8()[mmPtr + 20], 0, 'Expected guild cyan flag (0)');
 });
 
-test('Super Craft chat toggle matches native checkbox behavior, filters live chat and locks tab token', async () => {
+test('Super Craft chat toggle & Squad popup use native WASM bridges (zero Canvas2D hooks), filter live chat and lock tab token', async () => {
   const token = 'a'.repeat(64);
   const otherToken = 'b'.repeat(64);
   const storage = new Map([['cp6_player_id', otherToken]]);
-  const listeners = new Map();
   const requests = [];
-  const drawnTexts = [];
-  const pillFills = [];
-  const heapBuffer = new ArrayBuffer(5818040 + 1632 * 100 + 8192);
+  const uiBridgePtr = 5990400;
+  const heapBuffer = new ArrayBuffer(uiBridgePtr + 16384 + 16384);
   const heapU8 = new Uint8Array(heapBuffer);
   const heapU32 = new Uint32Array(heapBuffer);
-  const runtime = { HEAPU8: heapU8, HEAPU32: heapU32 };
+  const heapF32 = new Float32Array(heapBuffer);
+  const runtime = {
+    HEAPU8: heapU8,
+    HEAPU32: heapU32,
+    HEAPF32: heapF32,
+    asm: { __world_ui_bridge_ptr: () => uiBridgePtr },
+  };
+  const readBridgeCString = (ptr, maxLen = 256) => {
+    let end = ptr;
+    while (end < ptr + maxLen && heapU8[end] !== 0) end += 1;
+    return Buffer.from(heapU8.subarray(ptr, end)).toString('utf8');
+  };
+  const writeBridgeCString = (ptr, text) => {
+    const encoded = Buffer.from(text, 'utf8');
+    heapU8.set(encoded, ptr);
+    heapU8[ptr + encoded.length] = 0;
+    return encoded.length;
+  };
+  // Seed native client language SSO string at 5989556 (flag at 5989567, ready at 5989568).
+  const setClientLang = (lang) => {
+    heapU8.fill(0, 5989556, 5989569);
+    const enc = Buffer.from(lang, 'utf8');
+    heapU8.set(enc, 5989556);
+    heapU8[5989567] = enc.length;
+    heapU8[5989568] = 1;
+  };
+  setClientLang('en_US');
 
   // Build synthetic chat buffer entries at 5818040 (stride 1632).
   let nextHeap = 5818040 + 1632 * 100 + 64;
@@ -380,40 +488,16 @@ test('Super Craft chat toggle matches native checkbox behavior, filters live cha
     style: { cursor: '' },
     getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }),
   };
-  class CanvasRenderingContext2D {
-    constructor(canvas) {
-      this.canvas = canvas;
-      this.font = '700 14px Game, Microsoft YaHei, sans-serif';
-      this.globalAlpha = 1;
-      this.textAlign = 'left';
-      this.textBaseline = 'alphabetic';
-    }
-    save() {}
-    restore() {}
-    setTransform() {}
-    getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }
-    beginPath() {}
-    closePath() {}
-    moveTo() {}
-    lineTo() {}
-    quadraticCurveTo() {}
-    rect() {}
-    fillRect() {}
-    roundRect() {}
-    fill() {
-      if (this.canvas === mainCanvas && String(this.fillStyle).startsWith('rgba(')) {
-        pillFills.push(this.fillStyle);
-      }
-    }
-    stroke() {}
-    clearRect() {}
-    drawImage() {}
-    measureText(text) { return { width: String(text).length * 8, actualBoundingBoxAscent: 11, actualBoundingBoxDescent: 3 }; }
-    strokeText() {}
-    fillText(text, x, y) {
-      if (this.canvas === mainCanvas) drawnTexts.push({ text: String(text), x, y, fillStyle: this.fillStyle });
-    }
-  }
+  class CanvasRenderingContext2D {}
+  const origFillText = () => {};
+  const origStrokeText = () => {};
+  const origRoundRect = () => {};
+  const origDrawImage = () => {};
+  CanvasRenderingContext2D.prototype.fillText = origFillText;
+  CanvasRenderingContext2D.prototype.strokeText = origStrokeText;
+  CanvasRenderingContext2D.prototype.roundRect = origRoundRect;
+  CanvasRenderingContext2D.prototype.drawImage = origDrawImage;
+
   const window = {
     location: { href: `http://localhost:8490/?token=${token}` },
     localStorage: {
@@ -421,82 +505,58 @@ test('Super Craft chat toggle matches native checkbox behavior, filters live cha
       setItem: (key, value) => storage.set(key, String(value)),
     },
     Module: runtime,
-    addEventListener(type, fn) {
-      if (!listeners.has(type)) listeners.set(type, []);
-      listeners.get(type).push(fn);
-    },
+    addEventListener() {},
     async fetch(url, options = {}) {
       requests.push({ url, method: options.method || 'GET', headers: options.headers, body: options.body });
       return { ok: true, status: 200, json: async () => ({ superCraft: true }) };
     },
   };
   const document = { getElementById: (id) => (id === 'canvas' ? mainCanvas : null) };
-  vm.runInNewContext(localSource, { window, URL, performance, CanvasRenderingContext2D, document, TextDecoder });
+  vm.runInNewContext(localSource, {
+    window,
+    URL,
+    performance,
+    CanvasRenderingContext2D,
+    document,
+    TextDecoder,
+    TextEncoder,
+    Uint8Array,
+    Uint32Array,
+    Float32Array,
+  });
   await new Promise((resolve) => setTimeout(resolve, 0));
 
-  const mainCtx = new CanvasRenderingContext2D(mainCanvas);
-  const drawEnglishRow = () => {
-    const labels = [
-      { text: 'Local', x: 20, w: 66 },
-      { text: 'Squad', x: 94, w: 72 },
-      { text: 'Guild', x: 174, w: 64 },
-      { text: 'Whisper', x: 246, w: 86 },
-    ];
-    for (const item of labels) {
-      const offCanvas = { id: '', width: 100, height: 24 };
-      const offCtx = new CanvasRenderingContext2D(offCanvas);
-      offCtx.fillText(item.text, 4, 16);
-      mainCtx.roundRect(item.x, 520, item.w, 24, [3, 3, 3, 3]);
-      mainCtx.drawImage(offCanvas, item.x + 22, 520);
-    }
+  // Verify ZERO CanvasRenderingContext2D prototype hooks remain.
+  assert.equal(CanvasRenderingContext2D.prototype.fillText, origFillText);
+  assert.equal(CanvasRenderingContext2D.prototype.strokeText, origStrokeText);
+  assert.equal(CanvasRenderingContext2D.prototype.roundRect, origRoundRect);
+  assert.equal(CanvasRenderingContext2D.prototype.drawImage, origDrawImage);
+
+  const runFrame = () => {
+    if (typeof runtime.preMainLoop === 'function') runtime.preMainLoop();
+    else for (const fn of runtime.preMainLoop || []) fn();
   };
-  drawEnglishRow();
-  assert.ok(drawnTexts.some((entry) => entry.text === 'Super Craft' && entry.fillStyle === '#2bffa3'));
+
+  // Frame 1: native bridge receives 'Super Craft' label + sc_enabled=1, and exposes WASM-written rects.
+  heapU8[uiBridgePtr + 10241] = 1; // sc_seen
+  heapF32.set([337, 520, 460, 544, 1], (uiBridgePtr + 10280) >>> 2); // sc_pill_rect
+  heapF32.set([342, 523, 360, 541, 1], (uiBridgePtr + 10304) >>> 2); // sc_box_rect
+  runFrame();
+  assert.equal(readBridgeCString(uiBridgePtr + 10368, 64), 'Super Craft');
+  assert.equal(heapU8[uiBridgePtr + 10240], 1);
+  assert.equal(heapU32[(uiBridgePtr + 10248) >>> 2], 1);
   const pillRect = window.__worldSuperCraftChatToggle.getRect();
   const boxRect = window.__worldSuperCraftChatToggle.getBoxRect();
-  assert.ok(pillRect && boxRect && boxRect.right < pillRect.right - 20);
+  assert.deepEqual({ ...pillRect }, { left: 337, top: 520, right: 460, bottom: 544 });
+  assert.deepEqual({ ...boxRect }, { left: 342, top: 523, right: 360, bottom: 541 });
   assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), true);
 
-  // Hovering the pill does NOT highlight the pill background (matches native pills).
-  for (const fn of listeners.get('pointermove') || []) {
-    fn({ clientX: pillRect.right - 10, clientY: (pillRect.top + pillRect.bottom) / 2 });
-  }
-  pillFills.length = 0;
-  drawEnglishRow();
-  assert.deepEqual(pillFills, ['rgba(0, 0, 0, 0.30)']);
-
-  // Clicking the label text (outside the checkbox square) must NOT toggle.
-  let labelPrevented = false;
-  for (const fn of listeners.get('pointerdown') || []) {
-    fn({
-      type: 'pointerdown',
-      button: 0,
-      clientX: pillRect.right - 10,
-      clientY: (pillRect.top + pillRect.bottom) / 2,
-      preventDefault: () => { labelPrevented = true; },
-      stopImmediatePropagation: () => {},
-    });
-  }
-  assert.equal(labelPrevented, false);
-  assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), true);
-
-  // Clicking the checkbox square toggles, hides only Super craft entries live,
+  // Native WASM click toggles checkbox off, filters only Super craft entries live,
   // and posts with this tab's locked URL token (not otherToken in localStorage).
-  let prevented = false;
-  let stopped = false;
-  for (const fn of listeners.get('pointerdown') || []) {
-    fn({
-      type: 'pointerdown',
-      button: 0,
-      clientX: (boxRect.left + boxRect.right) / 2,
-      clientY: (boxRect.top + boxRect.bottom) / 2,
-      preventDefault: () => { prevented = true; },
-      stopImmediatePropagation: () => { stopped = true; },
-    });
-  }
+  heapU8[uiBridgePtr + 10240] = 0;
+  heapU32[(uiBridgePtr + 10244) >>> 2] = 1; // sc_toggle_seq
+  runFrame();
   await new Promise((resolve) => setTimeout(resolve, 0));
-  assert.equal(prevented, true);
-  assert.equal(stopped, true);
   assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), false);
   assert.equal(storage.get(`world_chat_super_craft:${token}`), '0');
   assert.equal(heapU32[(superCraftEn + 4) >>> 2], 0);
@@ -511,151 +571,54 @@ test('Super Craft chat toggle matches native checkbox behavior, filters live cha
   assert.equal(postCall.headers.Authorization, 'Bearer ' + token);
   assert.deepEqual(JSON.parse(postCall.body), { superCraft: false });
 
-  // Re-checking restores previously hidden Super craft entries immediately.
-  for (const fn of listeners.get('pointerdown') || []) {
-    fn({
-      type: 'pointerdown',
-      button: 0,
-      clientX: (boxRect.left + boxRect.right) / 2,
-      clientY: (boxRect.top + boxRect.bottom) / 2,
-      preventDefault: () => {},
-      stopImmediatePropagation: () => {},
-    });
-  }
+  // Re-checking in WASM restores previously hidden Super craft entries immediately.
+  heapU8[uiBridgePtr + 10240] = 1;
+  heapU32[(uiBridgePtr + 10244) >>> 2] = 2;
+  runFrame();
   assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), true);
   assert.equal(heapU32[(superCraftEn + 4) >>> 2], 2);
   assert.equal(heapU32[(superCraftZh + 4) >>> 2], 1);
   assert.equal(heapU32[(superCraftJa + 4) >>> 2], 1);
 
-  // Mobile touch tap on pill label (Android order: pointerdown(touch) + touchstart + mousedown/click)
-  // must toggle exactly once (not double-toggle) and swallow compatibility mouse events.
-  const labelTapX = pillRect.right - 10;
-  const labelTapY = (pillRect.top + pillRect.bottom) / 2;
-  let touchPointerPrevented = false;
-  let touchStartPrevented = false;
-  let compatMousePrevented = false;
-  for (const fn of listeners.get('pointerdown') || []) {
-    fn({
-      type: 'pointerdown',
-      pointerType: 'touch',
-      button: 0,
-      clientX: labelTapX,
-      clientY: labelTapY,
-      preventDefault: () => { touchPointerPrevented = true; },
-      stopImmediatePropagation: () => {},
-    });
-  }
-  for (const fn of listeners.get('touchstart') || []) {
-    fn({
-      type: 'touchstart',
-      touches: [{ clientX: labelTapX, clientY: labelTapY }],
-      changedTouches: [{ clientX: labelTapX, clientY: labelTapY }],
-      preventDefault: () => { touchStartPrevented = true; },
-      stopImmediatePropagation: () => {},
-    });
-  }
-  for (const fn of listeners.get('mousedown') || []) {
-    fn({
-      type: 'mousedown',
-      button: 0,
-      clientX: labelTapX,
-      clientY: labelTapY,
-      preventDefault: () => { compatMousePrevented = true; },
-      stopImmediatePropagation: () => {},
-    });
-  }
-  assert.equal(touchPointerPrevented, true);
-  assert.equal(touchStartPrevented, true);
-  assert.equal(compatMousePrevented, true);
-  assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), false);
+  // Switching language updates native Super Craft pill label and bumps sc_label_gen.
+  setClientLang('zh_CN');
+  runFrame();
+  assert.equal(readBridgeCString(uiBridgePtr + 10368, 64), '超级合成');
+  assert.equal(heapU32[(uiBridgePtr + 10248) >>> 2], 2);
 
-  // Mobile touch tap (iOS Safari order: touchstart + pointerdown(touch)) after debounce window
-  // toggles back to enabled exactly once.
-  await new Promise((resolve) => setTimeout(resolve, 90));
-  for (const fn of listeners.get('touchstart') || []) {
-    fn({
-      type: 'touchstart',
-      touches: [{ clientX: labelTapX, clientY: labelTapY }],
-      changedTouches: [{ clientX: labelTapX, clientY: labelTapY }],
-      preventDefault: () => {},
-      stopImmediatePropagation: () => {},
-    });
-  }
-  for (const fn of listeners.get('pointerdown') || []) {
-    fn({
-      type: 'pointerdown',
-      pointerType: 'touch',
-      button: 0,
-      clientX: labelTapX,
-      clientY: labelTapY,
-      preventDefault: () => {},
-      stopImmediatePropagation: () => {},
-    });
-  }
-  assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), true);
-
-  // Narrow mobile viewport wraps Super Craft pill neatly above the channel row instead of hiding it.
-  mainCanvas.width = 340;
-  mainCanvas.height = 600;
-  mainCanvas.getBoundingClientRect = () => ({ left: 0, top: 0, width: 340, height: 600 });
-  drawnTexts.length = 0;
-  const zhLabels = [
-    { text: '附近', x: 16, w: 66 },
-    { text: '小队', x: 90, w: 66 },
-    { text: '公会', x: 164, w: 66 },
-    { text: '密语', x: 238, w: 66 },
-  ];
-  for (const item of zhLabels) {
-    mainCtx.roundRect(item.x, 520, item.w, 24, [3, 3, 3, 3]);
-    mainCtx.fillText(item.text, item.x + 24, 536);
-  }
-  assert.ok(drawnTexts.some((entry) => entry.text === '超级合成' && entry.fillStyle === '#2bffa3'));
-  const wrappedPill = window.__worldSuperCraftChatToggle.getRect();
-  assert.ok(wrappedPill && wrappedPill.bottom < 520 && wrappedPill.left === 16);
-
-  // Squad popup card adapts title/subtitle/button for join requests and merge requests
-  // while leaving normal squad invites untouched (both direct text and cached sprite blits).
+  // Squad popup native WASM bridge adapts title/subtitle/button for join & merge requests
+  // while leaving normal squad invites untouched.
   const pink = [255, 148, 201];
+  heapU8[5482885] = 1; // native squad invite popup visible
+  setClientLang('en_US');
   writeChatEntry(7, 'BetterGodPig requested to join your squad.', pink);
   heapU8[5818032] = 8;
-  drawnTexts.length = 0;
-  mainCtx.fillText('Squad Invite', 170, 120);
-  mainCtx.fillText('Invited by: BetterGodPig', 170, 145);
-  mainCtx.fillText('Join', 135, 180);
-  assert.ok(drawnTexts.some((e) => e.text === 'Join Request'));
-  assert.ok(drawnTexts.some((e) => e.text === 'Applicant: BetterGodPig'));
-  assert.ok(drawnTexts.some((e) => e.text === 'Accept'));
+  heapU32[(uiBridgePtr + 12224) >>> 2] = writeBridgeCString(uiBridgePtr + 12096, 'BetterGodPig');
+  heapU32[(uiBridgePtr + 12228) >>> 2] = 1;
+  runFrame();
+  assert.equal(heapU8[uiBridgePtr + 11264], 1);
+  assert.equal(readBridgeCString(uiBridgePtr + 11328, 128), 'Join Request');
+  assert.equal(readBridgeCString(uiBridgePtr + 11456, 256), 'Applicant: BetterGodPig');
+  assert.equal(readBridgeCString(uiBridgePtr + 11712, 128), 'Accept');
 
+  setClientLang('zh_CN');
   writeChatEntry(8, 'MergeLead申请合并小队（2+2）。', pink);
   heapU8[5818032] = 9;
-  drawnTexts.length = 0;
-  mainCtx.fillText('小队邀请', 170, 120);
-  mainCtx.fillText('邀请者：MergeLead', 170, 145);
-  mainCtx.fillText('加入', 135, 180);
-  assert.ok(drawnTexts.some((e) => e.text === '合并小队'));
-  assert.ok(drawnTexts.some((e) => e.text === '申请合并：MergeLead（2+2）'));
-  assert.ok(drawnTexts.some((e) => e.text === '合并'));
+  heapU32[(uiBridgePtr + 12224) >>> 2] = writeBridgeCString(uiBridgePtr + 12096, 'MergeLead');
+  heapU32[(uiBridgePtr + 12228) >>> 2] = 2;
+  runFrame();
+  assert.equal(heapU8[uiBridgePtr + 11264], 1);
+  assert.equal(readBridgeCString(uiBridgePtr + 11328, 128), '合并小队');
+  assert.equal(readBridgeCString(uiBridgePtr + 11456, 256), '申请合并：MergeLead（2+2）');
+  assert.equal(readBridgeCString(uiBridgePtr + 11712, 128), '合并');
 
+  setClientLang('en_US');
   writeChatEntry(9, 'Invited by: NormalHost', pink);
   heapU8[5818032] = 10;
-  drawnTexts.length = 0;
-  mainCtx.fillText('Squad Invite', 170, 120);
-  mainCtx.fillText('Invited by: NormalHost', 170, 145);
-  mainCtx.fillText('Join', 135, 180);
-  assert.ok(drawnTexts.some((e) => e.text === 'Squad Invite'));
-  assert.ok(drawnTexts.some((e) => e.text === 'Invited by: NormalHost'));
-  assert.ok(drawnTexts.some((e) => e.text === 'Join'));
-  await new Promise((resolve) => setTimeout(resolve, 90));
-  for (const fn of listeners.get('touchstart') || []) {
-    fn({
-      type: 'touchstart',
-      touches: [{ clientX: wrappedPill.right - 8, clientY: (wrappedPill.top + wrappedPill.bottom) / 2 }],
-      changedTouches: [{ clientX: wrappedPill.right - 8, clientY: (wrappedPill.top + wrappedPill.bottom) / 2 }],
-      preventDefault: () => {},
-      stopImmediatePropagation: () => {},
-    });
-  }
-  assert.equal(window.__worldSuperCraftChatToggle.isEnabled(), false);
+  heapU32[(uiBridgePtr + 12224) >>> 2] = writeBridgeCString(uiBridgePtr + 12096, 'NormalHost');
+  heapU32[(uiBridgePtr + 12228) >>> 2] = 3;
+  runFrame();
+  assert.equal(heapU8[uiBridgePtr + 11264], 0);
 });
 
 test('shop pricing sync patches native WASM rarity base prices and per-petal multipliers (including Square/Coin)', async () => {
@@ -977,16 +940,31 @@ test('mobile fake-landscape touch taps hit rotated overlays, checkboxes animate 
   HEAPU32[(guild + 3568) >>> 2] = ent0;
   writeSso(guild + 32, 'SplitMate');
 
+  const uiBridgePtr = 5620000;
+  const readBridgeCString = (offset) => {
+    let end = offset;
+    while (end < HEAPU8.length && HEAPU8[end] !== 0) ++end;
+    return Buffer.from(HEAPU8.subarray(offset, end)).toString('utf8');
+  };
   const token = 'b'.repeat(64);
   const prefs = { autoSwitchTalents: false, hideLowRarityDrops: false };
   const presets = { activeSlot: -1, slots: Array.from({ length: 5 }, (_, slot) => ({ slot, saved: false, count: 0 })) };
   const prefPosts = [];
   const langPosts = [];
   const presetPosts = [];
-  const runtime = { HEAPU8, HEAPU32, HEAPF32, HEAPF64 };
+  const runtime = {
+    HEAPU8,
+    HEAPU32,
+    HEAPF32,
+    HEAPF64,
+    asm: { __world_ui_bridge_ptr: () => uiBridgePtr },
+  };
   const guildCmdPosts = [];
   const dispatchedWinEvents = [];
   const origArcFn = FakeCanvasRenderingContext2D.prototype.arc;
+  const origSaveFn = FakeCanvasRenderingContext2D.prototype.save;
+  const origRestoreFn = FakeCanvasRenderingContext2D.prototype.restore;
+  const origStrokeRectFn = FakeCanvasRenderingContext2D.prototype.strokeRect;
   const window = {
     devicePixelRatio: 2,
     __worldSplitMinimapBuf: splitBuf,
@@ -1027,6 +1005,11 @@ test('mobile fake-landscape touch taps hit rotated overlays, checkboxes animate 
           if (body.action === 'save') {
             presets.slots[body.slot] = { slot: body.slot, saved: true, count: 4 };
             presets.activeSlot = body.slot;
+          } else if (body.action === 'load') {
+            presets.activeSlot = body.slot;
+          } else if (body.action === 'delete') {
+            presets.slots[body.slot] = { slot: body.slot, saved: false, count: 0 };
+            if (presets.activeSlot === body.slot) presets.activeSlot = -1;
           }
         }
         return { ok: true, status: 200, json: async () => JSON.parse(JSON.stringify(presets)) };
@@ -1051,99 +1034,80 @@ test('mobile fake-landscape touch taps hit rotated overlays, checkboxes animate 
     fetch: window.fetch,
     CanvasRenderingContext2D: FakeCanvasRenderingContext2D,
     TextDecoder,
+    TextEncoder,
   });
   await new Promise((resolve) => setTimeout(resolve, 15));
 
-  const ctx = new FakeCanvasRenderingContext2D(mainCanvas);
-  const drawSettingsFrame = () => {
-    drawnFillRects.length = 0;
-    ctx.save();
-    ctx.fillStyle = '#aaaaaa';
-    ctx.fillRect(100, 100, 560, 420);
-    ctx.fillStyle = '#666666';
-    ctx.fillRect(140, 320, 44, 44); // DPR=2 checkbox (>56px on DPR=3, 44px on DPR=2)
-    ctx.fillStyle = '#ffffff';
-    ctx.font = '700 28px Game';
-    ctx.fillText('Hide other petals', 200, 290);
-    ctx.fillText('Equip drops', 200, 342);
-    ctx.restore();
-  };
-  drawSettingsFrame();
+  // Native WASM UI controls: save/restore/strokeRect/arc are never wrapped on Canvas2D.
+  assert.strictEqual(FakeCanvasRenderingContext2D.prototype.save, origSaveFn);
+  assert.strictEqual(FakeCanvasRenderingContext2D.prototype.restore, origRestoreFn);
+  assert.strictEqual(FakeCanvasRenderingContext2D.prototype.strokeRect, origStrokeRectFn);
+  assert.equal(window.__worldExtendedUi.getBridgePtr(), uiBridgePtr);
 
-  // Tap "Auto-switch talents" via rotated fake-landscape portrait touch coordinates!
-  const rowTapCanvas = { x: 240, y: 394 };
-  const rowTapClient = canvasToFakeLandscapeClient(rowTapCanvas.x, rowTapCanvas.y);
-  for (const fn of listeners.get('touchstart') || []) {
-    fn({
-      type: 'touchstart',
-      touches: [rowTapClient],
-      changedTouches: [rowTapClient],
-      preventDefault: () => {},
-      stopPropagation: () => {},
-      stopImmediatePropagation: () => {},
-    });
-  }
+  const ctx = new FakeCanvasRenderingContext2D(mainCanvas);
+  // First preMainLoop pushes localized en_US Settings checkbox labels into the WASM UI bridge.
+  runtime.preMainLoop();
+  assert.equal(HEAPU32[(uiBridgePtr + 24) >>> 2], 1, 'Expected initial stringsGen = 1');
+  assert.equal(readBridgeCString(uiBridgePtr + 256), 'Auto-switch talents');
+  assert.equal(readBridgeCString(uiBridgePtr + 512), 'Hide drops below Legendary');
+
+  // Simulate native WASM Settings drawing both checkboxes (bit 0 = Controls tab Auto-switch talents,
+  // bit 1 = Game tab Hide drops below Legendary) + user toggling autoSwitchTalents.
+  HEAPU8[uiBridgePtr + 23] = 3; // settingsVisibleMask (both tabs' rows active)
+  HEAPF32.set([140, 380, 360, 409, 1.0, 140, 425, 420, 454, 1.0], (uiBridgePtr + 64) >>> 2);
+  HEAPU8[uiBridgePtr + 8] = 1; // autoSwitchTalents toggled by WASM UiControl
+  HEAPU32[(uiBridgePtr + 12) >>> 2] = 1; // settingsDirtySeq++
+  runtime.preMainLoop();
   await new Promise((resolve) => setTimeout(resolve, 5));
   assert.equal(prefPosts.length, 1);
   assert.equal(prefPosts[0].autoSwitchTalents, true);
+  assert.equal(window.__worldExtendedUi.getSettingsRows().length, 2);
 
-  // Immediately on the next frame (10ms later), the checkbox inner square must animate smoothly
-  // (strictly between 0 and full 20*s), NOT snap instantly to full width!
-  await new Promise((resolve) => setTimeout(resolve, 12));
-  drawSettingsFrame();
-  const innerCheckRects = drawnFillRects.filter((r) => r.fillStyle === '#dddddd');
-  assert.equal(innerCheckRects.length, 1);
-  const fullInnerW = (44 + 4) * (20 / 29);
-  assert.ok(innerCheckRects[0].w > 0.25 && innerCheckRects[0].w < fullInnerW * 0.95,
-    `Expected smooth animated checkbox width between 0 and full, got ${innerCheckRects[0].w}`);
-
-  // Draw Talents panel at high DPR (close button 64x64 > old 44/56px caps!) and tap preset 1 in fake-landscape.
-  ctx.save();
-  ctx.fillStyle = '#bb5555';
-  ctx.fillRect(100, 80, 1160, 620);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 32px Game';
-  ctx.fillText('Talents', 680, 115);
-  ctx.fillStyle = '#cc5555';
-  ctx.fillRect(1176, 100, 64, 64); // 64x64 close button on DPR=2.5+
-  ctx.restore();
-  // Button 1 sits directly below the close X (~cx=1208, y around 185..245).
-  const talentTapClient = canvasToFakeLandscapeClient(1208, 215);
-  for (const fn of listeners.get('pointerdown') || []) {
-    fn({
-      type: 'pointerdown',
-      pointerType: 'touch',
-      button: 0,
-      ...talentTapClient,
-      preventDefault: () => {},
-      stopPropagation: () => {},
-      stopImmediatePropagation: () => {},
-    });
+  // Simulate native WASM Talents panel drawing 5 preset buttons (left-click only, no hover/right-click):
+  // left-click empty slot 0 -> save, left-click active slot 0 -> no-op,
+  // left-click empty slot 1 -> save, left-click saved slot 0 -> load, right-click (kind=2) ignored.
+  HEAPU8[uiBridgePtr + 22] = 1; // talentsVisibleFlag
+  for (let slot = 0; slot < 5; ++slot) {
+    HEAPF32.set([1176, 180 + slot * 33, 1201, 205 + slot * 33, 1.0], (uiBridgePtr + 112 + slot * 20) >>> 2);
   }
-  for (const fn of listeners.get('pointerup') || []) {
-    fn({
-      type: 'pointerup',
-      pointerType: 'touch',
-      button: 0,
-      ...talentTapClient,
-      preventDefault: () => {},
-      stopPropagation: () => {},
-      stopImmediatePropagation: () => {},
-    });
-  }
+  HEAPU8[uiBridgePtr + 20] = 1; // kind=1 (left click)
+  HEAPU8[uiBridgePtr + 21] = 0; // slot=0 (empty -> save)
+  HEAPU32[(uiBridgePtr + 16) >>> 2] = 1;
+  runtime.preMainLoop();
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(presetPosts.length, 1);
   assert.deepEqual(presetPosts[0], { action: 'save', slot: 0 });
+  assert.equal(window.__worldExtendedUi.getTalentButtons().length, 5);
 
-  // Minimap dot sync: CanvasRenderingContext2D.prototype.arc must NEVER be wrapped,
-  // and preMainLoop writes SplitMate's missing sibling Part 1 handle (0x10002, guild=0)
-  // directly into window.__worldSplitMinimapBuf for native Wasm f2242 -> f870 rendering!
+  // Next preMainLoop syncs activeSlot=0 and savedMask=0b00001 into WASM bridge.
+  runtime.preMainLoop();
+  assert.equal(HEAPU8[uiBridgePtr + 10], 0);
+  assert.equal(HEAPU8[uiBridgePtr + 11], 1);
+
+  // Clicking already-active slot 0 is a no-op; right-click (kind=2) is ignored;
+  // left-click empty slot 1 saves slot 1; left-click saved slot 0 loads slot 0.
+  HEAPU8[uiBridgePtr + 20] = 1; HEAPU8[uiBridgePtr + 21] = 0; HEAPU32[(uiBridgePtr + 16) >>> 2] = 2;
+  runtime.preMainLoop();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  HEAPU8[uiBridgePtr + 20] = 2; HEAPU8[uiBridgePtr + 21] = 1; HEAPU32[(uiBridgePtr + 16) >>> 2] = 3;
+  runtime.preMainLoop();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  HEAPU8[uiBridgePtr + 20] = 1; HEAPU8[uiBridgePtr + 21] = 1; HEAPU32[(uiBridgePtr + 16) >>> 2] = 4;
+  runtime.preMainLoop();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  HEAPU8[uiBridgePtr + 20] = 1; HEAPU8[uiBridgePtr + 21] = 0; HEAPU32[(uiBridgePtr + 16) >>> 2] = 5;
+  runtime.preMainLoop();
+  await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(presetPosts, [
+    { action: 'save', slot: 0 },
+    { action: 'save', slot: 1 },
+    { action: 'load', slot: 0 },
+  ]);
+
+  // Minimap dot sync now runs 100% natively in client.wasm (f2242 -> f870);
+  // CanvasRenderingContext2D.prototype.arc must NEVER be wrapped.
   assert.strictEqual(FakeCanvasRenderingContext2D.prototype.arc, origArcFn,
     'CanvasRenderingContext2D.prototype.arc must remain unwrapped at native speed');
-  runtime.preMainLoop();
-  assert.equal(HEAPU32[splitBuf >>> 2], 1, 'Expected 1 sibling handle in split minimap buffer');
-  assert.equal(HEAPU32[(splitBuf + 4) >>> 2], 0x10002, 'Expected sibling Part 1 handle 0x10002');
-  assert.equal(HEAPU8[splitBuf + 8], 0, 'Expected guild cyan flag (0) for guildmate sibling');
 
   // Custom guild slash commands (/guild-merge & /guild-squad): pressing Enter must submit
   // to /world/accounts/guild-ui, clear the input, and NEVER dispatch Escape on window
@@ -1196,10 +1160,15 @@ test('mobile fake-landscape touch taps hit rotated overlays, checkboxes animate 
   assert.ok(langPosts.length >= 1 && langPosts.every((lang) => lang === 'en_US'),
     `Expected only en_US language posts while documentElement.lang=en-US, got ${JSON.stringify(langPosts)}`);
   document.documentElement.lang = 'zh-CN';
+  const genBeforeZh = HEAPU32[(uiBridgePtr + 24) >>> 2];
   runtime.preMainLoop();
   await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(langPosts.at(-1), 'zh_CN',
     `Expected language sync to switch to zh_CN when documentElement.lang updates, got ${JSON.stringify(langPosts)}`);
+  assert.ok(HEAPU32[(uiBridgePtr + 24) >>> 2] > genBeforeZh,
+    'Expected stringsGen to increment when language switches to zh_CN');
+  assert.equal(readBridgeCString(uiBridgePtr + 256), '联动切换天赋');
+  assert.equal(readBridgeCString(uiBridgePtr + 512), '隐藏传奇以下花瓣掉落');
 });
 
 test('authoritative WASM locale sync retries non-200 & reconnects, and live Antennae world frames incur zero Canvas hook overhead', async () => {
@@ -1403,18 +1372,15 @@ test('authoritative WASM locale sync retries non-200 & reconnects, and live Ante
   assert.equal(counts.strokeStyleGet, 0, `Expected 0 strokeStyle gets on Antennae world frame, got ${counts.strokeStyleGet}`);
   assert.equal(counts.globalAlphaGet, 0, `Expected 0 globalAlpha gets on Antennae world frame, got ${counts.globalAlphaGet}`);
 
-  // 4. Pressing Enter wakes ONLY chat text hooks (fillText/roundRect/drawImage) while keeping
-  //    all 14 shape/path methods AND strokeText native, with 0 globalAlpha/getTransform hits on mob labels!
+  // 4. Pressing Enter, receiving a Squad Join Request, and clicking the top-left UI corner
+  //    MUST ALL keep EVERY single CanvasRenderingContext2D.prototype method permanently native
+  //    (Super Craft pill, Squad popup, Guild Officer/Header, Settings & Talents all render in WASM).
   for (const fn of listeners.get('keydown') || []) {
     fn({ key: 'Enter', code: 'Enter', keyCode: 13 });
   }
-  assert.notStrictEqual(BenchCtx.prototype.fillText, nativeMethods.fillText,
-    'Enter must wake fillText so Super Craft checkbox can render');
-  assert.strictEqual(BenchCtx.prototype.strokeText, nativeMethods.strokeText,
-    'Enter must keep strokeText native during combat with chat open');
-  for (const name of panelMethodNames) {
+  for (const name of allNativeNames) {
     assert.strictEqual(BenchCtx.prototype[name], nativeMethods[name],
-      `Enter must keep panel method ${name} native during combat with chat open`);
+      `Enter must keep ${name} permanently native (Super Craft pill renders natively in WASM)`);
   }
   counts.getTransform = 0;
   counts.measureText = 0;
@@ -1428,8 +1394,7 @@ test('authoritative WASM locale sync retries non-200 & reconnects, and live Ante
   assert.equal(counts.measureText, 0, `Expected 0 measureText calls with chat open, got ${counts.measureText}`);
   assert.equal(counts.globalAlphaGet, 0, `Expected 0 globalAlpha gets with chat open, got ${counts.globalAlphaGet}`);
 
-  // 5. Receiving a pink Squad Join Request in WASM chat memory automatically wakes squad popup
-  //    translation on the very same preMainLoop while keeping panel shape methods native!
+  // 5. Receiving a pink Squad Join Request in WASM chat memory keeps all Canvas2D methods native.
   {
     const text = 'BetterGodPig requested to join your squad.';
     const entry = 5818040;
@@ -1454,106 +1419,99 @@ test('authoritative WASM locale sync retries non-200 & reconnects, and live Ante
     HEAPU8[textSpan + 31] = 0x80;
     HEAPU8[5818032] = 1;
     runtime.preMainLoop();
-    assert.notStrictEqual(BenchCtx.prototype.strokeText, nativeMethods.strokeText,
-      'Squad Join Request chat notice must wake strokeText before Frame 1');
-    for (const name of panelMethodNames) {
+    for (const name of allNativeNames) {
       assert.strictEqual(BenchCtx.prototype[name], nativeMethods[name],
-        `Squad Join Request must keep panel method ${name} native`);
+        `Squad Join Request must keep ${name} permanently native`);
     }
-    drawnTexts.length = 0;
-    ctx.fillText('Squad Invite', 170, 120);
-    ctx.fillText('Invited by: BetterGodPig', 170, 145);
-    ctx.fillText('Join', 135, 180);
-    assert.ok(drawnTexts.some((e) => e.text === 'Join Request'));
-    assert.ok(drawnTexts.some((e) => e.text === 'Applicant: BetterGodPig'));
-    assert.ok(drawnTexts.some((e) => e.text === 'Accept'));
   }
 
-  // 6. Clicking the top-left Settings icon wakes panel hooks immediately so Frame 1 renders custom settings!
+  // 6. Clicking the top-left UI corner also keeps all Canvas2D methods permanently native.
   for (const fn of listeners.get('pointerdown') || []) {
     fn({ type: 'pointerdown', clientX: 30, clientY: 30, button: 0 });
   }
-  assert.notStrictEqual(BenchCtx.prototype.fillRect, nativeMethods.fillRect,
-    'Clicking UI corner must wake panel hooks immediately before Frame 1');
-  drawnFillRects.length = 0;
-  ctx.save();
-  ctx.fillStyle = '#aaaaaa';
-  ctx.fillRect(100, 100, 320, 300);
-  ctx.fillStyle = '#666666';
-  ctx.fillRect(130, 260, 24, 24);
-  ctx.fillStyle = '#ffffff';
-  ctx.font = '700 15px Game';
-  ctx.fillText('Hide other petals', 170, 240);
-  ctx.fillText('Equip drops', 170, 272);
-  ctx.restore();
-  assert.ok(window.__worldExtendedUi.getSettingsRows().length === 2,
-    'Custom Settings checkboxes must render immediately on Frame 1 after UI wake');
+  for (const name of allNativeNames) {
+    assert.strictEqual(BenchCtx.prototype[name], nativeMethods[name],
+      `UI corner click must keep ${name} permanently native`);
+  }
 });
 
-test('Guild UI pager resists stale GET overwrites, per-frame fetch spam, and rapid multi-page clicks', async () => {
+test('Native 200-member Guild UI deduplicates fetches, hides pagination, and resists stale GET overwrites during Officer updates', async () => {
   let nowMs = 10000;
   let getCount = 0;
   const pendingGets = [];
   const pendingPosts = [];
-  const guildPayload = (page) => ({
+  const guildPayload = (officerNames = []) => ({
     inGuild: true,
     name: 'MainGuild',
     tag: 'MN',
     leaderName: 'Crystal_awa',
-    totalMembers: 250,
+    totalMembers: 150,
     ownMembers: 150,
     maxMembers: 200,
-    page,
-    pageCount: 3,
-    pageSize: 100,
-    officerCount: 0,
+    page: 0,
+    pageCount: 1,
+    pageSize: 200,
+    officerCount: officerNames.length,
     maxOfficers: 10,
     isLeader: true,
     isOfficer: false,
-    subGuildNames: ['IX', 'Tomo'],
+    subGuildNames: [],
     leaderNames: ['Crystal_awa'],
-    officerNames: [],
-    memberNames: ['Crystal_awa'],
-    memberRawNames: ['Crystal_awa'],
+    officerNames,
+    memberNames: ['Crystal_awa', 'Member101'],
+    memberRawNames: ['Crystal_awa', 'Member101'],
   });
-  class FakeCtx {
-    constructor(canvas) {
-      this.canvas = canvas;
-      this.font = '700 16px Game';
-      this.fillStyle = '#ffffff';
-      this.strokeStyle = '#000000';
-      this.lineWidth = 2;
-      this.globalAlpha = 1;
-      this.textAlign = 'center';
-      this.textBaseline = 'middle';
+  const guildListPtr = 5900000;
+  const guildPtr = 5900064;
+  const guildBridgePtr = 5920000;
+  const heapBuffer = new ArrayBuffer(guildBridgePtr + 140000);
+  const heapU8 = new Uint8Array(heapBuffer);
+  const heapU32 = new Uint32Array(heapBuffer);
+  const heapF32 = new Float32Array(heapBuffer);
+  const readCString = (ptr, maxLen = 128) => {
+    let end = ptr;
+    while (end < ptr + maxLen && heapU8[end] !== 0) end += 1;
+    return Buffer.from(heapU8.subarray(ptr, end)).toString('utf8');
+  };
+  const writeSso = (ptr, text) => {
+    const enc = Buffer.from(text, 'utf8');
+    heapU8.fill(0, ptr, ptr + 12);
+    if (enc.length <= 11) {
+      heapU8.set(enc, ptr);
+      heapU8[ptr + 11] = enc.length;
+    } else {
+      const longPtr = 5890000 + (ptr & 0xfff);
+      heapU8.set(enc, longPtr);
+      heapU8[longPtr + enc.length] = 0;
+      heapU32[ptr >>> 2] = longPtr;
+      heapU32[(ptr + 4) >>> 2] = enc.length;
+      heapU8[ptr + 11] = 0x80;
     }
-    save() {}
-    restore() {}
-    setTransform() {}
-    getTransform() { return { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }; }
-    measureText(text) { return { width: String(text || '').length * 9 }; }
-    fillText() {}
-    strokeText() {}
-    fillRect() {}
-    clearRect() {}
-    beginPath() {}
-    moveTo() {}
-    lineTo() {}
-    arcTo() {}
-    closePath() {}
-    fill() {}
-    stroke() {}
-    clip() {}
-    drawImage() {}
-  }
+  };
+  // Seed client language ('en_US') + active guild with slot 0 (Leader) & slot 1 (Member101).
+  heapU8[5989568] = 1;
+  writeSso(5989556, 'en_US');
+  heapU8[5440332] = 1;
+  heapU32[(5440336 + 1036) >>> 2] = 1;
+  heapU32[(5440336 + 1044) >>> 2] = guildListPtr;
+  heapU32[guildListPtr >>> 2] = guildPtr;
+  heapU8[guildPtr + 2444 + 0] = 3; // occupied + leader
+  writeSso(guildPtr + 32 + 0 * 12, 'Crystal_awa');
+  heapU8[guildPtr + 2444 + 1] = 1; // occupied
+  writeSso(guildPtr + 32 + 1 * 12, 'Member101');
+
+  const runtime = {
+    HEAPU8: heapU8,
+    HEAPU32: heapU32,
+    HEAPF32: heapF32,
+    asm: { __world_guild_bridge_ptr: () => guildBridgePtr },
+  };
   const mainCanvas = { id: 'canvas', width: 1280, height: 720, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: 1280, height: 720 }) };
-  const ctx = new FakeCtx(mainCanvas);
   const window = {
     location: { protocol: 'http:', host: '127.0.0.1:8490', href: 'http://127.0.0.1:8490/', origin: 'http://127.0.0.1:8490' },
-    Module: {},
+    Module: runtime,
     localStorage: { getItem: (k) => (k === 'cp6_player_id' ? 'a'.repeat(64) : null), setItem() {}, removeItem() {} },
     sessionStorage: { getItem: () => null, setItem() {}, removeItem() {} },
-    CanvasRenderingContext2D: FakeCtx,
     PointerEvent: function PointerEvent() {},
     addEventListener() {},
     removeEventListener() {},
@@ -1583,7 +1541,6 @@ test('Guild UI pager resists stale GET overwrites, per-frame fetch spam, and rap
     },
     navigator: { language: 'en-US' },
     performance: { now: () => nowMs },
-    CanvasRenderingContext2D: FakeCtx,
     URL,
     setTimeout,
     clearTimeout,
@@ -1608,49 +1565,57 @@ test('Guild UI pager resists stale GET overwrites, per-frame fetch spam, and rap
   sandbox.globalThis = sandbox;
   vm.runInNewContext(localSource, sandbox, { filename: 'web/local.js' });
 
-  // 1. Opening Guild panel across 10 consecutive animation frames (each calling clearRect)
-  //    must trigger ONLY 1 GET /world/accounts/guild-ui, never hammering every frame!
-  ctx.clearRect(0, 0, 1280, 720);
-  ctx.fillText('Members (100)', 640, 140);
-  assert.equal(getCount, 1, 'First guild header draw should issue 1 GET');
-  pendingGets.shift()({ ok: true, json: async () => guildPayload(0) });
+  const runFrame = (frameId) => {
+    heapU32[(guildBridgePtr + 36) >>> 2] = frameId;
+    if (typeof runtime.preMainLoop === 'function') runtime.preMainLoop();
+    else for (const fn of runtime.preMainLoop || []) fn();
+  };
+
+  // 1. Opening Guild panel across 10 consecutive animation frames must trigger ONLY 1 GET
+  //    and populate the native WASM guild bridge (Members 150/200 header + per-slot roles).
+  runFrame(1);
+  assert.equal(getCount, 1, 'First guild frame should issue 1 GET');
+  pendingGets.shift()({ ok: true, json: async () => guildPayload([]) });
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal(window.__worldGuildUi.getState().page, 0);
+  assert.equal(window.__worldGuildUi.getState().pageSize, 200);
+  assert.equal(window.__worldGuildUi.getState().pageCount, 1);
+  assert.equal('setPage' in window.__worldGuildUi, false, 'Pagination API must be removed for native 200-member guilds');
 
-  for (let frame = 0; frame < 10; ++frame) {
+  for (let frame = 2; frame <= 11; ++frame) {
     nowMs += 16;
-    ctx.clearRect(0, 0, 1280, 720);
-    ctx.fillText('Members (100)', 640, 140);
+    runFrame(frame);
   }
-  assert.equal(getCount, 1, 'Subsequent frames within 1500ms must NOT re-fire GET after clearRect');
+  assert.equal(getCount, 1, 'Subsequent frames within 1500ms must NOT re-fire GET');
+  assert.equal(heapU8[guildBridgePtr + 8], 1);
+  assert.equal(heapU8[guildBridgePtr + 9], 1);
+  assert.equal(readCString(guildBridgePtr + 384, 128), 'Members (150/200)');
+  assert.equal(heapU8[guildBridgePtr + 512 + 0], 1, 'Slot 0 must be actual Leader (role=1)');
+  assert.equal(heapU8[guildBridgePtr + 512 + 1], 4, 'Slot 1 must be clickable Officer toggle button (role=4)');
 
-  // 2. Stale in-flight GET returning old page=0 must NOT overwrite optimistic page=1 after clicking Next!
+  // 2. Stale in-flight GET returning old officerNames=[] must NOT overwrite optimistic native Officer click!
   nowMs += 2000;
-  ctx.clearRect(0, 0, 1280, 720);
-  ctx.fillText('Members (100)', 640, 140);
+  runFrame(12);
   assert.equal(getCount, 2, 'Periodic refresh after 2000ms should start a GET');
   const staleGet = pendingGets.shift();
 
-  const p1 = window.__worldGuildUi.setPage(1);
-  assert.equal(window.__worldGuildUi.getState().page, 1, 'Optimistic page must move to 1 immediately');
-  // Resolve the stale GET from BEFORE the click: page MUST remain 1 (no jump back to 0)!
-  staleGet({ ok: true, json: async () => guildPayload(0) });
+  // Simulate native WASM UiControl click on slot 1 (promote Member101 -> Officer).
+  heapU32[(guildBridgePtr + 16) >>> 2] = 1;
+  heapU8[guildBridgePtr + 20] = 1;
+  heapU32[(guildBridgePtr + 12) >>> 2] = 1;
+  runFrame(13);
+  assert.deepEqual([...window.__worldGuildUi.getState().officerNames], ['Member101']);
+  runFrame(14);
+  assert.equal(heapU8[guildBridgePtr + 512 + 1], 3, 'Slot 1 must optimistically switch to gold Officer button (role=3)');
+  staleGet({ ok: true, json: async () => guildPayload([]) });
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal(window.__worldGuildUi.getState().page, 1, 'Stale GET must NOT bounce page back to 0');
-
-  // 3. Rapid click from page 1 -> page 2 while POST(1) is still in-flight:
-  //    optimistic page advances smoothly to 2, resolving POST(1) must NOT jump back to 1!
-  const p2 = window.__worldGuildUi.setPage(2);
-  assert.equal(window.__worldGuildUi.getState().page, 2, 'Second rapid click must optimistically advance to 2');
-  assert.equal(pendingPosts.length, 1, 'Second POST should queue until first completes');
-  pendingPosts.shift().resolve({ ok: true, json: async () => guildPayload(1) });
+  runFrame(15);
+  assert.deepEqual([...window.__worldGuildUi.getState().officerNames], ['Member101'], 'Stale GET must NOT clear optimistic officer');
+  assert.equal(heapU8[guildBridgePtr + 512 + 1], 3, 'Stale GET must NOT flip role byte back');
+  assert.equal(pendingPosts.length, 1);
+  assert.deepEqual(pendingPosts[0].body, { action: 'set-officer', name: 'Member101', officer: true });
+  pendingPosts.shift().resolve({ ok: true, json: async () => guildPayload(['Member101']) });
   await new Promise((r) => setTimeout(r, 5));
-  assert.equal(window.__worldGuildUi.getState().page, 2, 'Resolving POST(1) must NOT jump back to 1 while page=2 is queued');
-  assert.equal(pendingPosts.length, 1, 'Queued POST(2) must be dispatched automatically');
-  assert.deepEqual(pendingPosts[0].body, { page: 2 });
-  pendingPosts.shift().resolve({ ok: true, json: async () => guildPayload(2) });
-  await Promise.all([p1, p2]);
-  assert.equal(window.__worldGuildUi.getState().page, 2, 'Final page must settle cleanly on 2');
+  assert.deepEqual([...window.__worldGuildUi.getState().officerNames], ['Member101']);
 });
 
 test('GPU canvas pools reuse case 75/76 layers and case 0/1 offscreens with strict state, clip, and eviction safety', () => {
@@ -1942,5 +1907,95 @@ test('GPU canvas pools reuse case 75/76 layers and case 0/1 offscreens with stri
     const layerText2 = api.beginLayer(mainCtx, 20, 30, 120, 28);
     assert.equal(layerText2, layerText, 'Pooled text layer should be reused');
     api.endLayer(layerText2);
+  }
+});
+
+test('mobile hardening: growable 64 MiB initial WASM heap, WebView unblocking, and legacy Canvas2D fallbacks', async () => {
+  const clientSource = readFileSync(new URL('../client/js/client.js', import.meta.url), 'utf8');
+  assert.ok(clientSource.includes('wasmMemory.grow('), 'client.js must dynamically grow wasmMemory on emscripten_resize_heap');
+  assert.ok(clientSource.includes('typeof targetCtx30.roundRect'), 'client.js must fall back when ctx.roundRect is missing (Chrome < 99)');
+  assert.ok(clientSource.includes('typeof targetCtx58.createConicGradient'), 'client.js must fall back when ctx.createConicGradient is missing');
+  assert.ok(clientSource.includes('typeof layerCtx73.beginLayer'), 'client.js must guard ctx.beginLayer');
+  assert.ok(clientSource.includes('4625180: () => !1'), 'client.js must not kill Android WebView sessions');
+
+  const wasmBytes = readFileSync(new URL('../build/client/client.wasm', import.meta.url));
+  const compiled = await WebAssembly.compile(wasmBytes);
+  const exportsList = WebAssembly.Module.exports(compiled);
+  assert.ok(exportsList.some((e) => e.name === '__world_ui_bridge_ptr' && e.kind === 'function'));
+  assert.ok(exportsList.some((e) => e.name === '__world_guild_bridge_ptr' && e.kind === 'function'));
+  const memWat = readFileSync(new URL('../client/wasm/18_meta.wat', import.meta.url), 'utf8');
+  assert.match(memWat, /\(memory \$Nf 1024 4096\)/, 'client.wasm must start at 64 MiB (1024 pages) and grow up to 256 MiB (4096 pages)');
+  const helpersWat = readFileSync(new URL('../client/wasm/17_custom_helpers.wat', import.meta.url), 'utf8');
+  assert.ok(!helpersWat.includes('i32.const 5484336'), 'Squad button StyledText starts at 5484340 (+4 inside MeasuredStyledText 5484336)');
+  assert.ok(helpersWat.includes('i32.const 5484340'), 'Squad popup helper must target embedded StyledText 5484340');
+
+  // Safari / WebKit JSC compatibility guard: older iOS Safari validates br/br_if/br_table
+  // targets inside unreachable nested blocks against the reachable control stack size only.
+  // Ensure zero functions in client.wasm contain unreachable branches exceeding reachable depth.
+  {
+    let off = 8;
+    const u = () => {
+      let v = 0, s = 0, b;
+      do { b = wasmBytes[off++]; v |= (b & 127) << s; s += 7; } while (b & 128);
+      return v >>> 0;
+    };
+    const skipLeb = () => { while (wasmBytes[off++] & 128) {} };
+    const violations = [];
+    while (off < wasmBytes.length) {
+      const id = wasmBytes[off++], sz = u(), secEnd = off + sz;
+      if (id === 10) {
+        const fnCount = u();
+        for (let fi = 0; fi < fnCount; ++fi) {
+          const bsz = u(), start = off, end = start + bsz;
+          const locals = u();
+          for (let li = 0; li < locals; ++li) { u(); off++; }
+          let reachableStack = 1, unreachDepth = 0, inUnreach = false;
+          while (off < end) {
+            const pos = off - start, op = wasmBytes[off++];
+            if (op === 0x00 || op === 0x0f) inUnreach = true;
+            else if (op === 0x01 || op === 0x1a || op === 0x1b || (op >= 0x45 && op <= 0xc4)) {}
+            else if (op === 0x02 || op === 0x03 || op === 0x04) {
+              const bt = wasmBytes[off];
+              if (bt === 0x40 || (bt >= 0x70 && bt <= 0x7f)) off++; else skipLeb();
+              if (inUnreach) unreachDepth++; else reachableStack++;
+            } else if (op === 0x05) { if (unreachDepth === 0) inUnreach = false; }
+            else if (op === 0x0b) {
+              if (unreachDepth > 0) unreachDepth--;
+              else { reachableStack--; inUnreach = false; }
+            } else if (op === 0x0c || op === 0x0d) {
+              const target = u();
+              if (inUnreach && target >= reachableStack) violations.push({ fi, pos, target, reachableStack });
+              if (op === 0x0c) inUnreach = true;
+            } else if (op === 0x0e) {
+              const cnt = u();
+              for (let k = 0; k <= cnt; ++k) {
+                const target = u();
+                if (inUnreach && target >= reachableStack) violations.push({ fi, pos, target, reachableStack });
+              }
+              inUnreach = true;
+            } else if (op === 0x10 || (op >= 0x20 && op <= 0x26) || op === 0x3f || op === 0x40) u();
+            else if (op === 0x11 || (op >= 0x28 && op <= 0x3e)) { u(); u(); }
+            else if (op === 0x1c) off += u();
+            else if (op === 0x41 || op === 0x42) skipLeb();
+            else if (op === 0x43) off += 4;
+            else if (op === 0x44) off += 8;
+            else if (op === 0xfc) {
+              const sub = u();
+              if (sub === 8 || sub === 10 || sub === 12 || sub === 14) { u(); u(); }
+              else if (sub >= 9 && sub <= 17) u();
+            } else if (op === 0xfd) {
+              const sub = u();
+              if (sub <= 11 || (sub >= 84 && sub <= 91)) { u(); u(); }
+              else if (sub === 12 || sub === 13) off += 16;
+              else if (sub >= 21 && sub <= 34) off += 1;
+              else if (sub >= 92 && sub <= 95) { u(); u(); off += 1; }
+            }
+          }
+          off = end;
+        }
+      }
+      off = secEnd;
+    }
+    assert.deepEqual(violations, [], 'client.wasm must have zero unreachable branches exceeding reachable control stack (iOS Safari JSC compat)');
   }
 });

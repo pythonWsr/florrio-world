@@ -5,7 +5,7 @@ import { writeFile } from 'node:fs/promises';
 import { readCombatScene, installNativeCanvasProbe, readNativeCanvasProbe } from './combat-observation.mjs';
 import { readWorld, waitWorld, waitVisibleWorld } from './world-observation.mjs';
 import { observedPage } from './browser.mjs';
-import { readNativeUi } from './native-ui.mjs';
+import { readNativeUi, toolbarButton } from './native-ui.mjs';
 import { decodeObservedFrames, runReconnectCase } from './reconnect-test.mjs';
 import { runtimeLayout } from './runtime-layout.mjs';
 import { transport } from './protocol.mjs';
@@ -1004,11 +1004,12 @@ export function combatCases({ browser, output, temporary, devBinary, startHost, 
         await waitVisibleWorld(o.page);
         await post('kill');
         const unknownDeath = await deathScreen(/^A mysterious entity$/i);
-        // The first kill adds the Gallery button and moves Abandon one slot right.
-        await o.page.mouse.move(394,27);
+        // The first kill adds the Gallery button and shifts the toolbar, so
+        // locate the current Abandon control from its native tooltip.
+        const abandon = await toolbarButton(o.page, 'Abandon game');
         await until(() => liveScene(o), s => s.now - s.labels['Abandon game'] < 500,
           'Abandon toolbar while dead after unlocking the Gallery');
-        await o.page.mouse.click(394,27,{delay:80});
+        await o.page.mouse.click(abandon.x, abandon.y, {delay:80});
         const abandoned = await returnedHome('Abandon');
         assert.equal(navigations,0,'Leaving a run reloaded the document');
         const decoded = await decodeObservedFrames(o.page);

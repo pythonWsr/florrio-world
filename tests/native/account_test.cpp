@@ -165,7 +165,7 @@ void token_migration(const std::filesystem::path& path) {
     florr::store::Guests guests(path);
     require(guests.account_for_token(original) == original &&
                 guests.account_token("MigratePetal", "old-password").token == original &&
-                scalar(path, "PRAGMA user_version") == 57,
+                scalar(path, "PRAGMA user_version") == 58,
             "Schema 45 upgrade must preserve existing credentials");
     replacement = guests.reset_password(original, "new-password").token;
   }
@@ -331,7 +331,7 @@ void migration(const std::filesystem::path& path) {
                 guests.register_account("NewAccount", "example-password").success &&
                 guests.world_settings().allow_guests &&
                 guests.world_settings().base_drop_multiplier == 1 &&
-                scalar(path, "PRAGMA user_version") == 57 &&
+                scalar(path, "PRAGMA user_version") == 58 &&
                 scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=15") == 1,
             "Schema 14 migration must preserve existing accounts without inventing passwords");
   }
@@ -403,7 +403,7 @@ void drop_settings_migration(const std::filesystem::path& path) {
     require(migrated.has_account(account) && migrated.is_admin(account) &&
                 migrated.world_settings().version == 1 && !migrated.world_settings().allow_guests &&
                 migrated.world_settings().base_drop_multiplier == 1 &&
-                scalar(path, "PRAGMA user_version") == 57 &&
+                scalar(path, "PRAGMA user_version") == 58 &&
                 scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=18") == 1,
             "Schema 17 upgrades must default to 1x and preserve policy, version and accounts");
     require(migrated.admin_update_settings(account, 1, false, 4294967295LL).committed &&
@@ -497,6 +497,7 @@ void spawn_area_settings_migration(const std::filesystem::path& path) {
   auto tuning = reopened.world_settings(false).gameplay_tuning;
   tuning.crown_summon_rarity = 7;
   tuning.player_restitution = 0.15;
+  tuning.bubble_wall_bounce = 0.35;
   tuning.spawn_zone_overrides["rock-area"] = {std::nullopt, 9u, 12.0, 5.0};
   require(reopened.admin_update_settings(
               admin, reopened.world_settings(false).version, true, 3, std::nullopt, std::nullopt,
@@ -513,6 +514,7 @@ void spawn_area_settings_migration(const std::filesystem::path& path) {
   const auto loaded_gt = reloaded.world_settings(false).gameplay_tuning;
   require(loaded_gt.crown_summon_rarity == 7 &&
               std::abs(loaded_gt.player_restitution - 0.15) < 1e-9 &&
+              std::abs(loaded_gt.bubble_wall_bounce - 0.35) < 1e-9 &&
               loaded_gt.spawn_zone_overrides.contains("rock-area") &&
               loaded_gt.spawn_zone_overrides.at("rock-area").capacity_override == 9u &&
               loaded_gt.spawn_zone_overrides.at("rock-area").extra_spawn_delay == 12.0 &&
@@ -634,7 +636,7 @@ void squad_settings_migration(const std::filesystem::path& path) {
             migrated.world_settings().squad_level_limit == 20 &&
             migrated.world_settings().version == 3 && !migrated.world_settings().allow_guests &&
             migrated.world_settings().base_drop_multiplier == 5 &&
-            scalar(path, "PRAGMA user_version") == 57 &&
+            scalar(path, "PRAGMA user_version") == 58 &&
             scalar(path, "SELECT count(*) FROM schema_migrations WHERE version=26") == 1 &&
             migrated.admin_update_settings(account, 3, false, 5, std::nullopt, 319).committed,
         "Schema 25 migration must seed the old limit and preserve policy, version and accounts");

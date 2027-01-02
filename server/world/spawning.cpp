@@ -324,12 +324,22 @@ void WorldInstance::update_spawn_areas() {
         record(event::SpawnUnsupported{area.id, choice->source_sid}, {}, {}, area.points.front());
         break;
       }
+      Mob spawn_kind = choice->kind;
       const auto* definition =
-          choice->map_object == MapObjectKind::none ? &catalog_->mob(choice->kind) : nullptr;
+          choice->map_object == MapObjectKind::none ? &catalog_->mob(spawn_kind) : nullptr;
       const bool special = is_npc(choice->map_object);
+      if (definition && !area.force_rarity && map_->ghosts_enabled() &&
+          spawn_kind != Mob::ghost && spawn_kind != Mob::square) {
+        const double rare_variant_roll = rng_.unit(core::RngStream::ecology);
+        const Mob replaced = resolve_natural_rare_variant(spawn_kind, rare_variant_roll);
+        if (replaced != spawn_kind) {
+          spawn_kind = replaced;
+          definition = &catalog_->mob(spawn_kind);
+        }
+      }
       const double rarity_roll =
           definition || special ? rng_.unit(core::RngStream::ecology) : 0;
-      const bool super_blocked = definition && super_spawn_blocked(choice->kind);
+      const bool super_blocked = definition && super_spawn_blocked(spawn_kind);
       if (super_blocked && area.force_rarity == Rarity::super) break;
       bool spawned = false;
       bool supported = true;
@@ -359,6 +369,18 @@ void WorldInstance::update_spawn_areas() {
         auto weights = slot.rarity_weights;
         if (special) {
           weights = rarity_weights(std::min(difficulty, 75.0));
+          if (choice->map_object == MapObjectKind::assembler && difficulty >= 60.0) {
+            double total_weight = 0.0;
+            for (const double w : weights) total_weight += w;
+            // Give high-difficulty Factory rooms a realistic Super Assembler chance
+            // (~0.5% at diff 60, ~2% at diff 70+) instead of ~0.22% once per week.
+            const double target_super_prob =
+                std::clamp(0.005 + (difficulty - 60.0) * 0.0015, 0.005, 0.03);
+            const double other_weight = std::max(1e-9, total_weight - weights[super]);
+            const double min_super_weight =
+                other_weight * (target_super_prob / (1.0 - target_super_prob));
+            weights[super] = std::max(weights[super], min_super_weight);
+          }
         } else if (nearby_luck > 0 && !area.force_rarity) {
           weights = rarity_weights(difficulty + std::log1p(nearby_luck) / std::log(1.3));
           if (super_scale_ > 0) scale_super(weights, super_scale_);
@@ -369,14 +391,19 @@ void WorldInstance::update_spawn_areas() {
             : area.force_rarity.value_or(Rarity::common);
         if (!selected_rarity) {
           ++slot.unsupported_spawns;
-          record(event::SpawnUnsupported{area.id, std::string(mob_sid(choice->kind))},
+          record(event::SpawnUnsupported{area.id, std::string(mob_sid(spawn_kind))},
                  {}, {}, position);
           supported = false;
           break;
         }
         const bool area_allows_eternal = natural_spawn_area_allows_eternal(area);
-        const bool has_eternal_data = definition &&
-            definition->rarities[Rarity::eternal].has_value();
+        const auto* eternal_def =
+            definition ? definition
+                       : (choice->map_object == MapObjectKind::assembler
+                              ? catalog_->find_mob(Mob::assembler)
+                              : nullptr);
+        const bool has_eternal_data = eternal_def &&
+            eternal_def->rarities[Rarity::eternal].has_value();
         const bool roll_for_eternal = *selected_rarity == Rarity::super &&
             has_eternal_data && area_allows_eternal;
         const auto spawn_rarity = resolve_natural_spawn_rarity(
@@ -384,12 +411,12 @@ void WorldInstance::update_spawn_areas() {
             roll_for_eternal ? rng_.unit(core::RngStream::ecology) : 1.0);
         const auto rarity = spawn_rarity.rarity;
         const double radius = definition
-                                  ? sample_mob_radius(choice->kind, rarity)
+                                  ? sample_mob_radius(spawn_kind, rarity)
                                   : map_object_radius_for_rarity(choice->map_object, rarity);
         // Keep large mobs and Silverfish-carried Garbage outside players' anti-face-spawn radius.
         if (definition && player_spawn_exclusion_radius > 0) {
           double extra_reach = radius;
-          const auto carry_kind = catalog_->mob_behavior(choice->kind).carry_mob;
+          const auto carry_kind = catalog_->mob_behavior(spawn_kind).carry_mob;
           if (carry_kind != Mob::none) {
             const double carry_radius =
                 radius_for_rarity(mob_definition(carry_kind).simulation_radius, rarity);
@@ -411,21 +438,21 @@ void WorldInstance::update_spawn_areas() {
         if (!area.contains(position) ||
             (special ? !map_->reachable(position, std::min(25.0, radius))
                      : !position_available(position, radius, {}, &blockers,
-                                           choice->kind == Mob::worm))) {
+                                           spawn_kind == Mob::worm))) {
           continue;
         }
         core::EntityId entity;
         if (definition) {
-          entity = spawn_mob_with_radius(choice->kind, rarity, position, radius);
+          entity = spawn_mob_with_radius(spawn_kind, rarity, position, radius);
           if (auto* spawned_body = store_.find(entity);
-              spawned_body && catalog_->mob_behavior(choice->kind).segment_body == Mob::none) {
+              spawned_body && catalog_->mob_behavior(spawn_kind).segment_body == Mob::none) {
             const double heading = rng_.unit(core::RngStream::ecology) * tau;
             spawned_body->facing = {std::cos(heading), std::sin(heading)};
           }
           if (spawn_rarity.consumes_super_slot) {
-            natural_supers_[choice->kind].living.insert(entity);
+            natural_supers_[spawn_kind].living.insert(entity);
           }
-          announce_spawn(choice->kind, rarity);
+          announce_spawn(spawn_kind, rarity);
         } else if (special) {
           entity = spawn_npc(choice->map_object, rarity, position,
                              static_cast<std::uint32_t>(rng_.unit(core::RngStream::ecology) *
@@ -719,8 +746,89 @@ std::vector<core::Vec2> WorldInstance::spawn_mobs_at(Mob kind, Rarity rarity,
   return spawn_mobs_at_tracked(kind, rarity, position, count).positions;
 }
 
+WorldInstance::AdminSpawnBatch WorldInstance::spawn_admin_assembler(
+    Rarity rarity, core::Vec2 position, std::size_t count, const AdminAssemblerOptions& options) {
+  if (count < 1 || count > 100 || !position.finite()) {
+    throw std::invalid_argument("Invalid administrative assembler spawn");
+  }
+  const double radius = map_object_radius_for_rarity(MapObjectKind::assembler, rarity);
+  const double clearance = std::min(25.0, radius);
+  if (map_->blocked(position, clearance) || !map_->reachable(position, clearance)) {
+    throw std::invalid_argument("Invalid administrative spawn point");
+  }
+  if (options.custom_recipe) {
+    const auto& custom = *options.custom_recipe;
+    if (custom.inputs.empty() || custom.outputs.empty() ||
+        custom.inputs.size() > core::CustomAssemblerRecipe::max_ingredients ||
+        custom.outputs.size() > core::CustomAssemblerRecipe::max_ingredients) {
+      throw std::invalid_argument("Invalid custom assembler recipe");
+    }
+  } else if (options.recipe && *options.recipe >= core::assembler_recipes.size()) {
+    throw std::invalid_argument("Invalid assembler recipe");
+  }
+  interest_index_state_ = InterestIndex::unavailable;
+  AdminSpawnBatch batch;
+  batch.positions.reserve(count);
+  batch.entities.reserve(count);
+  constexpr double kGoldenAngle = 2.39996322972865332;
+  for (std::size_t i = 0; i < count; ++i) {
+    if (store_.size() + 1 > maximum_entities) break;
+    core::Vec2 spawn_pos = position;
+    if (i > 0) {
+      const double burst_angle = static_cast<double>(i) * kGoldenAngle;
+      const double jitter = std::min(std::max(12.0, radius * 0.4) * std::sqrt(static_cast<double>(i)),
+                                     180.0);
+      const core::Vec2 candidate = map_->resolve_move(
+          position, {std::cos(burst_angle) * jitter, std::sin(burst_angle) * jitter}, clearance);
+      if (!map_->blocked(candidate, clearance) && map_->reachable(candidate, clearance) &&
+          map_->has_line_of_sight(position, candidate)) {
+        spawn_pos = candidate;
+      }
+    }
+    const std::uint32_t preset_recipe =
+        options.custom_recipe
+            ? 0u
+            : options.recipe.value_or(static_cast<std::uint32_t>(
+                  rng_.unit(core::RngStream::ecology) * core::assembler_recipes.size()));
+    const auto entity = spawn_npc(MapObjectKind::assembler, rarity, spawn_pos, preset_recipe);
+    if (!entity.valid()) break;
+    auto& value = profiles_.at(entity);
+    if (options.custom_recipe) {
+      value.assembler_recipe = 20u;
+      value.custom_assembler_recipe = options.custom_recipe;
+    }
+    if (options.ttl_seconds) {
+      value.lifetime = *options.ttl_seconds > 0.0 ? elapsed_ + *options.ttl_seconds : 0.0;
+    }
+    if (options.max_uses && *options.max_uses > 0u) {
+      value.assembler_uses_remaining = *options.max_uses;
+    }
+    refresh_entity_query(entity);
+    batch.positions.push_back(store_.find(entity)->position);
+    batch.entities.push_back(entity);
+  }
+  return batch;
+}
+
+bool WorldInstance::consume_assembler_uses(core::EntityId entity, std::uint32_t uses) {
+  auto* value = profile(entity);
+  if (!value || value->map_object != MapObjectKind::assembler || !value->assembler_uses_remaining) {
+    return false;
+  }
+  if (uses >= *value->assembler_uses_remaining) {
+    *value->assembler_uses_remaining = 0;
+    erase_entity(entity);
+    return true;
+  }
+  *value->assembler_uses_remaining -= uses;
+  return false;
+}
+
 WorldInstance::AdminSpawnBatch WorldInstance::spawn_mobs_at_tracked(
     Mob kind, Rarity rarity, core::Vec2 position, std::size_t count) {
+  if (kind == Mob::assembler) {
+    return spawn_admin_assembler(rarity, position, count, {});
+  }
   if (count < 1 || count > 100 || !position.finite()) {
     throw std::invalid_argument("Invalid administrative spawn");
   }
@@ -969,6 +1077,8 @@ core::EntityId WorldInstance::spawn_mob_with_radius(Mob kind, Rarity rarity, cor
   if (rarity >= Rarity::super) rare_mob_ids_.insert(entity);
   if (kind == Mob::gambler) {
     value.npc_next_chat = elapsed_ + 30 + rng_.unit(core::RngStream::effects) * 30;
+    configure_npc_equipment(entity);
+  } else if (kind == Mob::ghost) {
     configure_npc_equipment(entity);
   }
   value.damage = rules.damage.value_or(0.0);

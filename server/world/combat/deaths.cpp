@@ -387,7 +387,12 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
       }
     }
     const bool illuminated = pyramid_illuminated(position, value->radius);
-    if (high_rarity && !value->segment) {
+    const bool queen_summoned =
+        found &&
+        (found->summoner_kind == Mob::ant_queen || found->summoner_kind == Mob::fire_ant_queen);
+    const bool queen_laid_egg =
+        queen_summoned && (mob == Mob::ant_egg || mob == Mob::fire_ant_egg);
+    if (high_rarity && !value->segment && !queen_summoned) {
       // Burrows and mounds are defeated through their inhabitants.
       const auto& totals = mob == Mob::fire_ant_burrow || mob == Mob::termite_mound
                                ? contributions : super_damage_[id];
@@ -426,7 +431,7 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
       }
     }();
     const auto& definition = mob_definition(reward_mob);
-    const auto experience = mob_experience(definition, rarity);
+    const auto experience = queen_laid_egg ? std::uint32_t{0} : mob_experience(definition, rarity);
     if (illuminated && (map_->map_id() == "hel" || catalog_->rift_mode())) {
       // Apply once at defeat, independently of durable XP retries. Only this
       // life's living flower retains score; account XP still rewards dead contributors.
@@ -469,7 +474,8 @@ void WorldInstance::settle_deaths(const TickTasks& tasks) {
     }
     // Wild mob damage never creates a public reward. A player must qualify
     // through the ordinary contribution ranking before any loot is rolled.
-    if (!illuminated || recipients.empty()) {
+    // Queen-laid eggs auto-hatch into soldiers and never drop Egg petals.
+    if (!illuminated || recipients.empty() || queen_laid_egg) {
       continue;
     }
     bool capacity_reached{};

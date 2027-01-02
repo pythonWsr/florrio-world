@@ -18,11 +18,31 @@ inline core::Vec2 world_interest_extents(const LogicalSession& state) {
 }
 
 inline core::Vec2 world_interest_center(const LogicalSession& state, core::Vec2 player_position) {
+  auto center = player_position;
   if (state.camera_glide_steps > 0 && state.world_baseline && !state.spawn_pending) {
-    return {(player_position.x + static_cast<double>(state.entity_x)) * 0.5,
-            (player_position.y + static_cast<double>(state.entity_y)) * 0.5};
+    center = {(player_position.x + static_cast<double>(state.entity_x)) * 0.5,
+              (player_position.y + static_cast<double>(state.entity_y)) * 0.5};
   }
-  return player_position;
+  const auto world = published_world(state);
+  if (!world) return center;
+  const auto stats = world->player_stats(state.life);
+  const auto* player = world->players().find_life(state.life);
+  const double vision = 1.0 + stats.vision_delta;
+  const double zoom =
+      std::clamp(player ? player->camera_zoom : 1.0, 1.0, std::max(1.0, 1.2 * vision));
+  // Native client camera clamps inside [bounds.min + half_view, bounds.max - half_view]
+  // using 1920x1080 cover-scaled base half-extents (960 x 540 * vision / zoom).
+  // Clamping the AOI center the same way keeps the far side of the viewport populated
+  // when the flower approaches a map edge and moves off screen center.
+  const double half_w = 960.0 * vision / zoom;
+  const double half_h = 540.0 * vision / zoom;
+  const auto& bounds = world->map().bounds();
+  const auto clamp_axis = [](double value, double lo, double hi, double half) {
+    if (hi - lo <= half * 2.0) return (lo + hi) * 0.5;
+    return std::clamp(value, lo + half, hi - half);
+  };
+  return {clamp_axis(center.x, bounds.min_x, bounds.max_x, half_w),
+          clamp_axis(center.y, bounds.min_y, bounds.max_y, half_h)};
 }
 
 // Event pointers borrow the same immutable publication as PublishViews.
@@ -112,9 +132,20 @@ std::vector<Bytes> start_page_records(LogicalSession& state);
 void recycle_wire_handles(LogicalSession& state, std::span<const std::uint32_t> deleted);
 void clear_petal_slots(LogicalSession& state, std::vector<std::uint32_t>& deleted);
 std::vector<Bytes> world_baseline_records(LogicalSession& state, PhaseDurations& phases,
-                                          bool include_region, PublishViews& views);
+                                          bool include_region, PublishViews& views,
+                                          std::vector<Bytes>& commands);
+inline std::vector<Bytes> world_baseline_records(LogicalSession& state, PhaseDurations& phases,
+                                                 bool include_region, PublishViews& views) {
+    std::vector<Bytes> unused_commands;
+    return world_baseline_records(state, phases, include_region, views, unused_commands);
+}
 std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& phases,
                                        PublishViews& views, std::vector<Bytes>& commands);
+inline std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& phases,
+                                              PublishViews& views) {
+    std::vector<Bytes> unused_commands;
+    return world_delta_records(state, phases, views, unused_commands);
+}
 
 void clear_entity_cache(LogicalSession& state);
 void collect_region_deletions(LogicalSession& state, std::vector<std::uint32_t>& deleted);

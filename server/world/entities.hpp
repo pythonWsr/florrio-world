@@ -2,6 +2,7 @@
 
 #include "core/id.hpp"
 #include "core/math.hpp"
+#include "core/npc_rules.hpp"
 #include "world/behavior_types.hpp"
 #include "world/event_causes.hpp"
 #include "world/map_objects.hpp"
@@ -110,6 +111,7 @@ struct EntityProfile {
   // Recoil travel and placement/attachment corrections applied this tick,
   // excluded when recovering control velocity for the next contact impulse.
   core::Vec2 knockback_displacement;
+  bool bubble_bounce{};
   core::Vec2 previous_position;
   // Retained across ticks so a slower publication still snaps native interpolation.
   std::uint64_t teleport_revision{};
@@ -190,6 +192,8 @@ struct EntityProfile {
   bool map_pickup{};
   bool pickup_reserved{};  // Cleared on receipt; pickup_attempted survives failed writes.
   std::uint32_t assembler_recipe{};
+  std::optional<std::uint32_t> assembler_uses_remaining;
+  std::shared_ptr<const core::CustomAssemblerRecipe> custom_assembler_recipe;
   core::Vec2 npc_origin;
   double npc_next_chat{};
   std::shared_ptr<const NpcEquipment> npc_equipment;
@@ -402,8 +406,11 @@ struct WorldEntityView {
   double unrevivable_duration{};
   bool map_pickup{};
   std::uint32_t assembler_recipe{};
+  std::optional<std::uint32_t> assembler_uses_remaining;
+  std::shared_ptr<const core::CustomAssemblerRecipe> custom_assembler_recipe;
   std::shared_ptr<const NpcEquipment> npc_equipment;
   float petal_reload_multiplier{1};
+  float petal_health_bonus{};
   std::uint8_t card_suit{};
   std::optional<std::uint8_t> domino_tile;
   std::uint64_t teleport_revision{};
@@ -471,6 +478,7 @@ struct DamageEvent {
   double interval_seconds{};
   double interval_start{};
   Mob poison_mob{Mob::none};
+  Petal poison_petal{Petal::none};
   bool armor_debuff_stacks{};
   // A petal/mob pair queues alternating hits, up to ten per tick. Keep
   // their order and read both participants' remaining health at application

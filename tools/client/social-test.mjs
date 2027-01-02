@@ -114,7 +114,6 @@ async function clickLabel(client, text) {
 async function account(name, rarity = 0) {
   const previousGroups = new Set((await serverState()).connections.map(value => value.session.group));
   const first = await observedPage(browser, host.url);
-  await clickLabel(first, 'Play as guest');
   const token = await until(() => first.page.evaluate(() => localStorage.getItem('cp6_player_id')),
     value => /^[a-f0-9]{64}$/.test(value ?? ''), 'fixture guest identity');
   const storageState = await first.context.storageState();
@@ -150,7 +149,6 @@ async function account(name, rarity = 0) {
       return original.call(this, text, ...args);
     };
   });
-  await clickLabel(client, 'Play as guest');
   await clickLabel(client, 'Ready');
   await until(() => labels(client), values => values.some(value => value.startsWith('Lvl ')), 'original flower HUD');
   await client.page.mouse.move(640, 450);
@@ -255,8 +253,10 @@ try {
   await bob.page.waitForTimeout(1600);
   await bob.page.mouse.move(640, 450);
   await bob.page.waitForTimeout(600);
+  // The viewer's own row never offers a Squad button (a flower cannot squad with itself).
   const guildMarkers = await until(() => socialState(alice),
-    value => value.guildMembers.length === 2 && value.guildMembers.every(member => member.flower && member.canSquad),
+    value => value.guildMembers.length === 2 && value.guildMembers.every(member => member.flower) &&
+              value.guildMembers.some(member => member.name === 'Social_Bob' && member.canSquad),
     'same-map guild flower references');
   const blueDot = await until(() => guildPixels(alice), value => value.count > 0,
     'native blue guild minimap pixels');

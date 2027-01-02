@@ -68,6 +68,26 @@ void WorldInstance::expire_account(core::AccountId account) {
   interest_index_state_ = InterestIndex::unavailable;
 }
 
+void WorldInstance::discard_pending_join(core::AccountId account) {
+  if (!account.valid()) return;
+  const auto it = join_queue_index_.find(account.value());
+  if (it == join_queue_index_.end()) return;
+  const auto connection = join_queue_[it->second].connection;
+  join_queue_[it->second] = {};
+  join_queue_index_.erase(it);
+  if (const auto by_conn = join_queue_by_connection_.find(connection.value());
+      by_conn != join_queue_by_connection_.end() && by_conn->second == account) {
+    join_queue_by_connection_.erase(by_conn);
+  }
+  input_queue_.erase(connection);
+  respawn_queue_.erase(connection);
+  if (const auto leave = leave_queue_index_.find(connection.value());
+      leave != leave_queue_index_.end()) {
+    leave_queue_[leave->second].connection = {};
+    leave_queue_index_.erase(leave);
+  }
+}
+
 EntityProfile WorldInstance::new_player_profile(core::AccountId account, core::LifeId life) const {
   EntityProfile profile_value;
   profile_value.kind = EntityKind::player;
@@ -867,13 +887,29 @@ void WorldInstance::update_knockback(double dt, const TickTasks& tasks) {
       }
     } else {
       const auto travel = value.knockback * ((drag_scale - retention * drag_scale) / 1000);
-      body->position = ground_uranium
-                           ? before + travel
-                       : value.kind == EntityKind::mob || value.petal == Petal::moon ||
-                                 value.petal == Petal::wax
-                           ? map_->resolve_mob_move(before, travel, value.radius)
-                           : map_->resolve_move(before, travel, value.radius);
-      value.knockback = value.knockback * retention;
+      const double wall_bounce = tick_tuning_.bubble_wall_bounce;
+      if (value.bubble_bounce && wall_bounce > 1e-9 && !ground_uranium &&
+          travel.squared_length() > 1e-12) {
+        const bool mob_walls = value.kind == EntityKind::mob || value.petal == Petal::moon ||
+                               value.petal == Petal::wax;
+        const auto bounce =
+            map_->resolve_bounce(before, travel, value.radius, mob_walls, wall_bounce);
+        body->position = bounce.position;
+        if (bounce.bounced) {
+          value.knockback =
+              bounce.direction * (value.knockback.length() * retention * bounce.speed_scale);
+        } else {
+          value.knockback = value.knockback * retention;
+        }
+      } else {
+        body->position = ground_uranium
+                             ? before + travel
+                         : value.kind == EntityKind::mob || value.petal == Petal::moon ||
+                                   value.petal == Petal::wax
+                             ? map_->resolve_mob_move(before, travel, value.radius)
+                             : map_->resolve_move(before, travel, value.radius);
+        value.knockback = value.knockback * retention;
+      }
     }
     value.knockback_displacement = body->position - before;
     if (std::abs(value.knockback.x) < velocity_epsilon_seconds) {
@@ -881,6 +917,9 @@ void WorldInstance::update_knockback(double dt, const TickTasks& tasks) {
     }
     if (std::abs(value.knockback.y) < velocity_epsilon_seconds) {
       value.knockback.y = 0;
+    }
+    if (value.bubble_bounce && value.knockback.squared_length() < 1.0) {
+      value.bubble_bounce = false;
     }
     if (body->position != before) changes.push_back(entity);
   });

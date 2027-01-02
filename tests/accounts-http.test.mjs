@@ -127,7 +127,7 @@ test(
         maxMembers: 200,
         page: 0,
         pageCount: 1,
-        pageSize: 100,
+        pageSize: 200,
         officerCount: 0,
         maxOfficers: 10,
         isLeader: false,

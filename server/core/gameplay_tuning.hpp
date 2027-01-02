@@ -56,6 +56,8 @@ struct GameplayTuning {
   double player_base_kick{60.0};
   // Base outward knockback velocity (units/s) on non-PvP player-vs-player contact.
   double player_player_kick{0.0};
+  // Normal velocity restitution for Bubble wall bounces (0 = slide/no bounce, 0.5 = half, 1 = elastic).
+  double bubble_wall_bounce{0.5};
   // Multiplier applied to petal orbit spring acceleration.
   double petal_attraction_scale{1.0};
   // Upper clamp on distance^2/900 in the petal orbit spring (prevents far trailing when running).
@@ -130,6 +132,7 @@ struct GameplayTuning {
     tuning.player_restitution = 1.0;
     tuning.player_base_kick = 200.0;
     tuning.player_player_kick = 200.0;
+    tuning.bubble_wall_bounce = 0.5;
     tuning.petal_attraction_scale = 1.0;
     tuning.petal_max_attraction_factor = 5.0;
     tuning.petal_mass_multiplier = 1.0;
@@ -200,6 +203,7 @@ struct GameplayTuning {
            finite_in(player_restitution, 0.0, 1.5) &&
            finite_in(player_base_kick, 0.0, 1000.0) &&
            finite_in(player_player_kick, 0.0, 1000.0) &&
+           finite_in(bubble_wall_bounce, 0.0, 1.0) &&
            finite_in(petal_attraction_scale, 0.2, 10.0) &&
            finite_in(petal_max_attraction_factor, 1.0, 200.0) &&
            finite_in(petal_mass_multiplier, 0.1, 50.0) &&
@@ -332,6 +336,7 @@ struct GameplayTuning {
            ",\"playerRestitution\":" + num(player_restitution) +
            ",\"playerBaseKick\":" + num(player_base_kick) +
            ",\"playerPlayerKick\":" + num(player_player_kick) +
+           ",\"bubbleWallBounce\":" + num(bubble_wall_bounce) +
            ",\"petalAttractionScale\":" + num(petal_attraction_scale) +
            ",\"petalMaxAttractionFactor\":" + num(petal_max_attraction_factor) +
            ",\"petalMassMultiplier\":" + num(petal_mass_multiplier) +
@@ -388,6 +393,9 @@ struct GameplayTuning {
       if (const auto* v = object.find("playerRestitution")) base.player_restitution = v->as_number();
       if (const auto* v = object.find("playerBaseKick")) base.player_base_kick = v->as_number();
       if (const auto* v = object.find("playerPlayerKick")) base.player_player_kick = v->as_number();
+      if (const auto* v = object.find("bubbleWallBounce")) {
+        base.bubble_wall_bounce = v->as_number();
+      }
       if (const auto* v = object.find("petalAttractionScale")) {
         base.petal_attraction_scale = v->as_number();
       }

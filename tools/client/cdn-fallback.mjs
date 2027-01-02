@@ -49,13 +49,15 @@ export function installCdnFallback(prefix) {
   const watched = new WeakMap();
   const completed = new WeakSet();
   const lazy = new WeakSet();
-  const intersection = new IntersectionObserver((entries) => {
-    for (const { target, isIntersecting } of entries) {
-      if (!isIntersecting) continue;
-      intersection.unobserve(target);
-      watch(target, true);
-    }
-  });
+  const intersection = typeof IntersectionObserver === 'function'
+    ? new IntersectionObserver((entries) => {
+        for (const { target, isIntersecting } of entries) {
+          if (!isIntersecting) continue;
+          intersection.unobserve(target);
+          watch(target, true);
+        }
+      })
+    : null;
 
   function watch(element, visible = false) {
     const url = element.src || element.href;
@@ -63,7 +65,7 @@ export function installCdnFallback(prefix) {
     if (!['SCRIPT', 'LINK', 'IMG'].includes(element.tagName)) return;
     if (element.tagName === 'LINK' && !element.relList.contains('stylesheet')) return;
     if (element.tagName === 'IMG' && element.complete && element.naturalWidth) return;
-    if (element.tagName === 'IMG' && element.loading === 'lazy' && !visible) {
+    if (element.tagName === 'IMG' && element.loading === 'lazy' && !visible && intersection) {
       if (!lazy.has(element)) {
         lazy.add(element);
         intersection.observe(element);
@@ -124,12 +126,14 @@ export function installCdnFallback(prefix) {
   });
 
   let fonts;
-  document.fonts.addEventListener('loading', () => {
-    fonts?.stop();
-    fonts = deadline();
-  });
-  document.fonts.addEventListener('loadingdone', () => fonts?.stop());
-  document.fonts.addEventListener('loadingerror', recover);
+  if (document.fonts && typeof document.fonts.addEventListener === 'function') {
+    document.fonts.addEventListener('loading', () => {
+      fonts?.stop();
+      fonts = deadline();
+    });
+    document.fonts.addEventListener('loadingdone', () => fonts?.stop());
+    document.fonts.addEventListener('loadingerror', recover);
+  }
 
   const originalFetch = window.fetch;
   window.fetch = async function (input, options) {
@@ -169,6 +173,13 @@ export function installCdnFallback(prefix) {
       let cancelled = false;
       // Preserve streaming Wasm compilation and download progress. If a partial
       // body stalls, restarting the page avoids joining bytes from two versions.
+      let cleanHeaders = response.headers;
+      const encoding = response.headers?.get?.('content-encoding');
+      if (encoding && encoding !== 'identity' && typeof Headers === 'function') {
+        cleanHeaders = new Headers(response.headers);
+        cleanHeaders.delete('content-encoding');
+        cleanHeaders.delete('content-length');
+      }
       return new Response(
         new ReadableStream({
           async pull(stream) {
@@ -198,7 +209,7 @@ export function installCdnFallback(prefix) {
         {
           status: response.status,
           statusText: response.statusText,
-          headers: response.headers,
+          headers: cleanHeaders,
         },
       );
     } catch (error) {

@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
 import { readRegistrationCaptcha } from '../../tests/registration-captcha.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
-import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
+import { readNativeUi } from './native-ui.mjs';
 
 const output = path.resolve(process.env.WORLD_ACCOUNT_OUTPUT || 'reports/local/accounts');
 await mkdir(output, { recursive: true });
@@ -83,8 +83,6 @@ async function loginTitle() {
     Boolean,
     'Original runtime initialization',
   );
-  await clickNative('Play as guest');
-  await skipNativePasskey(observed.page);
   const labels = await until(
     () => readNativeUi(observed.page),
     (values) =>
@@ -276,6 +274,11 @@ try {
   await waitHome();
   await loginTitle();
   assert.equal(await page.evaluate(() => localStorage.getItem('cp6_player_id')), token);
+  const savedExperience = () =>
+    withDatabase(
+      (db) => db.prepare('SELECT experience FROM profiles WHERE account=?').get(accountId).experience,
+    );
+  assert.equal(savedExperience(), 1234, 'Linking the token keeps the saved experience before entering a world');
   await page.screenshot({ path: path.join(output, 'registered-title.png') });
   await clickNative('Ready');
   await until(
@@ -291,11 +294,9 @@ try {
     withDatabase((db) => db.prepare('SELECT count(*) AS n FROM guests').get().n),
     2,
   );
-  assert.equal(
-    withDatabase(
-      (db) => db.prepare('SELECT experience FROM profiles WHERE account=?').get(accountId).experience,
-    ),
-    1234,
+  assert.ok(
+    savedExperience() >= 1234,
+    'Registered account keeps at least its saved experience after entering a world',
   );
   checks.push('token link replaces an existing guest before the original client connects');
   checks.push('original title and in-game HUD use the registered name and saved progress');

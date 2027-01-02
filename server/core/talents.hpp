@@ -151,7 +151,8 @@ struct TalentEffects {
   std::size_t slots{5};
   double health{1}, body_damage{1}, medic{1}, summoner{1}, reload{1}, petal_health{1};
   double swap_reload_seconds{2.5};
-  double luck{}, poison{1}, poison_duration{1}, body_poison{}, body_poison_seconds{1};
+  double luck{}, poison{1}, poison_damage{1}, poison_dps_multiplier{1}, poison_duration{1};
+  double body_poison{}, body_poison_seconds{1};
   double rotation{2.5}, reach{}, vision{}, pickup{};
   unsigned duplicator{};
   double second_chance_seconds{}, second_chance_cooldown{};
@@ -197,7 +198,7 @@ inline TalentEffects talent_effects(const TalentSet& talents) {
       result.body_poison = t[0];
       result.body_poison_seconds = t[1];
     } else if (sid.starts_with("poison")) {
-      result.poison += t[0];
+      result.poison_damage += t[0];
     } else if (sid == "concentrated_poison") {
       concentrated = true;
     } else if (sid.starts_with("antennae")) {
@@ -207,9 +208,10 @@ inline TalentEffects talent_effects(const TalentSet& talents) {
     }
   }
   if (concentrated) {
-    result.poison *= 1.2;
+    result.poison_dps_multiplier = 1.2;
     result.poison_duration /= 1.2;
   }
+  result.poison = result.poison_damage * result.poison_dps_multiplier;
   return result;
 }
 }  // namespace florr::core

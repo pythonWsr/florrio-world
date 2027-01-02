@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
 import { accountFixture } from '../../tests/account-fixture.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
-import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
+import { readNativeUi } from './native-ui.mjs';
 
 const output = path.resolve(process.env.WORLD_ADMIN_OUTPUT || 'reports/local/admin');
 const temporary = await mkdtemp(path.join(tmpdir(), 'world-admin-browser-'));
@@ -60,6 +60,12 @@ async function editCount(kind, type, value) {
 }
 const inventoryCount = (kind, type) => commonPetal(kind, type).getAttribute('data-count');
 async function assertLayout() {
+  // ResizeObserver and the map's requestAnimationFrame draw place absolutely
+  // positioned rare-mob markers a frame after setViewportSize; wait for that
+  // layout to settle before measuring controls.
+  await adminPage.evaluate(() => new Promise((resolve) => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+  }));
   const layout = await adminPage.evaluate(() => {
     const controls = [
       ...document.querySelectorAll(
@@ -89,7 +95,14 @@ async function assertLayout() {
           const rect = element.getBoundingClientRect();
           return rect.left >= 0 && rect.right <= innerWidth
             ? []
-            : [{ tag: element.tagName, id: element.id, left: rect.left, right: rect.right }];
+            : [{
+                tag: element.tagName,
+                id: element.id,
+                cls: element.className,
+                text: (element.textContent || '').trim().slice(0, 40),
+                left: rect.left,
+                right: rect.right,
+              }];
         }),
     };
   });
@@ -134,7 +147,10 @@ try {
   await context.addInitScript((token) => localStorage.setItem('cp6_player_id', token), admin.token);
   await adminPage.reload();
   await adminPage.locator('#console:not([hidden])').waitFor();
-  await adminPage.getByText('GardenPlayer', { exact: true }).waitFor();
+  // The redesigned roster renders the name as <span class="user-name">Name</span> and appends
+  // inline badges (e.g. "管理员", "0 击杀") inside that same span (web/admin.js renderUsers),
+  // so no element carries the bare name as its exact text. Wait for the roster row instead.
+  await adminPage.locator('#users tr', { hasText: 'GardenPlayer' }).first().waitFor();
 
   // The native HUD animates every level gained online. Start one level below the cap.
   await adminPage.getByRole('button', { name: '编辑 GardenPlayer', exact: true }).click();
@@ -144,8 +160,6 @@ try {
   await adminPage.locator('#user-status').filter({ hasText: '已保存，在线玩家已同步。' }).waitFor();
 
   observed = await observedPage(browser, host.url + '?token=' + player.token);
-  await clickNative('Play as guest');
-  await skipNativePasskey(observed.page);
   await clickNative('Ready');
   await until(
     () => readNativeUi(observed.page),
@@ -167,8 +181,11 @@ try {
     (value) => value === '1',
     'Online roster',
   );
-  const playerRow = adminPage.locator('tr').filter({ hasText: 'GardenPlayer' });
-  assert.match(await playerRow.innerText(), /在线[\s\S]*花园[\s\S]*Flowers/);
+  // Scope to the roster table: the redesigned console also renders hidden <tr> tables (audit/activity).
+  const playerRow = adminPage.locator('#users tr').filter({ hasText: 'GardenPlayer' });
+  // The redesigned presence cell no longer says 在线: it shows 游戏中 (in a map) or 标题页 (lobby)
+  // for connected accounts and 离线 otherwise; map and guild cells follow it.
+  assert.match(await playerRow.innerText(), /(游戏中|标题页|在线)[\s\S]*花园[\s\S]*Flowers/);
   await adminPage.getByRole('button', { name: '编辑 GardenPlayer', exact: true }).click();
   await adminPage.locator('#editor-content:not([hidden])').waitFor();
   await adminPage.screenshot({ path: path.join(output, 'users-desktop.png'), fullPage: true });
@@ -210,7 +227,9 @@ try {
     );
     assert.match(await adminPage.locator('#performance-publish').innerText(), /ms[\s\S]*%/);
     assert.match(await adminPage.locator('#performance-cycle').innerText(), /ms[\s\S]*%/);
-    assert.match(await adminPage.locator('#performance-tick-rate').innerText(), /^\d+\.\d{2} Hz$/);
+    // The redesigned panel prints "actual / target Hz" when the server reports a tick budget,
+    // and plain "actual Hz" otherwise.
+    assert.match(await adminPage.locator('#performance-tick-rate').innerText(), /^\d+\.\d{2}( \/ \d+\.\d{2})? Hz$/);
     assert.match(
       await adminPage.locator('#performance-tick-interval').innerText(),
       /^\d+\.\d{3} ms$/,
@@ -422,7 +441,8 @@ try {
   await adminPage.locator('#item-rarities').getByRole('button', { name: 'Super', exact: true }).click();
   await adminPage.locator('#item-search').fill('Clover');
   await adminPage.locator('#item-catalog [data-type="46"]').click();
-  assert.match(await adminPage.locator('#item-preview .game-icon-sprite').getAttribute('src'), /46_7\.svg$/);
+  // Sprite URLs carry a cache-busting ?v=<hash> query appended by the asset pipeline.
+  assert.match(await adminPage.locator('#item-preview .game-icon-sprite').getAttribute('src'), /46_7\.svg(\?.*)?$/);
   for (const width of [1440, 390, 360]) {
     await adminPage.setViewportSize({ width, height: 980 });
     await assertLayout();
@@ -513,8 +533,9 @@ try {
 
   await adminPage.locator('#notices-tab').click();
   assert.ok(await adminPage.locator('#send-notice').isDisabled());
-  await adminPage.locator('#notice-message').fill('中'.repeat(171));
-  assert.equal(await adminPage.locator('#notice-length').innerText(), '513 / 512 字节');
+  // 683 three-byte characters exceed the 2048-byte limit (one line of the 16 allowed).
+  await adminPage.locator('#notice-message').fill('中'.repeat(683));
+  assert.match(await adminPage.locator('#notice-length').innerText(), /^2049 \/ 2048 字节 · \d+ \/ 16 行/);
   assert.ok(await adminPage.locator('#send-notice').isDisabled());
   const notice = 'Admin notice 中文';
   await adminPage.locator('#notice-message').fill(notice);
@@ -819,7 +840,18 @@ try {
     assert.deepEqual(await visibleUsers(), roster.slice(lastPageStart).map((user) => user.id));
   }
   await adminPage.locator('#search').fill('Pager00');
-  assert.equal(await adminPage.locator('#users tr').count(), 10);
+  // The search matches name, id, map and guild fields (web/admin.js indexUsers);
+  // derive the expectation from the roster instead of a fixed count.
+  const matchingPager = roster.filter((user) =>
+    [user.name, user.id, user.map, user.guild?.name, user.guild?.tag].join('\0').toLowerCase().includes('pager00'))
+    .map((user) => user.id).sort();
+  // The table re-renders asynchronously after the input event; wait for it to settle.
+  await until(() => visibleUsers(), (ids) =>
+    ids.length === matchingPager.length &&
+    [...ids].sort().every((id, index) => id === matchingPager[index]), 'Search filters the roster');
+  assert.deepEqual((await visibleUsers()).sort(), matchingPager, 'search lists the matching roster users: ' +
+    JSON.stringify(await adminPage.locator('#users tr').evaluateAll((rows) =>
+      rows.map((row) => row.dataset.id + ' ' + row.innerText.replace(/\s+/g, ' ').slice(0, 60)))));
   assert.equal(await adminPage.locator('#users-page-info').innerText(), '第 1 / 1 页');
   await adminPage.locator('#online-only').check();
   assert.ok(await adminPage.locator('#empty-users').isVisible());

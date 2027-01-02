@@ -6,7 +6,8 @@
 namespace florr::wire::limits {
 
 inline constexpr std::size_t squad_capacity = 4;
-inline constexpr std::size_t guild_capacity = 100;
+inline constexpr std::size_t squad_flower_capacity = 16;
+inline constexpr std::size_t guild_capacity = 200;
 inline constexpr std::size_t scoreboard_capacity = 10;
 inline constexpr std::size_t shop_offer_count = 10;
 inline constexpr std::size_t maximum_loadout_slots = 20;
@@ -16,7 +17,8 @@ inline constexpr std::size_t maximum_unique_cooldowns = 119;
 inline constexpr std::uint32_t maximum_entity_effect_flags = 1023;
 inline constexpr std::uint8_t maximum_rarity = 9;
 inline constexpr std::uint8_t maximum_droppable_rarity = 7;
-inline constexpr std::uint8_t maximum_assembler_recipe = 19;
+inline constexpr std::uint8_t custom_assembler_recipe = 20;
+inline constexpr std::uint8_t maximum_assembler_recipe = 20;
 inline constexpr std::uint32_t maximum_item_type = 118;
 inline constexpr std::uint32_t maximum_mob_type = 84;
 inline constexpr std::uint32_t maximum_chat_channel = 5;

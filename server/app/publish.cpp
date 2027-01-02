@@ -368,7 +368,7 @@ void Session::tick_world(Publication& publication, PhaseDurations& phases, Publi
       std::as_const(*world).bodies().find(player->body) != nullptr) {
     if (!state_->world_baseline || state_->spawn_pending) {
       baseline_snapshot = true;
-      records = world_baseline_records(*state_, phases, state_->transfer_pending, views);
+      records = world_baseline_records(*state_, phases, state_->transfer_pending, views, commands);
       append_pyramid_map_command(*state_, commands, true);
       if (state_->transfer_pending) {
         state_->receipt_floor = state_->world_tick + 1;
@@ -489,7 +489,7 @@ void Session::tick_world(Publication& publication, PhaseDurations& phases, Publi
           !very_crowded_view || pending.entity == state_->body ||
           (pending.owner.valid() &&
            (state_->owns_account(pending.owner) ||
-            std::ranges::find(state_->squad_accounts, pending.owner) !=
+            std::ranges::find(state_->squad_accounts, world->owner_account(pending.owner)) !=
                 state_->squad_accounts.end()));
       if (keep_heal) {
         commands.push_back(wire::healing_number_command(pending.handle, feedback.delta));
@@ -656,11 +656,12 @@ Result Session::resume_world() {
       recycle_wire_handles(*state_, rebuild_deleted);
       state_->world_baseline = false;
       std::vector<Bytes> rebuilt;
+      std::vector<Bytes> rebuild_commands;
       const auto& world = *state_->world;
       const auto* player = world.players().find_life(state_->life);
       if (state_->playing && player && world.bodies().find(player->body)) {
         PublishViews views(world);
-        rebuilt = world_baseline_records(*state_, sessions_.phases, true, views);
+        rebuilt = world_baseline_records(*state_, sessions_.phases, true, views, rebuild_commands);
         state_->spawn_pending = false;
       } else {
         // Ready may have been accepted before the simulation applied the join.
@@ -668,7 +669,6 @@ Result Session::resume_world() {
         rebuilt = start_page_records(*state_);
         state_->spawn_pending = state_->playing;
       }
-      std::vector<Bytes> rebuild_commands;
       if (reset_transition) {
         rebuild_commands.push_back(wire::warp_transition_command(false));
       }

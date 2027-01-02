@@ -32,9 +32,7 @@ try {
   const { page } = observed;
   const scene = () => readCombatScene(page);
   const enter = async () => {
-    await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Play as guest')), Boolean, 'guest login');
-    await page.mouse.click(640, 397);
-    await until(scene, s => Boolean(s.labels.Ready), 'Ready');
+    await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Ready')), Boolean, 'Ready');
     for (let attempt = 0; attempt < 6; ++attempt) {
       await page.mouse.click(709, 464);
       if ((await scene()).entities.some(entity => entity.player)) break;
@@ -45,9 +43,7 @@ try {
     await page.mouse.move(640, 450);
     await page.waitForTimeout(400);
   };
-  await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Play as guest')), Boolean, 'guest login');
-  await page.mouse.click(640, 397);
-  await until(scene, s => Boolean(s.labels.Ready), 'Ready before seeding equipment');
+  await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Ready')), Boolean, 'Ready before seeding equipment');
   const identity = await page.evaluate(() => localStorage.cp6_player_id);
   const seed = equipment => execFileSync('python3', ['-c',
     'import sqlite3,sys\n' +

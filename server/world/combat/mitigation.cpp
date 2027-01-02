@@ -150,12 +150,23 @@ std::optional<double> WorldInstance::HealthPass::hit_multiplier(Hit hit) {
       }
     }
   }
-  // Ghosts are only damageable by flowers wearing Paranormal Goggles of at least the Ghost's rarity.
-  if (victim.kind == EntityKind::mob && victim.invisible && change.amount < 0) {
+  // Ghosts and their orbiting petals are only damageable by flowers wearing
+  // Paranormal Goggles of at least the Ghost's rarity.
+  const EntityProfile* ghost_victim = nullptr;
+  if (victim.kind == EntityKind::mob && victim.invisible) {
+    ghost_victim = &victim;
+  } else if (victim.kind == EntityKind::petal && victim.hostile &&
+             victim.projectile_source.valid()) {
+    if (const auto* parent = world.profile(victim.projectile_source);
+        parent && parent->kind == EntityKind::mob && parent->invisible) {
+      ghost_victim = parent;
+    }
+  }
+  if (ghost_victim && change.amount < 0) {
     const bool sees = change.owner.valid()
-                          ? world.can_see_ghost(change.owner, victim)
+                          ? world.can_see_ghost(change.owner, *ghost_victim)
                           : (change.attacker_life.valid() &&
-                             world.can_see_ghost_life(change.attacker_life, victim));
+                             world.can_see_ghost_life(change.attacker_life, *ghost_victim));
     if (!sees) {
       world.record(event::DamageBlocked{event::DamageBlocked::Reason::invisible, 0,
                      {change.attacker, change.owner, change.attacker_life}},

@@ -93,7 +93,6 @@ try {
     'original Ready page',
   );
 
-  await clickLabel(page, 'Play as guest');
   await readyPage();
   const account = await page.evaluate(() => localStorage.getItem('cp6_player_id'));
   assert.match(account, /^[a-f0-9]{64}$/);
@@ -137,7 +136,6 @@ try {
     'Live icons enabled before refresh');
 
   await page.reload();
-  await clickLabel(page, 'Play as guest');
   await readyPage();
   const restored = await page.evaluate(() => ({
     hide: Module.HEAPU8[6245052],
@@ -159,7 +157,6 @@ try {
   await page.mouse.move(640, 450);
 
   other = await observedPage(browser, host.url);
-  await clickLabel(other.page, 'Play as guest');
   await until(() => readWorld(other.page),
     value => value.mapInitialized && value.viewFlags === 4,
     'second player Ready background');

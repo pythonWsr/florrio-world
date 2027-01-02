@@ -6,7 +6,7 @@ import path from 'node:path';
 import { launchBrowser, observedPage } from './browser.mjs';
 import { startWorldHost } from './serve.mjs';
 import { readCombatScene } from './combat-observation.mjs';
-import { observeNativeUi, readNativeUi, skipNativePasskey } from './native-ui.mjs';
+import { observeNativeUi, readNativeUi } from './native-ui.mjs';
 
 // Real frozen-client controls; SQLite is used only to seed/read the isolated fixture.
 const temporary = await mkdtemp(path.join(os.tmpdir(), 'world-economy-browser-'));
@@ -55,13 +55,6 @@ try {
       .filter((s) => s?.identified && s.currentController);
   const click = (x, y) => page.mouse.click(x, y, { delay: 80 });
   const enter = async () => {
-    await until(
-      () => page.evaluate(() => window.__worldProbe.labels.includes('Play as guest')),
-      Boolean,
-      'guest login',
-    );
-    await click(640, 397);
-    await skipNativePasskey(page);
     await until(
       () => page.evaluate(() => window.__worldProbe.labels.includes('Ready')),
       Boolean,

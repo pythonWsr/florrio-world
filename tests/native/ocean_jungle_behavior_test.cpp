@@ -220,13 +220,8 @@ void leech_tail_web_and_lightning_chain() {
   if (segments.size() != 10) return;
   const auto tail = segments.back();
   const auto tail_position = world->bodies().find(tail)->position;
-  const auto web = world->spawn_entity(w::EntityKind::petal, "tail web fixture",
-      tail_position, 1, 1, player(*world).account, player(*world).life);
-  auto* ground = world->profile(web);
-  ground->petal = w::Petal::web;
-  ground->native_web = true;
-  ground->effect_radius = 1;
-  ground->lifetime = world->elapsed() + 1;
+  const auto web = world->spawn_ground_petal(w::Petal::web, w::Rarity::common, tail_position,
+                                              1, 1, 0, player(*world).life);
   check((world->bodies().find(head)->position - tail_position).length() >
             1 + world->profile(head)->radius,
         "the tail Web does not geometrically cover the Leech head");

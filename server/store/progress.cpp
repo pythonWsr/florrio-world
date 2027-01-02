@@ -37,7 +37,7 @@ struct PickupBatch {
 };
 
 PickupResult PickupBatch::claim(const PickupClaim& claim, std::int64_t max_balance) {
-  const auto& [token, drop_key, type, rarity, count] = claim;
+  const auto& [token, drop_key, type, rarity, count, auto_equip, stackable] = claim;
   if (!bounded_text(token, limits::token_bytes) ||
       !bounded_text(drop_key, limits::drop_key_bytes) ||
       !bounded_text(rules_version, limits::rules_version_bytes) || type == 0 || type > 65535 ||
@@ -93,6 +93,44 @@ PickupResult PickupBatch::claim(const PickupClaim& claim, std::int64_t max_balan
     set_balance(db, token, type, rarity, current + count);
   }
   const auto after = crown ? usable_owned(db, token, type, rarity) : current + count;
+  if (auto_equip && after > 0) {
+    const std::uint32_t active_slots = read_equipment_slots(db, token);
+    std::array<bool, 10> occupied{};
+    bool active_same_type = false;
+    std::int64_t equipped_same_item = 0;
+    {
+      Statement eq(db, "SELECT slot,type,rarity FROM equipment WHERE account=?1", token);
+      while (eq.step() == SQLITE_ROW) {
+        const auto slot = static_cast<std::uint32_t>(sqlite3_column_int(eq.value, 0));
+        const auto eq_type = static_cast<std::uint32_t>(sqlite3_column_int(eq.value, 1));
+        const int eq_rarity = sqlite3_column_int(eq.value, 2);
+        if (slot < active_slots && slot < occupied.size()) {
+          occupied[slot] = true;
+          if (eq_type == type) active_same_type = true;
+        }
+        if (eq_type == type && eq_rarity == rarity) {
+          ++equipped_same_item;
+        }
+      }
+    }
+    const std::int64_t free_copies = std::max<std::int64_t>(0, after - equipped_same_item);
+    const std::int64_t max_to_equip =
+        stackable ? std::min<std::int64_t>(count, free_copies)
+                  : (active_same_type ? 0 : std::min<std::int64_t>(1, free_copies));
+    std::int64_t equipped_now = 0;
+    for (std::uint32_t slot = 0; slot < active_slots && slot < occupied.size() &&
+                                 equipped_now < max_to_equip;
+         ++slot) {
+      if (occupied[slot]) continue;
+      run(db, "INSERT INTO equipment(account,slot,type,rarity) VALUES(?1,?2,?3,?4)", token, slot,
+          type, rarity);
+      occupied[slot] = true;
+      ++equipped_now;
+    }
+    if (equipped_now > 0) {
+      absolute_profiles.insert(token);
+    }
+  }
   run(db, "UPDATE profiles SET version=?1 WHERE account=?2", version, token);
   const auto profile_version = static_cast<std::uint64_t>(version);
   PickupResult result{true, false, profile_version, after, {}};

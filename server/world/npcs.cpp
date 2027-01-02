@@ -68,17 +68,19 @@ void WorldInstance::configure_npc_equipment(core::EntityId entity) {
   auto* value = profile(entity);
   if (!value || (value->map_object != MapObjectKind::trader &&
                               value->map_object != MapObjectKind::titan &&
-                              value->mob != Mob::gambler)) return;
+                              value->mob != Mob::gambler &&
+                              value->mob != Mob::ghost)) return;
   auto equipment =
       value->npc_equipment ? *value->npc_equipment : NpcEquipment{};
   const auto previous = equipment;
   const bool trader = value->map_object == MapObjectKind::trader;
   const bool gambler = value->mob == Mob::gambler;
+  const bool ghost = value->mob == Mob::ghost;
   static constexpr std::array gambler_petals{
       Petal::clover, Petal::dice, Petal::chip, Petal::card, Petal::domino,
       Petal::chip, Petal::card, Petal::dice, Petal::domino, Petal::chip};
   std::vector<Petal> choices;
-  if (!gambler && !trader) {
+  if (!gambler && !ghost && !trader) {
     for (const auto& definition : catalog_->petals()) {
       if (!titan_excluded(definition.kind) && !forged_unique_types_.contains(definition.kind) &&
           definition.rarities[Rarity::unique]) {
@@ -97,6 +99,16 @@ void WorldInstance::configure_npc_equipment(core::EntityId entity) {
       } else if (equipment[index].kind == Petal::none) {
         // Complete Hel recording rings establish this rarity progression.
         equipment[index] = {gambler_petals[index], value->rarity};
+      }
+    } else if (ghost) {
+      const auto& rules = behavior(Mob::ghost);
+      const auto count = std::clamp(static_cast<std::size_t>(
+          rules.mechanic("petalCountCommon", 5) + rules.mechanic("petalCountPerRarity", 1) *
+              client_rarity(value->rarity)), std::size_t{1}, equipment.size());
+      if (index >= count) {
+        equipment[index] = {};
+      } else if (equipment[index].kind == Petal::none) {
+        equipment[index] = {Petal::basic, value->rarity};
       }
     } else if (trader) {
       equipment[index] =
@@ -152,7 +164,7 @@ void WorldInstance::configure_npc_equipment(core::EntityId entity) {
     if (item.kind == Petal::none) continue;
     const auto* rules = definition_for_rarity(item.kind, item.rarity);
     if (!rules) continue;
-    if (changed && (gambler || !petal_definition(item.kind).passive)) {
+    if (changed && (gambler || ghost || !petal_definition(item.kind).passive)) {
       copies.resize(std::min(limits::maximum_petal_copies,
                              natural_petal_copies(item.kind, item.rarity, rules)));
     }
@@ -230,6 +242,10 @@ void WorldInstance::update_npc_equipment(core::EntityId entity, double dt) {
   const bool titan = owner_profile->map_object == MapObjectKind::titan;
   const double size_multiplier = titan ? titan_size_multiplier : 1;
   const bool gambler = owner_profile->mob == Mob::gambler;
+  const bool ghost = owner_profile->mob == Mob::ghost;
+  const bool hostile_mob = gambler || ghost;
+  const auto* ghost_brain = ghost ? mob_brains_.find(entity) : nullptr;
+  const bool ghost_aggro = ghost && ghost_brain && ghost_brain->aggro;
   if (gambler && owner_profile->rarity >= Rarity::super && entity_query_) {
     const auto& rules = behavior(Mob::gambler);
     const double range = owner_profile->radius + rules.mechanic("corruptionRadius", 1200);
@@ -267,9 +283,11 @@ void WorldInstance::update_npc_equipment(core::EntityId entity, double dt) {
     const auto& behavior_value = petal_behavior(item.kind);
     const bool support = support_petal(item.kind, behavior_value);
     const bool cluster = copies.size() > 1 && !separate_orbit_copies(item.kind, item.rarity, rules);
-    const double radius = ((titan || gambler) && !support ? combat_rules_.attack_radius
-                                                         : combat_rules_.neutral_radius) +
-                          (owner_profile->radius - player_radius);
+    const double base_orbit =
+        ghost ? (ghost_aggro ? combat_rules_.attack_radius : combat_rules_.defend_radius)
+              : ((titan || gambler) && !support ? combat_rules_.attack_radius
+                                                : combat_rules_.neutral_radius);
+    const double radius = base_orbit + (owner_profile->radius - player_radius);
     const double reload = rules->reload_seconds.value_or(0);
     for (std::size_t copy = 0; copy < copies.size(); ++copy) {
       auto& slot = copies[copy];
@@ -292,8 +310,8 @@ void WorldInstance::update_npc_equipment(core::EntityId entity, double dt) {
                                       : definition.simulation_radius * size_multiplier;
         spawn_equipped_petal(slot, item,
                              {target, petal_radius, std::max(1.0, petal_health(*rules, slot.card_suit)),
-                              gambler ? petal_damage(*rules, slot.card_suit) : 0,
-                              owner->life, {}, entity, gambler});
+                              hostile_mob ? petal_damage(*rules, slot.card_suit) : 0,
+                              owner->life, {}, entity, hostile_mob});
         body = store_.find(slot.entity);
       }
       auto* value = profile(slot.entity);

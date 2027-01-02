@@ -66,6 +66,7 @@ inline void skip_sparse_field(std::uint32_t field, wire::Reader& reader) {
     case ef::camera_y:
     case ef::view_zoom:
     case ef::petal_reload_multiplier:
+    case ef::petal_health_bonus:
     case ef::attached_source:
     case ef::petal_owner:
     case ef::segment_leader:

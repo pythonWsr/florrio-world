@@ -230,7 +230,8 @@ void ranking_and_frozen_projection() {
   state.body = f.player(13).body;
   state.playing = true;
   const world::WorldSnapshot frozen(f.instance, 0,
-      world::SnapshotSelection{{state.body}, {{state.account, {512, 512},
+      world::SnapshotSelection{{state.body}, {{state.account,
+          app::world_interest_center(state, {512, 512}),
           app::world_interest_extents(state), {state.body}}}});
   state.publication_snapshot = &frozen;
   f.instance.profile(f.player(1).body)->hel_score = 0;

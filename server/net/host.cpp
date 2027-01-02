@@ -1119,6 +1119,8 @@ void Connection::dispatch_request(std::chrono::steady_clock::time_point retry_un
                       florr::core::quote_json(host.rift_main_url) +
                       ",\"levelCap\":" + std::to_string(host.guests.progression().level_cap) +
                       ",\"tpMultiplier\":" + std::to_string(host.guests.progression().tp_multiplier) +
+                      ",\"crownSummonRarity\":" +
+                      std::to_string(host.guests.cached_world_settings().value->gameplay_tuning.crown_summon_rarity) +
                       ",\"catalog\":" +
                       host.startup.content->json() + "}"
                 : "{\"error\":\"method-not-allowed\"}");

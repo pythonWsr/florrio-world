@@ -243,8 +243,9 @@ void WorldInstance::apply_ability(PetalAction& action) {
       const bool bubble = slot.kind == Petal::bubble || slot.kind == Petal::magic_bubble;
       if (bubble && player->defend && slot.active_seconds + 1e-9 >= slot.activation_seconds) {
         const auto anchor_previous =
-            slot.active_seconds <= 1e-9 ? action.anchor_body->position
-                                        : action.anchor_profile->previous_position;
+            (slot.just_materialized || slot.active_seconds <= 1e-9)
+                ? action.anchor_body->position
+                : action.anchor_profile->previous_position;
         const auto orbit_outward = core::Vec2{std::cos(slot.phase), std::sin(slot.phase)};
         const auto outward =
             core::normalized_or(value->previous_position - anchor_previous, orbit_outward, 1e-9);
@@ -257,10 +258,15 @@ void WorldInstance::apply_ability(PetalAction& action) {
                           : core::Vec2{},
                       1e-9)
                 : outward * -1;
+        const double overshoot =
+            slot.activation_seconds > 0
+                ? std::clamp(slot.active_seconds - slot.activation_seconds, 0.0, action.dt)
+                : 0.0;
         const double speed = behavior_value.param("propelSpeed", 1400);
         action.pass.bubble_impulses[slot.owner_life] += direction * speed;
         record(event::PetalPropel{speed}, slot.entity, slot.owner_life, action.anchor_body->position);
         consume_petal(action, PetalBreakCause::petal_propel);
+        slot.activation_carry = overshoot;
       }
       break;
     }

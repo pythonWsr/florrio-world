@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { startWorldHost } from './serve.mjs';
 import { accountFixture } from '../../tests/account-fixture.mjs';
 import { launchBrowser, observedPage } from './browser.mjs';
-import { readNativeUi, skipNativePasskey } from './native-ui.mjs';
+import { readNativeUi } from './native-ui.mjs';
 
 const output = path.resolve(process.env.WORLD_BAN_OUTPUT || 'reports/local/ban');
 const temporary = await mkdtemp(path.join(tmpdir(), 'world-ban-browser-'));
@@ -64,8 +64,6 @@ try {
   await adminPage.getByRole('button', { name: '编辑 BanPlayer', exact: true }).click();
   await adminPage.locator('#ban-current').getByText('当前未封禁', { exact: true }).waitFor();
   game = await observedPage(browser, host.url + '?token=' + player.token);
-  await clickNative('Play as guest');
-  await skipNativePasskey(game.page);
   await enterGame();
   await adminPage.locator('#ban-duration').fill('1');
   await adminPage.locator('#ban-unit').selectOption('3600');
@@ -97,12 +95,8 @@ try {
   }
   await adminPage.locator('#unban-user').click();
   await adminPage.locator('#ban-status').getByText('已解除封禁。', { exact: true }).waitFor();
-  const restored = await until(() => readNativeUi(game.page), (labels) =>
-    labels.some((label) => ['Ready', 'Play as guest'].includes(label.text)), 'Original unbanned title');
-  if (restored.some((label) => label.text === 'Play as guest')) {
-    await clickNative('Play as guest');
-    await skipNativePasskey(game.page);
-  }
+  await until(() => readNativeUi(game.page), (labels) =>
+    labels.some((label) => label.text === 'Ready'), 'Original unbanned title');
   await native('Ready');
   await adminPage.locator('#ban-mode').selectOption('timed');
   await adminPage.locator('#ban-unit').selectOption('1');

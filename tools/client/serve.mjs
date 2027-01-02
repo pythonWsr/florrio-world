@@ -896,6 +896,9 @@ export async function startWorldHost({
                 const item = JSON.parse(line);
                 if (item.event === 'rift-rewards') riftPublicKey = item.publicKey;
                 if (item.event === 'server-shutdown') shutdownRequested = true;
+                if (autoRespawn && item.event === 'protocol-result') {
+                  console.error(`[world_host] ${line}`);
+                }
                 if (
                   !started &&
                   item.event === 'listening' &&

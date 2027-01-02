@@ -162,6 +162,7 @@ void append_transfer_motion(LogicalSession& state, double seconds, std::vector<B
 void append_admin_channels(LogicalSession& state, std::vector<Bytes>& records, bool force) {
   if (!state.administrator || (state.admin_channels_handle && !force)) return;
   if (!state.admin_channels_handle) state.admin_channels_handle = state.allocate_handle();
+  state.admin_channels_ever_sent = true;
   records.push_back(wire::admin_channels_delta(state.admin_channels_handle));
 }
 
@@ -215,6 +216,7 @@ void clear_entity_cache(LogicalSession& state) {
   state.retiring_entities.clear();
   state.pyramid_map_key.reset();
   state.last_npc_interaction.clear();
+  state.last_custom_assembler_recipe.reset();
   state.last_unique_cooldowns.reset();
   state.last_shop_projection.reset();
   state.last_hel_scoreboard.clear();
@@ -684,11 +686,13 @@ void append_petal_slots(LogicalSession& state, std::vector<Bytes>& records) {
   }
 }
 
-void append_npc_interaction(LogicalSession& state, std::vector<Bytes>& records, bool force) {
+void append_npc_interaction(LogicalSession& state, std::vector<Bytes>& records,
+                            std::vector<Bytes>& commands, bool force) {
   const auto flower = state.last_entities.find(state.body);
   if (flower == state.last_entities.end()) return;
   std::uint16_t flags = flower->second.effect_flags;
   std::optional<wire::AssemblerOffer> offer;
+  std::shared_ptr<const core::CustomAssemblerRecipe> custom_recipe;
   if (state.playing &&
       state.transfer_animation == LogicalSession::TransferAnimation::none) {
     if (const auto npc = published_world(state)->nearby_npc(state.active_account())) {
@@ -698,12 +702,25 @@ void append_npc_interaction(LogicalSession& state, std::vector<Bytes>& records, 
         case world::MapObjectKind::titan: flags |= wire::npc_interaction::titan; break;
         case world::MapObjectKind::crystal: flags |= wire::npc_interaction::crystal; break;
         case world::MapObjectKind::assembler:
-          offer = wire::AssemblerOffer{static_cast<std::uint8_t>(npc->assembler_recipe),
-                                      static_cast<std::uint8_t>(world::client_rarity(npc->rarity))};
+          if (npc->custom_assembler_recipe) {
+            custom_recipe = npc->custom_assembler_recipe;
+            offer = wire::AssemblerOffer{
+                static_cast<std::uint8_t>(wire::limits::custom_assembler_recipe),
+                static_cast<std::uint8_t>(world::client_rarity(npc->rarity))};
+          } else {
+            offer = wire::AssemblerOffer{static_cast<std::uint8_t>(npc->assembler_recipe),
+                                        static_cast<std::uint8_t>(world::client_rarity(npc->rarity))};
+          }
           break;
         default: break;
       }
     }
+  }
+  if (custom_recipe &&
+      (force || !state.last_custom_assembler_recipe ||
+       *state.last_custom_assembler_recipe != *custom_recipe)) {
+    commands.push_back(wire::custom_assembler_recipe_command(*custom_recipe));
+    state.last_custom_assembler_recipe = custom_recipe;
   }
   auto update = wire::npc_interaction_delta(state.entity_handle, flags, offer);
   if (force || update != state.last_npc_interaction) {
@@ -982,6 +999,12 @@ std::vector<Bytes> world_entity_records(LogicalSession& state, const world::Worl
         throw std::runtime_error("Invalid player reload multiplier projection");
       }
       sparse.f32(ef::petal_reload_multiplier, entity.petal_reload_multiplier);
+      if (!std::isfinite(entity.petal_health_bonus) || entity.petal_health_bonus < 0) {
+        throw std::runtime_error("Invalid player petal health bonus projection");
+      }
+      if (entity.petal_health_bonus > 0) {
+        sparse.f32(ef::petal_health_bonus, entity.petal_health_bonus);
+      }
       if (!entity.level) throw std::runtime_error("Invalid player level projection");
       sparse.varuint(ef::player_level, entity.level);
       const auto prarity = world::client_rarity(entity.rarity);
@@ -1175,7 +1198,8 @@ std::vector<ProjectedInterestEntity> world_interest_entities(const LogicalSessio
 }
 }  // namespace
 std::vector<Bytes> world_baseline_records(LogicalSession& state, PhaseDurations& phases,
-                                          bool include_region, PublishViews& views) {
+                                          bool include_region, PublishViews& views,
+                                          std::vector<Bytes>& commands) {
   state.visible_flowers.clear();
   state.guild_tag_projection.clear();
   std::vector<Bytes> records;
@@ -1199,7 +1223,8 @@ std::vector<Bytes> world_baseline_records(LogicalSession& state, PhaseDurations&
   }
   append_map_portals(state, records);
   const auto* player_body = player->body.valid() ? world->bodies().find(player->body) : nullptr;
-  const auto center = player_body != nullptr ? player_body->position : world->spawn_point();
+  const auto player_position = player_body != nullptr ? player_body->position : world->spawn_point();
+  const auto center = world_interest_center(state, player_position);
   const auto entities = world_interest_entities(state, center, phases, views);
   // Allocate only entities actually selected for this view, before resolving
   // owner/source links. Reused lower slots can precede their spawning mob.
@@ -1216,7 +1241,7 @@ std::vector<Bytes> world_baseline_records(LogicalSession& state, PhaseDurations&
                    std::make_move_iterator(entity_records.end()));
   }
   append_petal_slots(state, records);
-  append_npc_interaction(state, records, true);
+  append_npc_interaction(state, records, commands, true);
   append_hel_scoreboard(state, records, state.pending_deletions, true);
   if (const auto* body = world->bodies().find(player->body)) {
     state.entity_x = static_cast<float>(body->position.x);
@@ -1375,6 +1400,12 @@ std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& ph
         }
         delta.f32(ef::petal_reload_multiplier, entity.petal_reload_multiplier);
       }
+      if (last->petal_health_bonus != entity.petal_health_bonus) {
+        if (!std::isfinite(entity.petal_health_bonus) || entity.petal_health_bonus < 0) {
+          throw std::runtime_error("Invalid player petal health bonus projection");
+        }
+        delta.f32(ef::petal_health_bonus, entity.petal_health_bonus);
+      }
       if (last->level != entity.level) {
         if (!entity.level) throw std::runtime_error("Invalid player level projection");
         delta.varuint(ef::player_level, entity.level);
@@ -1512,7 +1543,8 @@ std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& ph
                                      !entity.projectile_attached;
     const bool is_squad_flower =
         entity.kind == world::EntityKind::player &&
-        std::ranges::find(state.squad_accounts, entity.owner) != state.squad_accounts.end();
+        std::ranges::find(state.squad_accounts, world->owner_account(entity.owner)) !=
+            state.squad_accounts.end();
     const bool offscreen_margin =
         !exact_transform && !is_own && !is_squad_flower && !entity.projectile_attached &&
         (std::abs(entity.position.x - interest_center.x) > visible_half.x + entity.radius ||
@@ -1730,7 +1762,7 @@ std::vector<Bytes> world_delta_records(LogicalSession& state, PhaseDurations& ph
   }
   if (player != nullptr && player_body != nullptr) {
     append_petal_slots(state, records);
-    append_npc_interaction(state, records, false);
+    append_npc_interaction(state, records, commands, false);
     if (const auto* body = player_body) {
       float next_x = static_cast<float>(body->position.x);
       float next_y = static_cast<float>(body->position.y);

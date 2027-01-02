@@ -3,6 +3,7 @@
 #include <sqlite3.h>
 
 #include "core/gameplay_tuning.hpp"
+#include "core/npc_rules.hpp"
 #include "core/progression.hpp"
 #include "core/talents.hpp"
 #include "core/shop_rules.hpp"
@@ -121,7 +122,7 @@ struct ShopUnlockResult {
 };
 
 struct ShopSettings {
-  std::array<std::int64_t, 4> rarity_counts{2, 3, 3, 2};
+  std::array<std::int64_t, core::shop_rarity_count> rarity_counts{0, 0, 0, 0, 2, 3, 3, 2, 0, 0};
   std::int64_t refresh_seconds{20 * 3600};
 };
 
@@ -319,6 +320,7 @@ struct PlayerSettings {
   bool auto_save{true};
   std::optional<std::uint32_t> selected_loadout;
   bool auto_activate_bonus{true};
+  bool equip_drops{true};
   bool hide_other_petals{};
   std::map<std::uint32_t, std::vector<std::uint8_t>> extra_fields;
 };
@@ -401,6 +403,8 @@ struct PickupClaim {
   std::uint32_t type;
   int rarity;
   std::int64_t count;
+  bool auto_equip{false};
+  bool stackable{true};
 };
 
 struct DefeatReward {
@@ -932,6 +936,9 @@ class Guests {
                      std::uint32_t recipe_index, int rarity, double now);
   NpcResult assemble(const std::string& token, const std::string& key,
                      std::uint32_t recipe_index, int rarity, std::uint32_t count, double now);
+  NpcResult assemble_custom(const std::string& token, const std::string& key,
+                            const core::CustomAssemblerRecipe& recipe, std::uint32_t count,
+                            double now);
 
   // `drop_key` is a server-generated world identity, shared by every
   // claimant. Never use a client request number or a wire handle here.

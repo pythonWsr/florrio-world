@@ -315,6 +315,63 @@ void assembler_requests(const std::filesystem::path& path) {
           "Assembler must allow another immediate operation");
 }
 
+void admin_custom_assembler_lifecycle(const std::filesystem::path& path) {
+  // Spawn an Admin custom Assembler on Garden (non-Factory map) with max_uses=2 and custom recipe.
+  Fixture fixture(path, "garden");
+  auto recipe = std::make_shared<core::CustomAssemblerRecipe>();
+  recipe->inputs = {{5, 2, 2}, {6, 1, 1}};   // 2 Rare Rose + 1 Unusual Stinger
+  recipe->outputs = {{3, 4, 1}, {1, 0, 3}};  // 1 Legendary Rock + 3 Common Basic
+  world::WorldInstance::AdminAssemblerOptions opts;
+  opts.custom_recipe = recipe;
+  opts.max_uses = 2;
+  opts.ttl_seconds = 10.0;
+  const auto batch =
+      fixture.world.spawn_admin_assembler(world::Rarity::super, {600, 512}, 1, opts);
+  require(batch.entities.size() == 1, "Admin custom Assembler must spawn cleanly on Garden");
+  const auto assembler = batch.entities.front();
+  require(fixture.guests.pickup(fixture.account, "custom-in-1", 5, 2, 6).committed &&
+              fixture.guests.pickup(fixture.account, "custom-in-2", 6, 1, 3).committed,
+          "Cannot seed custom Assembler inputs");
+  fixture.enter();
+  const auto custom_cmd = wire::custom_assembler_recipe_command(*recipe);
+  require(fixture.client.has_snapshot_command(custom_cmd),
+          "Nearby custom Assembler must push wire command 101 to the client");
+  const auto assemble = [](std::uint8_t recipe_id, std::uint32_t rarity, std::uint32_t count) {
+    return wire::Writer{}.u8(recipe_id).varuint(rarity).varuint(count).bytes;
+  };
+  // Exceeding max_uses=2 in one batch must be rejected without spending.
+  fixture.client.send(request(2, 29, assemble(20, 7, 3)));
+  require(count(fixture.guests, fixture.account, 5, 2) == 6 &&
+              count(fixture.guests, fixture.account, 3, 4) == 0,
+          "Request exceeding Assembler max_uses must be rejected");
+  // Use 1 of 2 succeeds and leaves Assembler alive with 1 use remaining.
+  fixture.client.send(request(3, 29, assemble(20, 7, 1)));
+  require(count(fixture.guests, fixture.account, 5, 2) == 4 &&
+              count(fixture.guests, fixture.account, 6, 1) == 2 &&
+              count(fixture.guests, fixture.account, 3, 4) == 1 &&
+              count(fixture.guests, fixture.account, 1, 0) >= 3 &&
+              fixture.world.profile(assembler) != nullptr &&
+              fixture.world.profile(assembler)->assembler_uses_remaining == 1u,
+          "Custom Assembler craft must exchange multi-rarity inputs/outputs and decrement uses");
+  // Final use despawns the Assembler.
+  fixture.client.send(request(4, 29, assemble(20, 7, 1)));
+  require(count(fixture.guests, fixture.account, 5, 2) == 2 &&
+              count(fixture.guests, fixture.account, 3, 4) == 2 &&
+              fixture.world.profile(assembler) == nullptr,
+          "Final allowed use must despawn the Assembler immediately");
+  // Verify TTL despawns an idle Admin Assembler after its lifetime elapses.
+  world::WorldInstance::AdminAssemblerOptions ttl_opts;
+  ttl_opts.recipe = 14;
+  ttl_opts.ttl_seconds = 0.25;
+  const auto ttl_batch =
+      fixture.world.spawn_admin_assembler(world::Rarity::epic, {600, 512}, 1, ttl_opts);
+  const auto ttl_npc = ttl_batch.entities.front();
+  require(fixture.world.profile(ttl_npc) != nullptr, "TTL Assembler must exist initially");
+  for (int i = 0; i < 8; ++i) fixture.world.step(.05);
+  require(fixture.world.profile(ttl_npc) == nullptr,
+          "Admin Assembler must automatically despawn once TTL expires");
+}
+
 Bytes craft_notice(std::uint32_t type, std::uint32_t rarity, wire::ChatColor color) {
   const std::array<wire::ChatArgument, 1> args{wire::ChatPetal{type, rarity}};
   return wire::localized_notice("Chat/PetalCraftedUnnamed", args, color);
@@ -594,6 +651,7 @@ int main(int argc, char** argv) {
     native_profile_fields(temporary.path / "oracle.sqlite");
     absorption_requests(temporary.path / "crystal.sqlite");
     assembler_requests(temporary.path / "assembler.sqlite");
+    admin_custom_assembler_lifecycle(temporary.path / "custom-assembler.sqlite");
     batch_announcements(temporary.path / "batch.sqlite");
     square_announcement(temporary.path / "square.sqlite");
     forge_requests(temporary.path / "titan.sqlite");

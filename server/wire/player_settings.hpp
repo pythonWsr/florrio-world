@@ -28,6 +28,7 @@ struct PlayerSettings {
   std::optional<bool> squad_chat;
   std::optional<bool> guild_chat;
   std::optional<bool> auto_activate_bonus;
+  std::optional<bool> equip_drops;
   std::optional<bool> hide_other_petals;
   std::map<std::uint32_t, std::vector<std::uint8_t>> extra_fields;
 };
@@ -82,6 +83,7 @@ inline PlayerSettings parse_player_settings(std::span<const std::uint8_t> payloa
       std::optional<bool>* flag{};
       switch (tag) {
         case 1: flag = &result.auto_activate_bonus; break;
+        case 3: flag = &result.equip_drops; break;
         case 6: flag = &result.auto_join_squads; break;
         case 8: flag = &result.receive_squad_invites; break;
         case 11: flag = &result.hide_other_petals; break;
@@ -112,6 +114,7 @@ inline std::vector<std::uint8_t> player_settings_command(const PlayerSettings& s
     encoded_fields[next] = {static_cast<std::uint8_t>(*value ? 1 : 0)};
   };
   boolean(1, settings.auto_activate_bonus);
+  boolean(3, settings.equip_drops);
   boolean(11, settings.hide_other_petals);
   if (!settings.loadouts.empty()) {
     Writer loadouts;

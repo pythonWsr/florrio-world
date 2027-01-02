@@ -31,9 +31,10 @@ struct SocialChat {
 struct SocialSquadProjection {
   // f2242 resolves field83 through the ECS handle table. Member IDs84 are a
   // separate stable domain shared with the guild roster's IDs73.
-  std::array<std::uint32_t, limits::squad_capacity> member_flowers{}, member_ids{};
-  std::array<std::string, limits::squad_capacity> member_names{}, member_guild_tags{};
-  std::array<std::uint8_t, limits::squad_capacity> member_flags{};
+  // Expanded to 16 flower slots so 4 splitters (3 flowers each) all display as squadmates.
+  std::array<std::uint32_t, limits::squad_flower_capacity> member_flowers{}, member_ids{};
+  std::array<std::string, limits::squad_flower_capacity> member_names{}, member_guild_tags{};
+  std::array<std::uint8_t, limits::squad_flower_capacity> member_flags{};
   bool operator==(const SocialSquadProjection&) const = default;
 };
 

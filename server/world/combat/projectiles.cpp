@@ -740,7 +740,8 @@ void WorldInstance::update_ground_petals(double dt, const TickTasks& tasks) {
   if (active_ground_petals_.empty()) return;
   std::erase_if(active_ground_petals_, [&](core::EntityId id) {
     const auto* value = profile(id);
-    return !value || value->kind != EntityKind::petal || value->orbit || !store_.find(id);
+    return !value || value->kind != EntityKind::petal || value->orbit || value->lifetime <= 0 ||
+           !store_.find(id);
   });
   if (active_ground_petals_.empty()) {
     ground_petals_order_dirty_ = false;

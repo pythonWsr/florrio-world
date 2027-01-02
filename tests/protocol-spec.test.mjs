@@ -276,6 +276,7 @@ test('52618caec8c835bda88ce34c17aa6214ef3f7f84 rebuilds its own codec, fields an
   assert.deepEqual(spec.entityFields, {
     ...entity.entityFields, mana: { id: 11, type: 'B' }, ...rotation.entityFields,
     petal_reload_multiplier: { id: 55, type: 'f' },
+    petal_health_bonus: { id: 57, type: 'f' },
     ...social.entityFields, ...pyramid.entityFields, ...npc.entityFields, ...shop.entityFields,
     ...scoreboard.entityFields, selected_loadout: { id: 15, type: 'B' },
   });
@@ -289,7 +290,7 @@ test('52618caec8c835bda88ce34c17aa6214ef3f7f84 rebuilds its own codec, fields an
   delete nativeComponents.unique;
   assert.deepEqual(spec.entityComponents, nativeComponents);
   assert.equal(Object.keys(spec.entityFields).length,
-    51 + Object.keys(social.entityFields).length + Object.keys(pyramid.entityFields).length +
+    52 + Object.keys(social.entityFields).length + Object.keys(pyramid.entityFields).length +
     Object.keys(npc.entityFields).length + Object.keys(shop.entityFields).length +
     Object.keys(scoreboard.entityFields).length);
   assert.equal(Object.keys(spec.entityComponents).length, 25);

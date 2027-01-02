@@ -667,6 +667,34 @@ void input_button_boundaries_session(florr::app::Sessions& sessions) {
   require(rejected.close && rejected.reason == "Unsupported input button flags",
           "Wide native input flags were silently truncated into simulation flags");
 }
+void admin_input_button_flags_session(const std::filesystem::path& path) {
+  florr::store::Guests guests(path);
+  const auto admin_token = guests.identify("").token;
+  sqlite3* db{};
+  require(sqlite3_open(path.string().c_str(), &db) == SQLITE_OK, "Cannot open admin input fixture");
+  const auto rc = sqlite3_exec(db, "UPDATE guests SET is_admin=1", nullptr, nullptr, nullptr);
+  sqlite3_close(db);
+  require(rc == SQLITE_OK, "Cannot configure admin input fixture");
+  auto world = florr::test::empty_world();
+  florr::app::Sessions sessions(guests, &world);
+  Client admin(sessions);
+  admin.identify(admin_token);
+  const auto j_toggle = wire::Writer{}.varuint(0x20000003u).f32(0).f32(100).u8(255).f32(1).bytes;
+  const auto y_press = wire::Writer{}.varuint(0x10000001u).f32(0).f32(100).u8(255).f32(1).bytes;
+  const auto n_hold = wire::Writer{}.varuint(0x40000002u).f32(0).f32(100).u8(255).f32(1).bytes;
+  const auto all_admin = wire::Writer{}.varuint(0x70000004u).f32(0).f32(100).u8(255).f32(1).bytes;
+  const auto accepted = admin.send(batch(0, {{1, client_command::input, j_toggle},
+                                             {2, client_command::input, y_press},
+                                             {3, client_command::input, n_hold},
+                                             {4, client_command::input, all_admin},
+                                             {5, client_command::ready, {1}}}));
+  require(!accepted.close && accepted.reason.empty() && admin.tick_ack() == 5,
+          "Native admin f2416 input bits (Y/J/N = 0x70000000) must be tolerated without ProtocolError");
+  const auto unknown_high = wire::Writer{}.varuint(0x00000100u).f32(0).f32(100).u8(255).f32(1).bytes;
+  const auto rejected = admin.send(batch(0, {{6, client_command::input, unknown_high}}));
+  require(rejected.close && rejected.reason == "Unsupported input button flags",
+          "Unknown non-admin high input button bits must still be rejected");
+}
 void remaining_native_commands_session(florr::app::Sessions& sessions) {
   Client client(sessions);
   client.identify();
@@ -1170,6 +1198,7 @@ int main() {
     chat_session(sessions);
     idle_renderer_session(sessions);
     input_button_boundaries_session(sessions);
+    admin_input_button_flags_session(temporary.path / "admin-input.sqlite");
     remaining_native_commands_session(sessions);
     reliable_session(sessions);
     unsupported_passkey_session(sessions);

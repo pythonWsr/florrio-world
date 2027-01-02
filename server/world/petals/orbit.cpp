@@ -476,14 +476,41 @@ void WorldInstance::update_petals(double dt, const TickTasks& tasks) {
     }
     // Existing recoil was integrated before the ability pass. Integrate only
     // the new impulse here, in the pop tick, then retain its damped velocity.
+    const double wall_bounce = tick_tuning_.bubble_wall_bounce;
     const auto travel = impulse * (.125 * (1 - bubble_retention));
     const auto before = body->position;
-    body->position = value->petal == Petal::moon
-                         ? map_->resolve_mob_move(before, travel, value->radius)
-                         : map_->resolve_move(before, travel, value->radius);
-    refresh_entity_query(target);
-    value->knockback_displacement += body->position - before;
-    value->knockback += impulse * bubble_retention;
+    if (wall_bounce > 1e-9) {
+      const auto bounce = map_->resolve_bounce(before, travel, value->radius,
+                                               value->petal == Petal::moon, wall_bounce);
+      body->position = bounce.position;
+      refresh_entity_query(target);
+      value->knockback_displacement += body->position - before;
+      value->bubble_bounce = true;
+      if (bounce.bounced) {
+        const auto incoming_dir = core::normalized_or(impulse, {1, 0}, 1e-9);
+        const double along_incoming = value->knockback.dot(incoming_dir);
+        if (along_incoming > 0) {
+          const auto residual = value->knockback - incoming_dir * along_incoming;
+          value->knockback =
+              residual +
+              bounce.direction *
+                  ((along_incoming + impulse.length() * bubble_retention) * bounce.speed_scale);
+        } else {
+          value->knockback +=
+              bounce.direction * (impulse.length() * bubble_retention * bounce.speed_scale);
+        }
+      } else {
+        value->knockback += impulse * bubble_retention;
+      }
+    } else {
+      body->position = value->petal == Petal::moon
+                           ? map_->resolve_mob_move(before, travel, value->radius)
+                           : map_->resolve_move(before, travel, value->radius);
+      refresh_entity_query(target);
+      value->knockback_displacement += body->position - before;
+      value->bubble_bounce = false;
+      value->knockback += impulse * bubble_retention;
+    }
   }
 
   for (const auto& [life, until] : pass.pending_burrows) {

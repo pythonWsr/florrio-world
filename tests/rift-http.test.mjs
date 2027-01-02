@@ -73,6 +73,7 @@ test('production Rift uses no database and hides persistent-server pages and API
       allowGuests: true,
       levelCap: 200,
       tpMultiplier: 1,
+      crownSummonRarity: 6,
       rift: true,
       rewardPublicKey: key.publicKey,
       mainUrl: 'https://main.example.test/',
@@ -155,6 +156,7 @@ test('main-server Rift redemption is trusted, durable, idempotent and has no Ult
       levelCap: 200,
       tpMultiplier: 1,
       cancelMarkConfinement: false,
+      crownSummonRarity: 6,
       catalog: readCatalog('catalog'),
     });
     for (const route of ['register', 'admin', 'report-bug', 'mobs', 'unique', 'rift-redeem']) {
@@ -237,6 +239,7 @@ test('main-server Rift redemption is trusted, durable, idempotent and has no Ult
       levelCap: 200,
       tpMultiplier: 1,
       cancelMarkConfinement: false,
+      crownSummonRarity: 6,
       catalog: readCatalog('catalog'),
     });
   } finally {

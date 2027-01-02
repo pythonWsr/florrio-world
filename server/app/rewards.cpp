@@ -177,15 +177,87 @@ void Sessions::configure_rewards(world::WorldInstance& instance) {
           if (!reward_ready(pending, timer, submitted)) return std::nullopt;
           claimed = std::exchange(pending, {}).get();
         }
-        if (activity_log_ && activity_log_->enabled()) {
-          const auto& map_id = instance.map().map_id();
+        if (!claimed.empty()) {
           const auto n = std::min(claimed.size(), pickups.size());
+          std::set<std::string> auto_equip_identities;
           for (std::size_t i = 0; i < n; ++i) {
             if (!claimed[i] || !pickups[i].drop) continue;
-            log_pickup_activity(pickups[i].account, map_id,
-                                world::client_petal(pickups[i].drop->kind),
-                                static_cast<int>(world::client_rarity(pickups[i].drop->rarity)),
-                                static_cast<std::int64_t>(pickups[i].drop->count));
+            if (activity_log_ && activity_log_->enabled()) {
+              log_pickup_activity(pickups[i].account, instance.map().map_id(),
+                                  world::client_petal(pickups[i].drop->kind),
+                                  static_cast<int>(world::client_rarity(pickups[i].drop->rarity)),
+                                  static_cast<std::int64_t>(pickups[i].drop->count));
+            }
+            const auto identity = known_accounts_.find(pickups[i].account);
+            if (identity == known_accounts_.end()) continue;
+            const auto found = by_identity_.find(identity->second);
+            const auto state = found == by_identity_.end() ? nullptr : found->second.lock();
+            if (!state || !state->equip_drops) continue;
+            if (state->is_split()) {
+              auto& part = state->split_parts[state->active_split_part];
+              const std::size_t active_slots =
+                  std::min<std::size_t>(core::talent_effects(part.talents).slots,
+                                        world::active_loadout_slots);
+              const auto ptype = world::client_petal(pickups[i].drop->kind);
+              const auto prarity = static_cast<std::uint8_t>(
+                  world::client_rarity(pickups[i].drop->rarity));
+              const bool stackable =
+                  instance.catalog() ? instance.catalog()->petal(pickups[i].drop->kind).stackable : true;
+              bool already_type = false;
+              std::int64_t equipped_same = 0;
+              for (const auto& sp : state->split_parts) {
+                for (const auto& eq : sp.equipment) {
+                  if (eq.type == ptype && eq.rarity == prarity) ++equipped_same;
+                }
+              }
+              for (std::size_t s = 0; s < active_slots && s < part.equipment.size(); ++s) {
+                if (part.equipment[s].type == ptype) already_type = true;
+              }
+              std::int64_t owned_count = 0;
+              for (const auto& inv : rewards_.inventory(state->identity)) {
+                if (inv.type == ptype && inv.rarity == static_cast<int>(prarity)) {
+                  owned_count = inv.count;
+                  break;
+                }
+              }
+              const std::int64_t free_copies = std::max<std::int64_t>(0, owned_count - equipped_same);
+              const std::int64_t max_equip =
+                  stackable ? std::min<std::int64_t>(
+                                  static_cast<std::int64_t>(pickups[i].drop->count), free_copies)
+                            : (already_type ? 0 : std::min<std::int64_t>(1, free_copies));
+              std::int64_t equipped_now = 0;
+              for (std::size_t s = 0;
+                   s < active_slots && s < part.equipment.size() && equipped_now < max_equip; ++s) {
+                if (part.equipment[s].type != 0) continue;
+                part.equipment[s] = {ptype, prarity};
+                ++equipped_now;
+              }
+              if (equipped_now > 0) {
+                state->equipment = part.equipment;
+                state->last_equipment.erase(part.body);
+                state->profile_refresh_pending = true;
+                instance.enqueue_loadout(part.account, world_loadout(part.equipment));
+              }
+            } else {
+              auto_equip_identities.insert(identity->second);
+            }
+          }
+          for (const auto& identity : auto_equip_identities) {
+            const auto found = by_identity_.find(identity);
+            const auto state = found == by_identity_.end() ? nullptr : found->second.lock();
+            if (!state || state->is_split()) continue;
+            wire::Equipment persisted{};
+            for (const auto& item : rewards_.equipment(identity)) {
+              if (item.slot < persisted.size()) {
+                persisted[item.slot] = {item.type, static_cast<std::uint8_t>(item.rarity)};
+              }
+            }
+            if (persisted != state->equipment) {
+              state->equipment = persisted;
+              state->last_equipment.erase(state->body);
+              state->profile_refresh_pending = true;
+              instance.enqueue_loadout(state->account, world_loadout(state->equipment));
+            }
           }
         }
         return claimed;
@@ -315,9 +387,12 @@ std::vector<store::PickupClaim> Sessions::pickup_claims(
       claims.emplace_back();  // Invalid claim, retaining the result position.
       continue;
     }
+    const bool stackable =
+        world_ && world_->catalog() ? world_->catalog()->petal(item->kind).stackable : true;
     claims.push_back({state->identity, item->key, world::client_petal(item->kind),
                       static_cast<int>(world::client_rarity(item->rarity)),
-                      static_cast<std::int64_t>(item->count)});
+                      static_cast<std::int64_t>(item->count),
+                      state->equip_drops && !state->is_split(), stackable});
   }
   return claims;
 }

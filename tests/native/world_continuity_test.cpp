@@ -327,7 +327,7 @@ void npc_equipment_and_allied_effects() {
   check(trader_view.npc_equipment && titan_view.npc_equipment && titan_view.attack &&
             trader_view.orbit_speed > 0 && titan_view.orbit_speed != 0,
         "NPC views expose their native equipment, rotation and Titan stance");
-  check(trader_view.radius == 30, "Titan's size multiplier preserves Trader's native radius");
+  check(trader_view.radius == 25, "Titan's size multiplier preserves Trader's native radius");
   for (std::size_t index = 0; index < 8; ++index) {
     check((*trader_view.npc_equipment)[index] ==
               w::NpcEquipmentPetal{w::Petal::coin, *w::rarity_from_client(index)},
@@ -921,16 +921,29 @@ void yggdrasil_rescue() {
   const auto old_life = player(world, 2).life;
   world.enqueue_kill(old_life);
   world.step(0.05);
-  for (int tick = 0; tick < 110; ++tick) world.step(0.05);
+  // The activation delay (5 s for Yggdrasil) is charged while the petal sits on
+  // the corpse. Measure from the attach frame instead of a fixed wall of ticks:
+  // the orbit spring decides how fast the petal reaches the corpse.
+  const auto attached_yggdrasil = [&] {
+    const auto* corpse = world.bodies().find(player(world, 2).body);
+    if (!corpse) return static_cast<const sim::Body*>(nullptr);
+    for (const auto& petal : world.petal_states()) {
+      const auto* body =
+          petal.kind == w::Petal::yggdrasil ? world.bodies().find(petal.entity) : nullptr;
+      if (body && (body->position - corpse->position).length() < 5) return body;
+    }
+    return static_cast<const sim::Body*>(nullptr);
+  };
+  for (int tick = 0; tick < 110 && !attached_yggdrasil(); ++tick) world.step(0.05);
+  const auto* attached = attached_yggdrasil();
+  check(attached != nullptr,
+        "Recharged Yggdrasil must attach to a revivable corpse before activation finishes");
+  check(attached && attached->facing == core::Vec2{1, 0},
+        "Yggdrasil faces right while charging on the corpse");
+  // 0.05 s was charged on the attach frame; 96 more ticks reach 4.85 s < 5 s.
+  for (int tick = 0; tick < 96; ++tick) world.step(0.05);
   check(player(world, 2).phase == sim::PlayerPhase::dead,
         "Yggdrasil must not skip the activation delay after attaching to a corpse");
-  const auto petals = world.petal_states();
-  check(std::ranges::any_of(petals, [&](const auto& petal) {
-          return petal.kind == w::Petal::yggdrasil &&
-                 (world.bodies().find(petal.entity)->position -
-                  world.bodies().find(player(world, 2).body)->position).length() < 5 &&
-                 world.bodies().find(petal.entity)->facing == core::Vec2{1, 0};
-        }), "Recharged Yggdrasil must attach to a revivable corpse before activation finishes");
   move_to(world, {2000, 2000});
   for (int tick = 0; tick < 130 && player(world, 2).phase != sim::PlayerPhase::alive; ++tick) {
     world.step(0.05);

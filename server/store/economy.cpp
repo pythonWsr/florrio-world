@@ -180,12 +180,14 @@ void ensure_shop(sqlite3* db, const core::ShopRules& rules, double now, bool for
   if (!force && previous && now < previous->next_refresh_at) {
     return;
   }
-  Statement settings(db, "SELECT shop_legendary_count,shop_mythic_count,shop_ultra_count,"
-                         "shop_super_count,shop_refresh_seconds FROM world_settings WHERE id=1");
+  Statement settings(db, "SELECT shop_common_count,shop_unusual_count,shop_rare_count,"
+                         "shop_epic_count,shop_legendary_count,shop_mythic_count,shop_ultra_count,"
+                         "shop_super_count,shop_eternal_count,shop_unique_count,"
+                         "shop_refresh_seconds FROM world_settings WHERE id=1");
   if (settings.step() != SQLITE_ROW) {
     throw std::runtime_error("Missing shop settings");
   }
-  const auto seconds = sqlite3_column_int64(settings.value, 4);
+  const auto seconds = sqlite3_column_int64(settings.value, 10);
   std::int64_t rotation = static_cast<std::int64_t>(now) / seconds;
   double refreshed_at = static_cast<double>(rotation * seconds);
   if (previous) {
@@ -201,14 +203,13 @@ void ensure_shop(sqlite3* db, const core::ShopRules& rules, double now, bool for
   std::mt19937_64 random(core::random_seed());
   std::vector<ShopOffer> offers;
   offers.reserve(10);
-  for (int rarity = 4; rarity <= 7; ++rarity) {
-    const auto tier = static_cast<std::size_t>(rarity - 4);
-    const auto count = sqlite3_column_int(settings.value, static_cast<int>(tier));
+  for (int rarity = 0; rarity < static_cast<int>(core::shop_rarity_count); ++rarity) {
+    const auto r_idx = static_cast<std::size_t>(rarity);
+    const auto count = sqlite3_column_int(settings.value, rarity);
     if (count <= 0) continue;
     std::vector<std::uint32_t> candidates;
-    const auto r_idx = static_cast<std::size_t>(rarity);
     for (const auto& [type, petal] : rules) {
-      if (petal.prices[r_idx] && petal.random_eligible[tier]) candidates.push_back(type);
+      if (petal.prices[r_idx] && petal.random_eligible[r_idx]) candidates.push_back(type);
     }
     if (candidates.empty()) {
       for (const auto& [type, petal] : rules) {
@@ -811,6 +812,9 @@ PlayerSettings Guests::settings(const std::string& token) const {
     if (size > 0) {
       field.assign(bytes, bytes + size);
     }
+    if (tag == 3 && field.size() == 1) {
+      result.equip_drops = (field[0] & 1) != 0;
+    }
     if (tag == 11 && field.size() == 1) {
       result.hide_other_petals = (field[0] & 1) != 0;
     }
@@ -1311,7 +1315,7 @@ Guests::save_settings(const std::string& token, const std::string& key,
     if (tag == 0 || tag > limits::maximum_field_tag || tag == 2 ||
         bytes.size() > limits::maximum_field_bytes ||
         field_bytes > limits::maximum_field_batch_bytes ||
-        (tag == 11 && (bytes.size() != 1 || bytes[0] > 1))) {
+        ((tag == 3 || tag == 11) && (bytes.size() != 1 || bytes[0] > 1))) {
       return rejected("invalid-settings");
     }
     fingerprint += ":field=" + std::to_string(tag) + "," + std::to_string(bytes.size());
@@ -1360,6 +1364,8 @@ Guests::save_settings(const std::string& token, const std::string& key,
     for (const auto& [tag, field] : updated.extra_fields) bytes += field.size();
     if (updated.extra_fields.size() > limits::maximum_loadout_fields ||
         bytes > limits::maximum_field_batch_bytes) return TransientStore::rejected("invalid-settings");
+    if (const auto field = updated.extra_fields.find(3); field != updated.extra_fields.end())
+      updated.equip_drops = field->second[0] != 0;
     if (const auto field = updated.extra_fields.find(11); field != updated.extra_fields.end())
       updated.hide_other_petals = field->second[0] != 0;
     for (const auto& loadout : normalized) {
@@ -1777,6 +1783,82 @@ NpcResult Guests::assemble(const std::string& token, const std::string& key,
   }
   for (const auto& [type, change] : delta)
     set_balance(db_, token, type, rarity, owned(db_, token, type, rarity) + change);
+  result.success = true;
+  return write.commit(result);
+}
+
+NpcResult Guests::assemble_custom(const std::string& token, const std::string& key,
+                                  const core::CustomAssemblerRecipe& recipe, std::uint32_t count,
+                                  double now) {
+  if (memory_) return reject_npc("unavailable-in-rift");
+  if (!bounded_text(key, limits::operation_key_bytes) || !valid_npc_time(now) || !count ||
+      recipe.inputs.empty() || recipe.outputs.empty() ||
+      recipe.inputs.size() > core::CustomAssemblerRecipe::max_ingredients ||
+      recipe.outputs.size() > core::CustomAssemblerRecipe::max_ingredients) {
+    return reject_npc("invalid-assemble");
+  }
+  std::string fingerprint = "assemble-custom/1:" + std::to_string(count) + ":in";
+  for (const auto& input : recipe.inputs) {
+    if (!input.type || input.type > limits::maximum_petal_type ||
+        input.rarity > limits::maximum_rarity || !input.count) {
+      return reject_npc("invalid-assemble");
+    }
+    fingerprint += ":" + std::to_string(input.type) + "," + std::to_string(input.rarity) + "," +
+                   std::to_string(input.count);
+  }
+  fingerprint += ":out";
+  for (const auto& output : recipe.outputs) {
+    if (!output.type || output.type > limits::maximum_petal_type ||
+        output.rarity > limits::maximum_rarity || !output.count) {
+      return reject_npc("invalid-assemble");
+    }
+    fingerprint += ":" + std::to_string(output.type) + "," + std::to_string(output.rarity) + "," +
+                   std::to_string(output.count);
+  }
+  std::lock_guard lock(mutex_);
+  NpcOperation write{Transaction(db_), *operations_, token, key, fingerprint};
+  if (const auto replay = write.replay()) return *replay;
+  if (!has_profile(db_, token)) return reject_npc("unknown-account");
+  std::map<std::pair<std::uint32_t, int>, std::int64_t> required_inputs;
+  std::map<std::pair<std::uint32_t, int>, std::int64_t> delta;
+  NpcResult result;
+  for (const auto& input : recipe.inputs) {
+    const auto quantity = static_cast<std::int64_t>(input.count) * count;
+    if (quantity <= 0 || quantity > std::numeric_limits<std::uint32_t>::max() - result.consumed) {
+      return reject_npc("invalid-assemble");
+    }
+    const auto item_key = std::pair{input.type, static_cast<int>(input.rarity)};
+    required_inputs[item_key] += quantity;
+    delta[item_key] -= quantity;
+    result.consumed += static_cast<std::uint32_t>(quantity);
+  }
+  for (const auto& [item_key, need] : required_inputs) {
+    if (free_materials(db_, token, item_key.first, item_key.second) < need) {
+      return reject_npc("insufficient-materials");
+    }
+  }
+  for (const auto& output : recipe.outputs) {
+    const auto quantity = static_cast<std::int64_t>(output.count) * count;
+    if (quantity <= 0 || quantity > std::numeric_limits<std::uint32_t>::max() - result.produced) {
+      return reject_npc("invalid-assemble");
+    }
+    const auto item_key = std::pair{output.type, static_cast<int>(output.rarity)};
+    delta[item_key] += quantity;
+    result.produced += static_cast<std::uint32_t>(quantity);
+  }
+  for (const auto& [item_key, change] : delta) {
+    const auto [type, rarity] = item_key;
+    const auto next = owned(db_, token, type, rarity) + change;
+    if (next < 0 || next > std::numeric_limits<std::uint32_t>::max() ||
+        (rarity == 9 && usable_owned(db_, token, type, rarity) + change >
+                            std::numeric_limits<std::uint32_t>::max())) {
+      return reject_npc("inventory-overflow");
+    }
+  }
+  for (const auto& [item_key, change] : delta) {
+    const auto [type, rarity] = item_key;
+    set_balance(db_, token, type, rarity, owned(db_, token, type, rarity) + change);
+  }
   result.success = true;
   return write.commit(result);
 }

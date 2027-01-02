@@ -1007,6 +1007,7 @@ void WorldRouter::begin_step(double dt) {
     throw std::invalid_argument("Router step requires a bounded interval and no active step");
   }
   stepping_ = true;
+  ++step_count_;
 }
 void WorldRouter::simulate_step(double dt,
     const world::WorldInstance::CallbackDispatcher& dispatch) {

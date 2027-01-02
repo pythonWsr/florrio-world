@@ -29,9 +29,7 @@ try {
   observed = await observedPage(browser, host.url);
   const { page } = observed;
   const login = async () => {
-    await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Play as guest')), Boolean, 'guest login');
-    await page.mouse.click(640, 397);
-    await until(() => readCombatScene(page), s => Boolean(s.labels.Ready), 'Ready');
+    await until(() => page.evaluate(() => window.__worldProbe.labels.includes('Ready')), Boolean, 'Ready');
   };
   await login();
   const identity = await page.evaluate(() => localStorage.cp6_player_id);

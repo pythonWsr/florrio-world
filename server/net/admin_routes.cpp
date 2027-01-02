@@ -673,7 +673,7 @@ bool shop_rules_satisfy_counts(const core::ShopRules& rules, const store::ShopSe
     std::int64_t available = 0;
     for (const auto& [type, petal] : rules) {
       (void)type;
-      if (petal.prices[tier + 4] > 0 && petal.random_eligible[tier]) ++available;
+      if (petal.prices[tier] > 0 && petal.random_eligible[tier]) ++available;
     }
     if (available < required) return false;
   }
@@ -826,7 +826,12 @@ std::string admin_shop_json(store::Guests& guests, const app::Sessions& sessions
     out += "],\"randomEligible\":[";
     for (std::size_t s = 0; s < 4; ++s) {
       if (s) out += ',';
-      out += (rule_it != rules.end() && rule_it->second.random_eligible[s]) ? "true" : "false";
+      out += (rule_it != rules.end() && rule_it->second.random_eligible[4 + s]) ? "true" : "false";
+    }
+    out += "],\"allRandomEligible\":[";
+    for (std::size_t r = 0; r < core::shop_rarity_count; ++r) {
+      if (r) out += ',';
+      out += (rule_it != rules.end() && rule_it->second.random_eligible[r]) ? "true" : "false";
     }
     out += "]}";
   }
@@ -1938,6 +1943,8 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
           result += ',';
         }
         result += "{\"type\":" + std::to_string(world::client_petal(petal.kind)) +
+                  ",\"sid\":" + core::quote_json(world::petal_sid(petal.kind)) +
+                  ",\"magic\":" + (petal.magic ? "true" : "false") +
                   ",\"name\":" + core::quote_json(petal.name) +
                   ",\"forgeableUnique\":" +
                   (core::forgeable_petal(world::client_petal(petal.kind)) &&
@@ -3194,13 +3201,94 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
       if (revision != map_revision(*instance) || instance->pyramid_changing()) {
         return error(409, "map-changed");
       }
+      const bool is_assembler = *kind == world::Mob::assembler;
       const double clearance =
           world::radius_for_rarity(definition->simulation_radius_max, *rarity);
-      if (instance->map().mob_blocked(position, clearance) ||
-          !instance->map().reachable(position, world::GardenMap::mob_wall_radius(clearance))) {
+      if (is_assembler) {
+        const double npc_clearance = std::min(25.0, clearance);
+        if (instance->map().blocked(position, npc_clearance) ||
+            !instance->map().reachable(position, npc_clearance)) {
+          return error(400, "invalid-spawn-point");
+        }
+      } else if (instance->map().mob_blocked(position, clearance) ||
+                 !instance->map().reachable(position, world::GardenMap::mob_wall_radius(clearance))) {
         return error(400, "invalid-spawn-point");
       }
-      const auto batch = instance->spawn_mobs_at_tracked(*kind, *rarity, position, count);
+      world::WorldInstance::AdminSpawnBatch batch;
+      std::string assembler_note;
+      if (is_assembler) {
+        world::WorldInstance::AdminAssemblerOptions opts{};
+        if (const auto* raw = input.find("assembler"); raw && !raw->is_null()) {
+          if (!raw->is_object()) return error(400, "invalid-spawn");
+          if (const auto* ttl = raw->find("ttlSeconds"); ttl && !ttl->is_null()) {
+            const double seconds = ttl->as_number();
+            if (!std::isfinite(seconds) || seconds < 0.0 || seconds > 86400.0 * 30.0) {
+              return error(400, "invalid-spawn");
+            }
+            opts.ttl_seconds = seconds;
+            if (seconds > 0.0) {
+              assembler_note += " · 存在 " + std::to_string(std::llround(seconds)) + " 秒";
+            } else {
+              assembler_note += " · 永久";
+            }
+          }
+          if (const auto* uses = raw->find("maxUses"); uses && !uses->is_null()) {
+            const auto max_uses = uses->as_integer();
+            if (max_uses < 0 || max_uses > 1000000) return error(400, "invalid-spawn");
+            opts.max_uses = static_cast<std::uint32_t>(max_uses);
+            if (max_uses > 0) {
+              assembler_note += " · 限用 " + std::to_string(max_uses) + " 次";
+            }
+          }
+          if (const auto* custom = raw->find("customRecipe"); custom && !custom->is_null()) {
+            if (!custom->is_object()) return error(400, "invalid-spawn");
+            auto recipe = std::make_shared<core::CustomAssemblerRecipe>();
+            const auto parse_list = [&](const char* key,
+                                        std::vector<core::CustomAssemblerIngredient>& dst) -> bool {
+              const auto* arr = custom->find(key);
+              if (!arr || !arr->is_array() || arr->items().empty() ||
+                  arr->items().size() > core::CustomAssemblerRecipe::max_ingredients) {
+                return false;
+              }
+              dst.reserve(arr->items().size());
+              for (const auto& entry : arr->items()) {
+                if (!entry.is_object()) return false;
+                const auto raw_type = entry.at("type").as_integer();
+                const auto raw_rarity = entry.at("rarity").as_integer();
+                const auto raw_count = entry.at("count").as_integer();
+                const auto pkind = world::petal_from_client(raw_type);
+                const auto* pdef = pkind ? catalog.find_petal(*pkind) : nullptr;
+                if (!pdef || raw_type < 1 ||
+                    static_cast<std::uint32_t>(raw_type) > wire::limits::maximum_item_type ||
+                    raw_rarity < 0 || raw_rarity > static_cast<std::int64_t>(wire::limits::maximum_rarity) ||
+                    raw_count < 1 || raw_count > 10000000) {
+                  return false;
+                }
+                dst.push_back({static_cast<std::uint32_t>(raw_type),
+                               static_cast<std::uint8_t>(raw_rarity),
+                               static_cast<std::uint32_t>(raw_count)});
+              }
+              return true;
+            };
+            if (!parse_list("inputs", recipe->inputs) || !parse_list("outputs", recipe->outputs)) {
+              return error(400, "invalid-spawn");
+            }
+            opts.custom_recipe = std::move(recipe);
+            assembler_note += " · 自定义配方";
+          } else if (const auto* preset = raw->find("recipe"); preset && !preset->is_null()) {
+            const auto recipe_id = preset->as_integer();
+            if (recipe_id < 0 ||
+                static_cast<std::size_t>(recipe_id) >= core::assembler_recipes.size()) {
+              return error(400, "invalid-spawn");
+            }
+            opts.recipe = static_cast<std::uint32_t>(recipe_id);
+            assembler_note += " · 预设配方 #" + std::to_string(recipe_id);
+          }
+        }
+        batch = instance->spawn_admin_assembler(*rarity, position, count, opts);
+      } else {
+        batch = instance->spawn_mobs_at_tracked(*kind, *rarity, position, count);
+      }
       if (batch.positions.empty()) return error(409, "spawn-capacity");
       const auto current_rev = map_revision(*instance);
       std::string undo_payload = "{\"kind\":\"spawn\",\"map\":" + core::quote_json(map_id) +
@@ -3216,7 +3304,7 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
           "在 " + map_id + " 生成 " + std::to_string(batch.positions.size()) + " 只 " +
           std::string(rarity_label(world::client_rarity(*rarity))) + " " + definition->name +
           "（" + std::to_string(std::llround(position.x)) + ", " +
-          std::to_string(std::llround(position.y)) + "）";
+          std::to_string(std::llround(position.y)) + "）" + assembler_note;
       const auto audit = guests.admin_record_audit(actor, "spawn", summary, map_id, map_id, true,
                                                    undo_payload);
       std::string result = "{\"spawned\":" + std::to_string(batch.positions.size()) +
@@ -3399,12 +3487,19 @@ AccountResponse handle_admin_request(std::string_view method, std::string_view t
       std::optional<store::ShopSettings> shop;
       if (input.find("shopRarityCounts") || input.find("shopRefreshSeconds")) {
         const auto& counts = input.at("shopRarityCounts");
-        if (!counts.is_array() || counts.size() != 4) {
+        if (!counts.is_array() || (counts.size() != 4 && counts.size() != core::shop_rarity_count)) {
           return error(400, "invalid-shop-settings");
         }
         shop.emplace();
-        for (std::size_t i = 0; i < shop->rarity_counts.size(); ++i) {
-          shop->rarity_counts[i] = counts.at(i).as_integer();
+        shop->rarity_counts.fill(0);
+        if (counts.size() == 4) {
+          for (std::size_t i = 0; i < 4; ++i) {
+            shop->rarity_counts[4 + i] = counts.at(i).as_integer();
+          }
+        } else {
+          for (std::size_t i = 0; i < shop->rarity_counts.size(); ++i) {
+            shop->rarity_counts[i] = counts.at(i).as_integer();
+          }
         }
         shop->refresh_seconds = input.at("shopRefreshSeconds").as_integer();
       }

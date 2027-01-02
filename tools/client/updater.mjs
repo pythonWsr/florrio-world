@@ -89,18 +89,22 @@ export function classifyChangedFiles(files) {
     }
     if (
       file.startsWith('web/') ||
+      file.startsWith('client/') ||
       file.startsWith('reference/') ||
       file === 'data/client.json' ||
-      /^tools\/client\/(?:adapt|wasm-shop-patch|resources|cdn-fallback|export-cdn|verify|protocol)\.mjs$/.test(file)
+      /^tools\/client\/(?:adapt|build-client|wasm-shop-patch|resources|cdn-fallback|export-cdn|verify|protocol)\.(?:mjs|py)$/.test(file) ||
+      file === 'tools/client/wat.py'
     ) {
       touchesClientAssets = true;
     }
     if (
       /^web\/.*\.(?:js|css)$/.test(file) ||
       file.startsWith('web/assets/') ||
+      file.startsWith('client/') ||
       file.startsWith('reference/') ||
       file === 'data/client.json' ||
-      /^tools\/client\/(?:adapt|wasm-shop-patch|resources|cdn-fallback|export-cdn|verify|protocol)\.mjs$/.test(file)
+      /^tools\/client\/(?:adapt|build-client|wasm-shop-patch|resources|cdn-fallback|export-cdn|verify|protocol)\.(?:mjs|py)$/.test(file) ||
+      file === 'tools/client/wat.py'
     ) {
       touchesCdn = true;
       if (file.startsWith('web/')) cdnFiles.push(file.slice('web/'.length));
@@ -450,8 +454,13 @@ export function createUpdater({
     const wanted = new Set();
     for (const file of changedFiles) {
       if (file.startsWith('web/')) wanted.add(file.slice('web/'.length));
+      if (file.startsWith('client/')) {
+        wanted.add('client.js');
+        wanted.add('client.wasm');
+      }
       if (file.startsWith('tools/client/') || file.startsWith('reference/') || file === 'data/client.json') {
         wanted.add('client.js');
+        wanted.add('client.wasm');
         wanted.add('local.js');
       }
     }
@@ -874,6 +883,30 @@ export function createUpdater({
         await runBuild();
       } else {
         appendLog('本次更新未改动服务端 C++ 代码，跳过 world_host 编译。');
+      }
+
+      // Build editable client/ sources out-of-process so the freshly pulled build-client.mjs runs
+      // without stale ESM cache and without blocking serve.mjs's event loop during WAT->WASM assembly.
+      const needsClientBuild =
+        effectiveChanges.files.some(
+          (f) =>
+            f.startsWith('client/') ||
+            f === 'tools/client/build-client.mjs' ||
+            f === 'tools/client/wat.py',
+        ) || forceRebuild;
+      if (needsClientBuild && existsSync(path.join(root, 'tools/client/build-client.mjs'))) {
+        state.phase = 'building';
+        appendLog('正在后台子进程构建客户端资源 (build-client.mjs)...');
+        const clientBuildRes = await execCommand(process.execPath, ['tools/client/build-client.mjs'], {
+          cwd: root,
+          timeoutMs: 180_000,
+          onLine: appendLog,
+        });
+        if (clientBuildRes.code !== 0) {
+          throw new Error(
+            `build-client.mjs failed (${clientBuildRes.code}): ${(clientBuildRes.stderr || clientBuildRes.stdout || '').trim()}`,
+          );
+        }
       }
 
       if (cdn && (effectiveChanges.touchesCdn || forceRebuild) && !skipCdnWait) {

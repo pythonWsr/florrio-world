@@ -207,7 +207,8 @@ void WorldInstance::update_mobs(double dt, const TickTasks& tasks) {
                            // Idle Diggers still use LOD; once Corruption makes one hostile,
                            // its active chase follows the full-rate combat path.
                            (mob.mob == Mob::digger && mob.corrupted_digger) ||
-                           mob.status.undead(elapsed_) || mob.mob == Mob::beetle_pharaoh;
+                           mob.status.undead(elapsed_) || mob.mob == Mob::beetle_pharaoh ||
+                           mob.mob == Mob::ghost;
     if (!full_rate && !due(*body)) {
       brain.lod_pending_dt += dt;
       continue;
@@ -400,7 +401,7 @@ void WorldInstance::update_mobs(double dt, const TickTasks& tasks) {
         continue;
       }
     }
-    if (mob.mob == Mob::gambler) update_npc_equipment(entity, mob_dt);
+    if (mob.mob == Mob::gambler || mob.mob == Mob::ghost) update_npc_equipment(entity, mob_dt);
     if (mob.status.shocked(elapsed_)) {
       brain.movement_velocity = {};
       continue;

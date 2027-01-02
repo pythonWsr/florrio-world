@@ -52,6 +52,7 @@ class WorldSnapshot {
   };
   struct Player {
     sim::PlayerRecord record;
+    core::AccountId owner_account;
     PlayerStats stats;
     TalentEffects effects;
     std::shared_ptr<const TalentSet> talents;
@@ -129,6 +130,7 @@ class WorldRead {
                    : live_->pyramid_illuminated(value.position, value.radius);
   }
   [[nodiscard]] const Loadout* loadout(core::AccountId account) const;
+  [[nodiscard]] core::AccountId owner_account(core::AccountId account) const;
   [[nodiscard]] const TalentSet& player_talents(core::AccountId account) const;
   [[nodiscard]] TalentEffects talent_stats(core::AccountId account) const;
   [[nodiscard]] PlayerStats player_stats(core::LifeId life) const;

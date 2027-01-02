@@ -49,7 +49,7 @@ try {
     await page.locator('#' + ids[index]).fill(value);
   assert.equal(await page.locator('#shop-count-total').innerText(), '商品数量合计：9 / 10');
   await page.locator('#save-shop-rules').click();
-  assert.equal(await page.locator('#shop-legendary-count').evaluate((input) => input.checkValidity()), false);
+  assert.equal(await page.locator('#shop-common-count').evaluate((input) => input.checkValidity()), false);
   assert.equal(query('SELECT shop_super_count AS count FROM world_settings')[0].count, 2);
   await page.locator('#shop-super-count').fill('8');
   await page.locator('#shop-refresh-seconds').fill('3600');

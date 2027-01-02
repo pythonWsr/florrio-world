@@ -260,18 +260,31 @@ void timeout_releases_only_the_survivors_once() {
 }
 
 void every_rarity_has_room_for_its_population() {
-  for (int tier = 0; tier <= 7; ++tier) {
+  for (int tier = 0; tier <= 9; ++tier) {
     const int variant = 5 - std::clamp(tier - 2, 0, 4);
     auto map = w::GardenMap::load(root / ("data/maps/world/ant_hole" +
                                          std::to_string(variant) + ".compiled.json"));
     w::WorldInstance interior(core::WorldInstanceId(100 + tier), std::move(map), 31 + tier,
                               catalog());
-    check(interior.populate_termite_mound(*w::rarity_from_client(tier)),
+    const auto rarity = *w::rarity_from_client(tier);
+    check(interior.populate_termite_mound(rarity),
           "mound rarity " + std::to_string(tier) +
               " must support its full collision-safe population");
     const auto counts = population(interior);
     check(counts.at(w::Mob::termite_overmind) == 1,
           "every rarity must have exactly one Overmind");
+    const double expected_overmind_radius = w::radius_for_rarity(90.0, rarity);
+    bool found_full_overmind = false;
+    for (const auto& entity : interior.visible_entities()) {
+      if (entity.mob == w::Mob::termite_overmind) {
+        found_full_overmind = std::abs(entity.radius - expected_overmind_radius) < 1e-6;
+        check(!interior.map().mob_blocked(entity.position, entity.radius),
+              "full-size interior Overmind must remain terrain-valid");
+      }
+    }
+    check(found_full_overmind,
+          "mound rarity " + std::to_string(tier) +
+              " Overmind must keep its full rarity radius without interior clamping");
   }
 }
 

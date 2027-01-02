@@ -55,7 +55,7 @@ bool linked(const InteractionRules::Collider& part, const InteractionRules::Coll
   }
   // Eggs and Flies cross their own living parent, but not their siblings.
   return brain->summoner == other.id &&
-         (value.mob == Mob::ant_egg ||
+         (value.mob == Mob::ant_egg || value.mob == Mob::fire_ant_egg ||
           (value.mob == Mob::fly && other.profile->mob == Mob::garbage));
 }
 
@@ -153,6 +153,8 @@ InteractionRules::Source InteractionRules::contact_source(const sim::Body& body,
       }
       if (parent && parent->mob == Mob::gambler) {
         role = Source::gambler_petal;
+      } else if (parent && parent->mob == Mob::ghost) {
+        break;
       } else if (parent && parent->mob == Mob::mecha_flower && value.petal == Petal::cog &&
                  value.hostile) {
         role = Source::hostile_cog;
@@ -220,6 +222,7 @@ InteractionRules::damage_contact(Source role, const sim::Body& body, const Entit
   const auto* parent =
       target.orbit && target.hostile ? world_.profile(target.projectile_source) : nullptr;
   const bool gambler_petal = parent && parent->mob == Mob::gambler;
+  const bool ghost_petal = parent && parent->mob == Mob::ghost;
   const bool hostile_projectile =
       target.kind == EntityKind::projectile && target.hostile && target.health > 0 &&
       !target.native_web;
@@ -282,7 +285,7 @@ InteractionRules::damage_contact(Source role, const sim::Body& body, const Entit
     case Source::petal_projectile:
     case Source::projectile:
       // Mounted missiles have HP even though they have no attacking pass.
-      if (!is_hostile_mob_body(target) && !cog && !gambler_petal && !pvp &&
+      if (!is_hostile_mob_body(target) && !cog && !gambler_petal && !ghost_petal && !pvp &&
           !(target.kind == EntityKind::projectile && target.hostile && target.health > 0 &&
             !target.native_web)) {
         return {};
@@ -305,7 +308,7 @@ InteractionRules::damage_contact(Source role, const sim::Body& body, const Entit
   if (source.ignore == other.id) {
     return {};
   }
-  return Contact{pvp, cog, gambler_petal};
+  return Contact{pvp, cog, gambler_petal || ghost_petal};
 }
 
 bool InteractionRules::solid(const EntityProfile& value) {
@@ -413,10 +416,13 @@ std::optional<InteractionRules::Response> InteractionRules::classify_collision(
       (b.kind == EntityKind::mob && b.owner.valid() && left.ordinary_flower)) {
     return Response::ignore;
   }
-  // Sandstorms phase through non-flowers. Ocean-3 Leech bodies cross wild
-  // mobs, while their head still meets the full collision radius.
+  // Sandstorms phase through non-flowers. Ghosts phase through mobs and players
+  // (not walls). Ocean-3 Leech bodies cross wild mobs, while their head still
+  // meets the full collision radius.
   if ((a.mob == Mob::sandstorm && b.kind != EntityKind::player) ||
       (b.mob == Mob::sandstorm && a.kind != EntityKind::player) ||
+      (a.mob == Mob::ghost && (b.kind == EntityKind::mob || b.kind == EntityKind::player)) ||
+      (b.mob == Mob::ghost && (a.kind == EntityKind::mob || a.kind == EntityKind::player)) ||
       (a.mob == Mob::leech_body && is_hostile_mob_body(b)) ||
       (b.mob == Mob::leech_body && is_hostile_mob_body(a))) {
     return Response::ignore;

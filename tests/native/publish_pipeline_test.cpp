@@ -809,6 +809,11 @@ void offscreen_margin_and_crowded_other_petal_throttling() {
   const auto account2 = core::AccountId(2);
   world::Loadout loadout{};
   loadout[0] = {world::Petal::basic, world::Rarity::common};
+  // Spawn both flowers in the map interior so edge-clamped camera AOI does not
+  // pull the off-screen margin mob into the visible viewport.
+  const core::Vec2 center{2048.0, 2048.0};
+  instance.set_reentry_point(account1, center);
+  instance.set_reentry_point(account2, center);
   instance.enqueue_loadout(account1, loadout);
   instance.enqueue_loadout(account2, loadout);
   instance.enqueue_join(account1, core::ConnectionId(1));
@@ -816,7 +821,6 @@ void offscreen_margin_and_crowded_other_petal_throttling() {
   for (int i = 0; i < 60; ++i) instance.step(.05);
   const auto player1 = *instance.players().find_account(account1);
   const auto player2 = *instance.players().find_account(account2);
-  const auto center = instance.bodies().find(player1.body)->position;
 
   // Off-screen AOI margin mob: strictly outside visible half-width (1040 + radius 20 = 1060)
   // yet inside AOI (1100 + 128 = 1228).
@@ -980,6 +984,9 @@ void very_crowded_aoi_tiers_and_private_drop_visibility() {
   const auto account2 = core::AccountId(2);
   world::Loadout loadout{};
   loadout[0] = {world::Petal::basic, world::Rarity::common};
+  const core::Vec2 center{2048.0, 2048.0};
+  instance.set_reentry_point(account1, center);
+  instance.set_reentry_point(account2, center);
   instance.enqueue_loadout(account1, loadout);
   instance.enqueue_loadout(account2, loadout);
   instance.enqueue_join(account1, core::ConnectionId(1));
@@ -987,7 +994,6 @@ void very_crowded_aoi_tiers_and_private_drop_visibility() {
   for (int i = 0; i < 60; ++i) instance.step(.05);
   const auto player1 = *instance.players().find_account(account1);
   const auto player2 = *instance.players().find_account(account2);
-  const auto center = instance.bodies().find(player1.body)->position;
 
   // Verify private drops stay visible to their owner (and unfiltered observers)
   // even after excluding private drops from InterestGrid cells.
@@ -1112,6 +1118,38 @@ void very_crowded_aoi_tiers_and_private_drop_visibility() {
         "PublishEvents slot chains must cover every recorded impact");
   (void)target_mob;
 }
+
+void map_edge_interest_center_clamps_to_viewport() {
+  auto instance = world::WorldInstance(core::WorldInstanceId(1), map("garden"), 91, catalog());
+  const auto account = core::AccountId(1);
+  // Spawn player near the right edge of the 4096x4096 map (x=3900), where the client camera
+  // clamps at x = 4096 - 960 = 3136 and the viewport spans [2176, 4096].
+  const core::Vec2 edge_pos{3900.0, 2048.0};
+  instance.set_reentry_point(account, edge_pos);
+  instance.enqueue_loadout(account, {});
+  instance.enqueue_join(account, core::ConnectionId(1));
+  instance.step(.05);
+  const auto player = *instance.players().find_account(account);
+  const auto far_side_mob =
+      instance.spawn_mob(world::Mob::rock, {2300.0, 2048.0}, 20, 1000);
+  app::LogicalSession state;
+  state.account = account;
+  state.world = &instance;
+  state.playing = true;
+  state.life = player.life;
+  state.body = player.body;
+  state.entity_handle = app::limits::first_player_entity_handle;
+  state.event_cursor = instance.event_cursor();
+  const auto interest_center = app::world_interest_center(state, edge_pos);
+  check(std::abs(interest_center.x - 3136.0) < 1e-6 &&
+            std::abs(interest_center.y - 2048.0) < 1e-6,
+        "Edge-adjacent player must clamp AOI interest center to viewport half-width");
+  app::PhaseDurations phases;
+  app::PublishViews views(instance);
+  (void)app::world_baseline_records(state, phases, true, views);
+  check(state.wire_handles.contains(far_side_mob),
+        "Far-side viewport mob (1600px from edge-adjacent flower) must stay visible in AOI");
+}
 }  // namespace
 
 int main() {
@@ -1136,6 +1174,7 @@ int main() {
     offscreen_margin_and_crowded_other_petal_throttling();
     split_checkpoint_commits_to_owner_without_retry_stall();
     very_crowded_aoi_tiers_and_private_drop_visibility();
+    map_edge_interest_center_clamps_to_viewport();
     std::cout << "frozen publication pipeline passed\n";
   } catch (const std::exception& error) {
     std::cerr << error.what() << '\n';

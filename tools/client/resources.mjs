@@ -252,9 +252,6 @@ export function renderPage(
       '<script src="/catalog.js"></script>\n  <script src="/local.js"></script>\n  <script src="/bootstrap.js">',
     );
   }
-  if (homeRoute) {
-    html = html.replace('</body>', `${renderServerGuideModal()}\n</body>`);
-  }
   const resolveAssetUrl = (asset) => {
     const resource = resources.get(asset);
     if (!resource || !isCdnResource(resource)) return null;
