@@ -54,8 +54,11 @@ Actions → Build Termux APK → Run workflow
 可选参数 `sync`：手动构建时是否先从上游 `main` / `online` 合并新提交（默认关闭）。
 手动运行总会构建 main 和 online 两套，并创建/更新 Release `v0.1.<YYYYMMDDHH>`。
 
-定时任务每 2 小时运行一次（`0 */2 * * *`），只在上游有新提交时才重新构建，产物只上传到
+定时任务每 4 小时运行一次（`0 */4 * * *`），只在上游有新提交时才重新构建，产物只上传到
 Actions artifact，不创建 Release。定时 workflow 必须存在于 fork 的默认分支 `main` 上才会生效。
+
+定时和手动任务共用同一个并发组；新任务开始时如果旧任务还没结束，旧任务会被取消
+（`cancel-in-progress: true`），不会排队等待。因此手动构建也可能被随后启动的定时任务取消。
 
 自动更新规则（保守策略）：
 

@@ -6,7 +6,7 @@
 - online 构建: `{{ONLINE_SHA}}`
 - Actions 运行: {{RUN_URL}}
 - Actions artifact: `florrio-world-apk-{{VERSION}}`
-- 本 Release 为手动构建；每 2 小时的自动同步构建只上传到 Actions artifact，不自动发布 Release。
+- 本 Release 为手动构建；每 4 小时的自动同步构建只上传到 Actions artifact，不自动发布 Release。
 
 ## 推荐下载
 
